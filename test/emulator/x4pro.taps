@@ -1,0 +1,25 @@
+# X4 Pro tap map: name=step. Add a name here the first time a place is found, never look it up twice.
+# Home rows
+browse=touch:150,343
+library=touch:150,405
+highlights=touch:150,467
+apps=touch:150,529
+transfer=touch:150,591
+settings=touch:150,653
+# Lists (file list, settings): rows 1-3, back arrow
+row1=touch:150,137
+row2=touch:150,194
+row3=touch:150,252
+back=touch:25,55
+# In a book
+next=touch:440,400
+word=touch:100,181:900
+# Settings groups
+set-general=touch:150,137
+set-display=touch:150,220
+set-reader=touch:150,301
+set-dictionaries=touch:150,382
+set-controls=touch:150,463
+set-library=touch:150,544
+set-stats=touch:150,625
+set-network=touch:150,706

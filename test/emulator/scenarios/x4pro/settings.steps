@@ -1,0 +1,10 @@
+# The first page of every settings group
+@settings wait-screen wait:2
+@set-general wait-screen wait:2 shot:general @back wait-screen wait:1
+@set-display wait-screen wait:2 shot:display @back wait-screen wait:1
+@set-reader wait-screen wait:2 shot:reader @back wait-screen wait:1
+@set-dictionaries wait-screen wait:2 shot:dictionaries @back wait-screen wait:1
+@set-controls wait-screen wait:2 shot:controls @back wait-screen wait:1
+@set-library wait-screen wait:2 shot:library @back wait-screen wait:1
+@set-stats wait-screen wait:2 shot:stats @back wait-screen wait:1
+@set-network wait-screen wait:2 shot:network @back wait-screen wait:1

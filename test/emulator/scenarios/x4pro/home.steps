@@ -1,0 +1,8 @@
+# Home and each place it leads to
+shot:home
+@browse wait-screen wait:2 shot:browse press:home wait:3
+@library wait-screen wait:2 shot:library press:home wait:3
+@highlights wait-screen wait:2 shot:highlights press:home wait:3
+@apps wait-screen wait:2 shot:apps press:home wait:3
+@transfer wait-screen wait:2 shot:transfer press:home wait:3
+@settings wait-screen wait:2 shot:settings press:home wait:3

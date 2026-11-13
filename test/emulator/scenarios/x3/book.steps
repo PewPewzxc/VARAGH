@@ -1,0 +1,5 @@
+# Home, file list, open the sample book (third row) and turn pages
+shot:home
+@ok wait-screen wait:2 shot:files
+@down @down @ok wait-log:reader\senter wait:8 shot:page0
+repeat:4 @next wait:6 shot:page{i} end

@@ -1,0 +1,3 @@
+# Open the sample book and turn pages
+@browse wait-screen wait:2 @row3 wait-log:reader\senter wait:8 shot:page0
+repeat:4 @next wait:6 shot:page{i} end

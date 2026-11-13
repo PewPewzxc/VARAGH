@@ -1,0 +1,6 @@
+# X3 / X4 key map: name=step
+ok=press:confirm
+down=press:down
+up=press:up
+back=press:back
+next=press:right
