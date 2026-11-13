@@ -108,7 +108,7 @@ constexpr size_t controlsParentBaseCount = 4;
 constexpr size_t controlsHomeButtonCount = 4;
 constexpr size_t controlsPowerMinCount = 2;
 constexpr size_t controlsPowerMaxCount = 3;
-constexpr size_t controlsFrontButtonCount = 6;
+constexpr size_t controlsFrontButtonCount = 5;  // the rows buildControlsFrontButtonSettingsList adds
 constexpr size_t controlsSideButtonBaseCount = 6;  // orientation-aware row removed (rotation is built in)
 
 void formatFrontlightScheduleTime(const uint16_t timeOfDay, char* const buf, const size_t len) {

@@ -96,6 +96,16 @@ def check_firmware_size(source, target, env):
         )
         env.Exit(1)
 
+    # The owner's size budget per reader: growth past it must be a deliberate edit of platformio.ini.
+    budget = _get_project_option(env, 'custom_firmware_budget')
+    if budget and firmware_size > _parse_size(budget):
+        print(
+            f'Firmware image is over its size budget: {firmware_size} bytes > {budget} '
+            f'(custom_firmware_budget in platformio.ini); over by {firmware_size - _parse_size(budget)} bytes',
+            file=sys.stderr,
+        )
+        env.Exit(1)
+
     print(
         f'Firmware image fits OTA app partition: '
         f'{firmware_size} bytes <= {limit} bytes '

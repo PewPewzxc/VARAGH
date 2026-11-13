@@ -1,0 +1,10 @@
+# Settings list and the first page of every group (X3: buttons only)
+@down @down @down @down @down @ok wait-screen wait:2 shot:settings
+@ok wait-screen wait:2 shot:general @back wait-screen wait:1 @down
+@ok wait-screen wait:2 shot:display @back wait-screen wait:1 @down
+@ok wait-screen wait:2 shot:reader @back wait-screen wait:1 @down
+@ok wait-screen wait:2 shot:dictionaries @back wait-screen wait:1 @down
+@ok wait-screen wait:2 shot:controls @back wait-screen wait:1 @down
+@ok wait-screen wait:2 shot:library @back wait-screen wait:1 @down
+@ok wait-screen wait:2 shot:stats @back wait-screen wait:1 @down
+@ok wait-screen wait:2 shot:network @back wait-screen wait:1 @down
