@@ -129,11 +129,6 @@ class GfxRenderer {
   int resolveCjkFallbackFontId(int fontId, const char* text, EpdFontFamily::Style style) const;
   int resolveScriptFallbackFontId(int fontId, const char* text, EpdFontFamily::Style style) const;
 
-  // If `text` contains a CJK codepoint that `fontId` cannot render and `fontId`
-  // has a registered fallback, returns the fallback id; otherwise returns
-  // fontId unchanged. The whole string is routed as a unit so each draw/measure
-  // call stays single-font (consistent bit depth, metrics, wrapping).
-  int resolveTextFontId(int fontId, const char* text, EpdFontFamily::Style style) const;
   void renderChar(const EpdFontFamily& fontFamily, uint32_t cp, int* x, int* y, bool pixelState,
                   EpdFontFamily::Style style) const;
   void freeBwBufferChunks();
@@ -152,6 +147,12 @@ class GfxRenderer {
   void fillRectImpl(int x, int y, int width, int height) const;
 
  public:
+  // If `text` contains a CJK codepoint that `fontId` cannot render and `fontId`
+  // has a registered fallback, returns the fallback id; otherwise returns
+  // fontId unchanged. The whole string is routed as a unit so each draw/measure
+  // call stays single-font (consistent bit depth, metrics, wrapping).
+  // Public so a caller drawing mixed pieces can line them up on one baseline.
+  int resolveTextFontId(int fontId, const char* text, EpdFontFamily::Style style) const;
   explicit GfxRenderer(HalDisplay& halDisplay)
       : display(halDisplay),
         renderMode(BW),

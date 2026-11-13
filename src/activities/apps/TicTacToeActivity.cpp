@@ -360,7 +360,6 @@ void TicTacToeActivity::render(RenderLock&&) {
   layout();
   renderer.clearScreen();
   gameui::drawHeader(renderer, mappedInput, tr(STR_GAME_TICTACTOE));
-  if (panel == Panel::Board && game.started()) newHold.draw(renderer, tr(STR_GAME_NEW_SHORT), tr(STR_HOLD_FOR_NEW_GAME));
 
   const Mark bottom = settings.opponent == Computer ? static_cast<Mark>(settings.human) : tictactoe::X;
   drawStrip(topStripY, tictactoe::other(bottom));
@@ -373,6 +372,8 @@ void TicTacToeActivity::render(RenderLock&&) {
   drawTally();
 
   if (panel == Panel::NewGame) drawNewGamePanel();
+  // Last, like Wordle: the hint's white box must cover the board and strips, not sit under them.
+  if (panel == Panel::Board && game.started()) newHold.draw(renderer, tr(STR_GAME_NEW_SHORT), tr(STR_HOLD_FOR_NEW_GAME));
   pointer.clear();
   if (panel == Panel::NewGame) {
     const bool computer = draft.opponent == Computer;

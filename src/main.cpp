@@ -100,6 +100,7 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "activities/home/BookActions.h"
 #include "activities/reader/KOReaderSyncActivity.h"
 #include "activities/reader/ReaderUtils.h"
+#include "ErrorLog.h"
 #include "activities/reader/ReadingStatsUtils.h"
 #include "activities/reader/StatsBackup.h"
 #include "activities/network/OnlineDictionaryActivity.h"
@@ -1243,6 +1244,7 @@ void enterDeepSleep(bool fromTimeout) {
   refreshSpeedLogContext();
   SpeedLog::record(SpeedLog::Event::Sleep, millis());
   SpeedLog::flush();
+  ErrorLog::flush();
   // All sleep-time file writes are complete. Stop SDMMC before the power path
   // cuts peripheral rails and isolates the bus pads; SPI boards are a no-op.
   Storage.shutdown();
@@ -1497,6 +1499,19 @@ void setup() {
              wakeupCauseName(rawWakeupCause), wakeupRouteName(wakeupReason),
              isSilentReboot ? " silent" : "");
     SpeedLog::recordNote(SpeedLog::Event::Start, note, millis());
+    ErrorLog::setSession(note);
+    switch (rawResetReason) {
+      case ESP_RST_PANIC:
+      case ESP_RST_INT_WDT:
+      case ESP_RST_TASK_WDT:
+      case ESP_RST_WDT:
+      case ESP_RST_BROWNOUT:
+        // Not a normal start: a crash (details in /crash_report.txt), a hang caught by a watchdog, or a power dip.
+        LOG_ERR("BOOT", "Restarted unexpectedly: %s", resetReasonName(rawResetReason));
+        break;
+      default:
+        break;
+    }
   }
   const bool isSleepWake = wakeupReason == HalGPIO::WakeupReason::PowerButton;
   LanguagePacks::apply(SETTINGS.language);
@@ -2073,6 +2088,10 @@ void loop() {
     if (SpeedLog::flushDue() && !RenderLock::peek()) {
       RenderLock lock;
       SpeedLog::flush();
+    }
+    if (ErrorLog::pending() && !RenderLock::peek()) {
+      RenderLock lock;
+      ErrorLog::flush();
     }
   }
 

@@ -701,6 +701,7 @@ void DictionaryDefinitionActivity::collectLineSink(void* ctx, const DictLayout::
     ps.len = seg.length;
     ps.style = seg.style;
     ps.isIpa = seg.isIpa;
+    ps.marked = seg.marked;
     self->layoutSegments.push_back(ps);
   }
   self->layoutLines.push_back(std::move(pooled));
@@ -1586,14 +1587,22 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
         const PooledSegment& seg = layoutSegments[line.firstSegment + segmentIdx];
         const int segFontId = getDefinitionFontId(seg.isIpa);
         const char* segText = pagePool_.data() + seg.offset;
-        if (rtl) x -= renderer.getTextAdvanceX(segFontId, segText, seg.style);
-        renderer.drawText(segFontId, x, y, segText, true, seg.style);
+        const int segAdvance = renderer.getTextAdvanceX(segFontId, segText, seg.style);
+        if (rtl) x -= segAdvance;
+        if (seg.marked) renderer.fillRectDither(x, y, segAdvance, lineHeight, LightGray);
+        // A piece the reading font cannot draw (IPA symbols, Persian) is drawn by the fallback font, which
+        // places text by its own top edge; shift it so every piece of the line sits on one baseline.
+        const int drawFontId = renderer.resolveTextFontId(segFontId, segText, seg.style);
+        const int baselineShift =
+            drawFontId == segFontId ? 0
+                                    : renderer.getFontAscenderSize(segFontId) - renderer.getFontAscenderSize(drawFontId);
+        renderer.drawText(segFontId, x, y + baselineShift, segText, true, seg.style);
         if ((seg.style & EpdFontFamily::UNDERLINE) != 0) {
           const int segWidth = renderer.getTextWidth(segFontId, segText, seg.style);
           const int underlineY = y + renderer.getFontAscenderSize(segFontId) + 2;
           renderer.drawLine(x, underlineY, x + segWidth, underlineY, true);
         }
-        if (!rtl) x += renderer.getTextAdvanceX(segFontId, segText, seg.style);
+        if (!rtl) x += segAdvance;
       }
     }
   };

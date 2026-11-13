@@ -18,6 +18,7 @@ struct StyledSpan {
   bool italic = false;
   bool underline = false;
   bool strikethrough = false;
+  bool marked = false;  // inside <mark>: drawn on a light grey band
   bool isListItem = false;
   bool newlineBefore = false;
   uint8_t indentLevel = 0;
@@ -100,6 +101,7 @@ class DictHtmlRenderer {
     FORMAT_ITALIC,
     FORMAT_UNDERLINE,
     FORMAT_STRIKE,
+    FORMAT_MARK,
     FORMAT_SMALL,
     FORMAT_CODE,
     BLOCK_BREAK,
@@ -124,6 +126,7 @@ class DictHtmlRenderer {
     bool italic = false;
     bool underline = false;
     bool strikethrough = false;
+    bool marked = false;
     uint8_t indentLevel = 0;
   };
 

@@ -1,5 +1,7 @@
 #include "FontSelectionActivity.h"
 
+#include "BitterDownloadActivity.h"
+
 #include "BuiltinBitter.h"
 
 #include <FontCacheManager.h>
@@ -109,7 +111,13 @@ void FontSelectionActivity::onEnter() {
 #else
   // Bitter is a download on this reader: once installed it is listed with the SD fonts below.
   if (!registry_ || !registry_->findFamily(BITTER_SD_FAMILY)) {
+#if CROSSINK_SCALABLE_FONTS
+    // Choosing it downloads the four TTF faces (BitterDownloadActivity), then selects it.
+    fonts_.push_back(
+        {std::string(I18N.get(StrId::STR_BITTER)) + " (" + tr(STR_LANGUAGE_PACK_TAG) + ", 0.6 MB)", true, 1});
+#else
     fonts_.push_back({std::string(I18N.get(StrId::STR_BITTER)) + " (" + tr(STR_LANGUAGE_PACK_TAG) + ")", true, 1});
+#endif
   }
 #endif
 
@@ -137,6 +145,13 @@ void FontSelectionActivity::onEnter() {
 void FontSelectionActivity::onExit() { Activity::onExit(); }
 
 void FontSelectionActivity::activateSelected() {
+#if !CROSSINK_BUILTIN_BITTER && CROSSINK_SCALABLE_FONTS
+  if (fonts_[selectedIndex_].isBuiltin && fonts_[selectedIndex_].settingIndex == CrossPointSettings::BITTER) {
+    startActivityForResult(std::make_unique<BitterDownloadActivity>(renderer, mappedInput),
+                           [this](const ActivityResult&) { selectDownloadedBitter(); });
+    return;
+  }
+#endif
   if (selectedIndex_ == previewFontIndex_) {
     handleSelection();
     return;
@@ -149,12 +164,8 @@ void FontSelectionActivity::activateSelected() {
   const auto& font = fonts_[selectedIndex_];
 #if !CROSSINK_BUILTIN_BITTER
   if (font.isBuiltin && font.settingIndex == CrossPointSettings::BITTER) {
-    // Not on the card yet: say where it comes from, change nothing.
-#if defined(CROSSINK_HYPHENATION_SD) && CROSSINK_HYPHENATION_SD
-    GUI.drawPopup(renderer, tr(STR_BITTER_EXTRA_HINT), true);
-#else
+    // Not on the card yet (button readers without TTF support): say where it comes from, change nothing.
     GUI.drawPopup(renderer, tr(STR_BITTER_DOWNLOAD_HINT), true);
-#endif
     delay(2000);
     requestUpdate();
     return;
@@ -254,6 +265,38 @@ void FontSelectionActivity::loop() {
   buttonNavigator_.onPreviousContinuous(
       [this, listSize, &move] { move(ButtonNavigator::previousPageIndex(selectedIndex_, listSize, visibleRows_)); });
 }
+
+#if !CROSSINK_BUILTIN_BITTER && CROSSINK_SCALABLE_FONTS
+// Back from BitterDownloadActivity: select Bitter if all of it is on the card now, else leave the list as it was.
+void FontSelectionActivity::selectDownloadedBitter() {
+  {
+    RenderLock lock;
+    sdFontSystem.refreshIfDirty();
+  }
+  const auto* family = registry_ ? registry_->findFamily(BITTER_SD_FAMILY) : nullptr;
+  if (!family) {
+    requestUpdate();
+    return;
+  }
+  const uint8_t previousPointSize = SETTINGS.readerFontPointSize;
+  const std::vector<uint8_t> sizes = family->availableSizes();
+  if (!sizes.empty()) SETTINGS.readerFontPointSize = sizes[closestSizeIndex(sizes, previousPointSize)];
+  strncpy(SETTINGS.sdFontFamilyName, BITTER_SD_FAMILY, sizeof(SETTINGS.sdFontFamilyName) - 1);
+  SETTINGS.sdFontFamilyName[sizeof(SETTINGS.sdFontFamilyName) - 1] = '\0';
+  RenderLock lock;
+  sdFontSystem.ensureLoaded(renderer);
+  if (sdFontSystem.resolveFontId(SETTINGS.sdFontFamilyName, SETTINGS.readerFontPointSize) == 0) {
+    LOG_ERR("FONT", "Cannot select downloaded Bitter");
+    SETTINGS.readerFontPointSize = previousPointSize;
+    strncpy(SETTINGS.sdFontFamilyName, originalSdFontFamilyName_, sizeof(SETTINGS.sdFontFamilyName) - 1);
+    SETTINGS.sdFontFamilyName[sizeof(SETTINGS.sdFontFamilyName) - 1] = '\0';
+    sdFontSystem.ensureLoaded(renderer);
+    requestUpdate();
+    return;
+  }
+  finish();
+}
+#endif
 
 void FontSelectionActivity::handleSelection() {
   const auto& font = fonts_[selectedIndex_];

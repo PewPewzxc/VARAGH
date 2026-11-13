@@ -22,6 +22,7 @@ struct LayoutSegment {
   std::string text;
   EpdFontFamily::Style style = EpdFontFamily::REGULAR;
   bool isIpa = false;  // true → render with the IPA font
+  bool marked = false;  // <mark>: light grey band behind the text
 };
 
 // One wrapped display line, containing one or more styled segments.
@@ -38,6 +39,7 @@ struct LayoutSegmentRef {
   uint16_t length = 0;
   EpdFontFamily::Style style = EpdFontFamily::REGULAR;
   bool isIpa = false;
+  bool marked = false;
 };
 struct LayoutLineView {
   const char* textPool = nullptr;
@@ -92,6 +94,7 @@ class Wrapper {
   void flushLine();
   void startLine(uint8_t indent, bool listItem);
   void appendToLine(const std::string& text, EpdFontFamily::Style style, bool isIpa, int width);
+  bool marked_ = false;  // the span being wrapped is inside <mark>
   void appendMixed(const char* text, EpdFontFamily::Style style);
   void breakToken(const std::string& tok, EpdFontFamily::Style style, uint8_t indentLevel);
 

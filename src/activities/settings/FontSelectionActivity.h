@@ -26,6 +26,7 @@ class FontSelectionActivity final : public Activity {
  private:
   void handleSelection();
   void activateSelected();
+  void selectDownloadedBitter();
   int getFontIdForPreview(int index) const;
   void renderPreviewPane(int top, int height, int fontId, const char* fontName) const;
 

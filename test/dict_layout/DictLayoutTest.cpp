@@ -89,3 +89,19 @@ TEST(DictLayout, ExplicitLineBreakFlushesStreamedText) {
   EXPECT_EQ(lines[0].text, "alpha");
   EXPECT_EQ(lines[1].text, "beta");
 }
+
+TEST(DictLayout, MarkedTextKeepsItsOwnSegmentsOnEveryWrappedLine) {
+  // <mark>one two</mark> three: the grey band must cover exactly the marked words, on both lines.
+  const std::vector<StyledSpan> spans = {{.text = "one two", .marked = true}, {.text = " three"}};
+  std::vector<DictLayout::LayoutLine> lines;
+  const DictLayout::Measurer measurer{nullptr, measure};
+
+  DictLayout::wrapSpans(spans, {.maxWidth = 5}, measurer, lines);
+
+  ASSERT_EQ(lines.size(), 3u);
+  ASSERT_EQ(lines[0].segments.size(), 1u);
+  EXPECT_TRUE(lines[0].segments[0].marked);
+  EXPECT_TRUE(lines[1].segments[0].marked);
+  EXPECT_EQ(lines[2].segments[0].text, "three");
+  EXPECT_FALSE(lines[2].segments[0].marked);
+}

@@ -124,6 +124,7 @@ class DictionaryDefinitionActivity final : public Activity {
     uint16_t len = 0;
     EpdFontFamily::Style style = EpdFontFamily::REGULAR;
     bool isIpa = false;
+    bool marked = false;
   };
   struct PooledLine {
     uint16_t firstSegment = 0;

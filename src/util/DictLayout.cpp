@@ -58,11 +58,12 @@ void Wrapper::startLine(uint8_t indent, bool listItem) {
 }
 
 void Wrapper::appendToLine(const std::string& text, EpdFontFamily::Style style, bool isIpa, int width) {
-  if (!lineSegments_.empty() && lineSegments_.back().style == style && lineSegments_.back().isIpa == isIpa) {
+  if (!lineSegments_.empty() && lineSegments_.back().style == style && lineSegments_.back().isIpa == isIpa &&
+      lineSegments_.back().marked == marked_) {
     lineSegments_.back().length = static_cast<uint16_t>(lineSegments_.back().length + text.size());
   } else {
     lineSegments_.push_back(
-        {static_cast<uint16_t>(lineTextPool_.size()), static_cast<uint16_t>(text.size()), style, isIpa});
+        {static_cast<uint16_t>(lineTextPool_.size()), static_cast<uint16_t>(text.size()), style, isIpa, marked_});
   }
   lineTextPool_ += text;
   currentX_ += width;
@@ -125,6 +126,7 @@ void Wrapper::onSpan(const StyledSpan& span) {
     startLine(span.indentLevel, span.isListItem);
   }
 
+  marked_ = span.marked;
   const int spanWidth = getMixedWidth(span.text, style);
   if (!pendingInterSpanSpace_ && !hasAsciiSpace(span.text) && currentX_ + spanWidth <= maxWidth_) {
     // Fast path: a single no-space token fits on the current line.
@@ -201,7 +203,7 @@ void wrapSpans(const std::vector<StyledSpan>& spans, const WrapMetrics& metrics,
                         for (uint16_t i = 0; i < line.segmentCount; ++i) {
                           const auto& segment = line.segments[i];
                           owned.segments.push_back({std::string(line.textPool + segment.offset, segment.length),
-                                                    segment.style, segment.isIpa});
+                                                    segment.style, segment.isIpa, segment.marked});
                         }
                         lines.push_back(std::move(owned));
                       }};

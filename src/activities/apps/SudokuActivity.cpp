@@ -822,7 +822,6 @@ void SudokuActivity::render(RenderLock&&) {
   gameui::drawHeader(renderer, mappedInput, tr(STR_GAME_SUDOKU));
   if ((panel == Panel::Pad || panel == Panel::Hint) && game.started()) {
     drawHeaderLine();
-    if (panel == Panel::Pad) newHold.draw(renderer, tr(STR_GAME_NEW_SHORT), tr(STR_HOLD_FOR_NEW_GAME));
   }
 
   drawGrid();
@@ -851,6 +850,8 @@ void SudokuActivity::render(RenderLock&&) {
       break;
   }
 
+  // Last, like Wordle: the hint's white box must cover the board and strips, not sit under them.
+  if (panel == Panel::Pad && game.started()) newHold.draw(renderer, tr(STR_GAME_NEW_SHORT), tr(STR_HOLD_FOR_NEW_GAME));
   pointer.clear();
   if (panel == Panel::NewPuzzle) {
     for (int i = 0; i < sudoku::kLevelCount; ++i) pointer.add(levelBoxes[i]);

@@ -2,6 +2,9 @@
 
 #include <BoardConfig.h>
 #include <esp_rom_sys.h>
+#if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
+#include <esp_heap_caps.h>
+#endif
 
 #include <cstdio>
 #include <string>
@@ -42,6 +45,19 @@ void addToLogRingBuffer(const char* message) {
   strncpy(logMessages[logHead], message, MAX_ENTRY_LEN - 1);
   logMessages[logHead][MAX_ENTRY_LEN - 1] = '\0';
   logHead = (logHead + 1) % MAX_LOG_LINES;
+}
+
+// A plain global, not a function static: all-zero memory is already a valid empty hold, so a LOG_ERR
+// from another static constructor is safe, and no init guard (a lock) runs inside LOG_ERR.
+static HeldErrors heldErrorLines;
+HeldErrors& heldErrors() { return heldErrorLines; }
+
+static uint32_t freeHeapNow() {
+#if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
+  return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+#else
+  return 0;
+#endif
 }
 
 // Since logging can take a large amount of flash, we want to make the format string as short as possible.
@@ -86,6 +102,7 @@ void logPrintf(const char* level, const char* origin, const char* format, ...) {
   }
 #endif
   addToLogRingBuffer(buf);
+  if (level[0] == 'E') heldErrors().hold(buf, freeHeapNow());
 }
 
 std::string getLastLogs() {

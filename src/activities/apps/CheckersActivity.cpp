@@ -495,7 +495,6 @@ void CheckersActivity::render(RenderLock&&) {
   layout();
   renderer.clearScreen();
   gameui::drawHeader(renderer, mappedInput, tr(STR_GAME_CHECKERS));
-  if (panel == Panel::Board && game->started()) newHold.draw(renderer, tr(STR_GAME_NEW_SHORT), tr(STR_HOLD_FOR_NEW_GAME));
 
   const checkers::Side bottom = flipped() ? checkers::Dark : checkers::Light;
   drawStrip(topStripY, otherSide(bottom));
@@ -511,6 +510,8 @@ void CheckersActivity::render(RenderLock&&) {
   }
 
   if (panel == Panel::NewGame) drawNewGamePanel();
+  // Last, like Wordle: the hint's white box must cover the board and strips, not sit under them.
+  if (panel == Panel::Board && game->started()) newHold.draw(renderer, tr(STR_GAME_NEW_SHORT), tr(STR_HOLD_FOR_NEW_GAME));
   pointer.clear();
   if (panel == Panel::NewGame) {
     for (const auto& b : opponentBoxes) pointer.add(b);

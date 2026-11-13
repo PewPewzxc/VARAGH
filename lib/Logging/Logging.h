@@ -57,6 +57,11 @@ void logPrintf(const char* level, const char* origin, const char* format, ...);
 #define LOG_INF(origin, format, ...)
 #endif
 
+#include "ErrorHold.h"
+// Error lines waiting for the card's error log; LOG_ERR fills it, ErrorLog::flush() empties it.
+using HeldErrors = ErrorHold<4, 144>;
+HeldErrors& heldErrors();
+
 std::string getLastLogs();
 void clearLastLogs();
 // Validates the RTC log state (magic word + logHead range). Returns true if
