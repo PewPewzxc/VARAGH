@@ -15,6 +15,7 @@
 #include <string>
 
 #include "CrossPointSettings.h"
+#include "ProtectedPaths.h"
 #include "activities/boot_sleep/ImageFolderIndex.h"
 #include "util/BookCacheUtils.h"
 
@@ -194,7 +195,8 @@ bool isProtectedPathSegment(const char* name) {
 }
 
 bool isProtectedPath(const char* path) {
-  if (!path) return true;
+  // Saved passwords never leave the reader, hidden files shown or not.
+  if (!path || protectedpaths::isSensitivePath(path)) return true;
 
   int start = 0;
   const int length = strlen(path);
@@ -217,7 +219,8 @@ bool isProtectedPath(const char* path) {
     memcpy(segment, path + start, segmentLen);
     segment[segmentLen] = '\0';
 
-    if (isProtectedPathSegment(segment)) {
+    const std::string name = protectedpaths::openedName(segment);
+    if (name.empty() || isProtectedPathSegment(name.c_str())) {
       return true;
     }
 

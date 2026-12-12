@@ -1093,6 +1093,17 @@ DictLocation Dictionary::locateWithStemVariants(const std::string& word, bool* m
     repaired.erase(std::remove(repaired.begin(), repaired.end(), '-'), repaired.end());
 
     std::vector<std::string> stems;
+    // The index compare folds A-Z only: "École" or "Привет" at the start of a sentence
+    // needs its lowercase form. The German stemmer has its own rule for this.
+    const std::string lowered = session.germanSource ? word : utf8ToLower(word);
+    if (lowered != word) {
+      stems.push_back(lowered);
+      if (Storage.exists(DictPaths(session.folderPath).syn().c_str())) {
+        std::string canonical = resolveAltForm(lowered, cachePath);
+        if (!canonical.empty()) stems.push_back(std::move(canonical));
+      }
+      for (auto& stem : stemsOf(lowered)) stems.push_back(std::move(stem));
+    }
     if (repaired != word && !repaired.empty()) stems.push_back(repaired);
     for (auto& stem : stemsOf(word)) stems.push_back(std::move(stem));
     if (repaired != word && !repaired.empty()) {

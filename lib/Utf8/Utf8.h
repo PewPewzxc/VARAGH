@@ -138,3 +138,69 @@ inline bool utf8IsVariationSelector(const uint32_t cp) {
   return (cp >= 0x180B && cp <= 0x180D) || cp == 0x180F || (cp >= 0xFE00 && cp <= 0xFE0F) ||
          (cp >= 0xE0100 && cp <= 0xE01EF);
 }
+
+// From CrossPoint #4724.
+// Lowercase partner of an uppercase Latin, Greek or Cyrillic letter; other codepoints are
+// returned unchanged.
+inline uint32_t utf8ToLower(const uint32_t cp) {
+  if (cp >= 'A' && cp <= 'Z') return cp + 0x20;
+  if (cp < 0xC0) return cp;
+  if (cp <= 0xDE) return cp == 0xD7 ? cp : cp + 0x20;  // Latin-1 (skips the multiplication sign)
+  if (cp >= 0x100 && cp <= 0x17F) {
+    // Latin Extended-A pairs: uppercase on even codepoints, except the two odd-aligned runs.
+    if (cp == 0x130 || cp == 0x131 || cp == 0x138 || cp == 0x149 || cp == 0x17F) return cp;
+    if (cp == 0x178) return 0xFF;
+    const bool oddAligned = (cp >= 0x139 && cp <= 0x148) || (cp >= 0x179 && cp <= 0x17E);
+    return (cp % 2 == (oddAligned ? 1u : 0u)) ? cp + 1 : cp;
+  }
+  if (cp == 0x1A0 || cp == 0x1AF) return cp + 1;  // Vietnamese horn letters
+  if (cp >= 0x1E00 && cp <= 0x1EFF) {
+    // Latin Extended Additional pairs (Vietnamese and others): uppercase on even codepoints.
+    if (cp == 0x1E9E) return 0xDF;
+    if (cp >= 0x1E96 && cp <= 0x1E9F) return cp;
+    return cp % 2 == 0 ? cp + 1 : cp;
+  }
+  if (cp == 0x386) return 0x3AC;  // Greek capitals with tonos
+  if (cp >= 0x388 && cp <= 0x38A) return cp + 0x25;
+  if (cp == 0x38C) return 0x3CC;
+  if (cp == 0x38E || cp == 0x38F) return cp + 0x3F;
+  if (cp >= 0x391 && cp <= 0x3AB) return cp == 0x3A2 ? cp : cp + 0x20;  // Greek
+  if (cp >= 0x400 && cp <= 0x40F) return cp + 0x50;                     // Cyrillic
+  if (cp >= 0x410 && cp <= 0x42F) return cp + 0x20;
+  if (cp == 0x490) return 0x491;  // Ukrainian Ghe
+  return cp;
+}
+
+// From CrossPoint #4712. Letters with no single-codepoint uppercase form (such as ß) stay as they are.
+// The result never needs more UTF-8 bytes than cp, so a word can be changed in place.
+inline uint32_t utf8ToUpper(const uint32_t cp) {
+  if (cp >= 'a' && cp <= 'z') return cp - 0x20;
+  if (cp < 0xE0) return cp;
+  if (cp <= 0xFE) return cp == 0xF7 ? cp : cp - 0x20;  // Latin-1 (skips the division sign)
+  if (cp == 0xFF) return 0x178;
+  if (cp <= 0x17F) {
+    // Latin Extended-A pairs: lowercase on odd codepoints, except the two odd-aligned runs.
+    const bool oddAligned = (cp >= 0x139 && cp <= 0x148) || (cp >= 0x179 && cp <= 0x17E);
+    if (cp == 0x131 || cp == 0x138 || cp == 0x149 || cp == 0x17F) return cp;
+    return (cp % 2 == (oddAligned ? 0u : 1u)) ? cp - 1 : cp;
+  }
+  if (cp == 0x3AC) return 0x386;  // Greek accented
+  if (cp >= 0x3AD && cp <= 0x3AF) return cp - 0x25;
+  if (cp >= 0x3B1 && cp <= 0x3C9) return cp == 0x3C2 ? 0x3A3 : cp - 0x20;  // Greek (final sigma -> Sigma)
+  if (cp >= 0x3CA && cp <= 0x3CB) return cp - 0x20;
+  if (cp == 0x3CC) return 0x38C;
+  if (cp >= 0x3CD && cp <= 0x3CE) return cp - 0x3F;
+  if (cp >= 0x430 && cp <= 0x44F) return cp - 0x20;  // Cyrillic
+  if (cp >= 0x450 && cp <= 0x45F) return cp - 0x50;
+  if (cp == 0x491) return 0x490;
+  if (cp >= 0x1EA0 && cp <= 0x1EFF) return cp & ~1u;  // Vietnamese
+  return cp;
+}
+
+inline std::string utf8ToLower(const std::string& text) {
+  std::string out;
+  out.reserve(text.size());
+  const auto* p = reinterpret_cast<const unsigned char*>(text.c_str());
+  while (*p) utf8AppendCodepoint(utf8ToLower(utf8NextCodepoint(&p)), out);
+  return out;
+}

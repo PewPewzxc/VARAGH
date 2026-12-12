@@ -56,11 +56,12 @@ constexpr uint32_t SECTION_CACHE_MAGIC = 0x535843FF;  // bytes: 0xFF, "CXS"
 // 183: hyphen/dash line breaks; 184: boxes; 185: font sizes + drop caps (VARAGH 1.3.1).
 // 188: built-in Persian letters + first-strong-letter paragraph direction.
 // 190: Persian Focus Reading bolds every word start (joined across the cut) and keeps half-space words whole.
-constexpr uint8_t SECTION_FILE_VERSION = 190;
+// 191: no line break between a dash and closing punctuation or inside a number; text-transform.
+constexpr uint8_t SECTION_FILE_VERSION = 191;
 // Suspended incremental build: valid pages plus LUTs and a parse-watermark trailer.
 // Change this with layout or payload changes so stale partial pages cannot resume
 // under a different layout contract.
-constexpr uint8_t SECTION_FILE_PARTIAL_VERSION = 0xE1;  // must differ from 182 (0xB6)
+constexpr uint8_t SECTION_FILE_PARTIAL_VERSION = 0xE2;  // must differ from 182 (0xB6)
 constexpr uint32_t HEADER_SIZE =
     sizeof(SECTION_CACHE_MAGIC) + sizeof(uint8_t) + sizeof(int) + sizeof(float) + sizeof(bool) + sizeof(bool) +
     sizeof(uint8_t) + sizeof(uint16_t) + sizeof(uint16_t) + sizeof(bool) + sizeof(bool) + sizeof(uint8_t) +

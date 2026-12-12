@@ -403,6 +403,35 @@ TEST_F(ChapterHtmlSlimParserTest, HiddenNestedListDoesNotResetOuterCounter) {
   EXPECT_EQ(parser.currentTextBlock->words[0], "2.");
 }
 
+TEST_F(ChapterHtmlSlimParserTest, TextTransformInheritsAndKeepsWordsWhole) {
+  const auto element = [&](const char* name, const char* style, const char* text) {
+    const XML_Char* attributes[] = {"style", style, nullptr};
+    ChapterHtmlSlimParser::startElement(&parser, name, attributes);
+    ChapterHtmlSlimParser::characterData(&parser, text, static_cast<int>(strlen(text)));
+  };
+  element("div", "text-transform: capitalize", "");
+  ChapterHtmlSlimParser::startElement(&parser, "p", nullptr);
+  const std::string text = "“chapter\u00A0one two ";
+  ChapterHtmlSlimParser::characterData(&parser, text.c_str(), static_cast<int>(text.size()));
+  element("span", "text-transform: none", "foo");
+  ChapterHtmlSlimParser::endElement(&parser, "span");
+  ChapterHtmlSlimParser::characterData(&parser, "bar ", 4);
+  EXPECT_EQ(parser.currentTextBlock->words, (std::deque<std::string>{"“Chapter", " ", "One", "Two", "foo", "bar"}));
+  ChapterHtmlSlimParser::endElement(&parser, "p");
+  ChapterHtmlSlimParser::endElement(&parser, "div");
+
+  element("p", "text-transform: uppercase !important", "Dungeon café ελλάδα ґ việt ");
+  EXPECT_EQ(parser.currentTextBlock->words, (std::deque<std::string>{"DUNGEON", "CAFÉ", "ΕΛΛΆΔΑ", "Ґ", "VIỆT"}));
+  ChapterHtmlSlimParser::endElement(&parser, "p");
+
+  element("p", "text-transform: lowercase", "CAFÉ ΈΝΑ Ґ ЄВРОПА ");
+  EXPECT_EQ(parser.currentTextBlock->words, (std::deque<std::string>{"café", "ένα", "ґ", "європа"}));
+  ChapterHtmlSlimParser::endElement(&parser, "p");
+
+  element("p", "", "Plain Text ");
+  EXPECT_EQ(parser.currentTextBlock->words, (std::deque<std::string>{"Plain", "Text"}));
+}
+
 }  // namespace
 
 size_t insertDoctypeIfMissing(char* buf, size_t len, size_t cap);

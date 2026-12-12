@@ -24,6 +24,7 @@
 #include "CrossPointSettings.h"
 #include "FontInstaller.h"
 #include "OpdsServerStore.h"
+#include "ProtectedPaths.h"
 #include "QuickActions.h"
 #include "SdCardFontSystem.h"
 #include "SettingsList.h"
@@ -290,6 +291,9 @@ String normalizeWebPath(const String& inputPath) {
 }
 
 bool isProtectedPath(const String& path) {
+  // Saved passwords never leave the reader, hidden files shown or not.
+  if (protectedpaths::isSensitivePath(path.c_str())) return true;
+
   // Hidden/system items stay out of the default file-manager view. Enabling
   // Show Hidden Files intentionally makes them fully manageable.
   if (SETTINGS.showHiddenFiles) return false;
@@ -304,12 +308,12 @@ bool isProtectedPath(const String& path) {
     int end = path.indexOf('/', start);
     if (end == -1) end = path.length();
 
-    String segment = path.substring(start, end);
+    const std::string segment = protectedpaths::openedName(path.substring(start, end).c_str());
 
-    if (segment.startsWith(".")) return true;
+    if (segment.empty() || segment.front() == '.') return true;
 
     for (const auto* item : HIDDEN_ITEMS) {
-      if (segment.equals(item)) return true;
+      if (segment == item) return true;
     }
 
     start = end + 1;

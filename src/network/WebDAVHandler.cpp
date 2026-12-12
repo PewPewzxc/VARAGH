@@ -13,6 +13,7 @@
 #include <new>
 
 #include "CrossPointSettings.h"
+#include "ProtectedPaths.h"
 #include "activities/boot_sleep/ImageFolderIndex.h"
 #include "util/BookCacheUtils.h"
 
@@ -191,6 +192,11 @@ void WebDAVHandler::handlePropfind(WebServer& s) {
   int depth = getDepth(s);
 
   LOG_DBG("DAV", "PROPFIND %s depth=%d", path.c_str(), depth);
+
+  if (isProtectedPath(path)) {
+    s.send(403, "text/plain", "Forbidden");
+    return;
+  }
 
   // Check if path exists
   if (!Storage.exists(path.c_str()) && path != "/") {
@@ -811,6 +817,9 @@ void WebDAVHandler::urlEncodePath(const String& path, String& out) const {
 }
 
 bool WebDAVHandler::isProtectedPath(const String& path) const {
+  // Also covers the 8.3 aliases of the credential files, which no segment check can map.
+  if (protectedpaths::isSensitivePath(path.c_str())) return true;
+
   // Check every segment of the path, not just the last one.
   // This prevents access to e.g. /.hidden/somefile or /System Volume Information/foo
   int start = 0;
@@ -824,7 +833,8 @@ bool WebDAVHandler::isProtectedPath(const String& path) const {
 
     String segment = path.substring(start, end);
 
-    if (isProtectedPathSegment(segment.c_str())) return true;
+    const std::string name = protectedpaths::openedName(segment.c_str());
+    if (name.empty() || isProtectedPathSegment(name.c_str())) return true;
 
     start = end + 1;
   }

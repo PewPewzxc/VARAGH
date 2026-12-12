@@ -215,3 +215,11 @@ TEST(Utf8LookupWord, KeepsSingleJoinersBetweenLetters) {
 TEST(Utf8LookupWord, ComposesRetainedCombiningMarks) {
   EXPECT_EQ(utf8CleanLookupWord("(cafe" + kCombAcute + ")"), "caf\xC3\xA9");
 }
+
+TEST(Utf8ToLower, FoldsLatinGreekAndCyrillicCapitals) {
+  EXPECT_EQ(utf8ToLower(std::string("École Über Łódź Ÿ İ ×")), "école über łódź ÿ İ ×");
+  EXPECT_EQ(utf8ToLower(std::string("Привет Ёж Їжак")), "привет ёж їжак");
+  EXPECT_EQ(utf8ToLower(std::string("Θαύμασε Άνθρωπος ΈΉΊΌΎΏ")), "θαύμασε άνθρωπος έήίόύώ");
+  EXPECT_EQ(utf8ToLower(std::string("Việt ĐƯỜNG ẞ")), "việt đường ß");
+  EXPECT_EQ(utf8ToLower(std::string("سلام 日本語 café")), "سلام 日本語 café");
+}

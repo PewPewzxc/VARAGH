@@ -53,6 +53,8 @@ enum class CssFontStyle : uint8_t { Normal = 0, Italic = 1, Inherit = 2 };
 enum class CssFontWeight : uint8_t { Normal = 0, Bold = 1, Inherit = 2 };
 
 // Font variant caps options matching the small subset CrossInk renders.
+enum class CssTextTransform : uint8_t { None = 0, Uppercase = 1, Lowercase = 2, Capitalize = 3, Unset = 4 };
+
 enum class CssFontVariantCaps : uint8_t { Normal = 0, SmallCaps = 1 };
 
 // Text decoration options. Values are bit flags so CSS can combine multiple line decorations.
@@ -186,6 +188,7 @@ struct CssStyle {
   CssTextDecoration textDecoration = CssTextDecoration::None;
   CssTextDirection direction = CssTextDirection::Ltr;
   CssFontVariantCaps fontVariantCaps = CssFontVariantCaps::Normal;
+  CssTextTransform textTransform = CssTextTransform::Unset;  // Unset marks it undefined: CssPropertyFlags is full
 
   CssLength textIndent;     // First-line indent (deferred resolution)
   CssLength marginTop;      // Vertical spacing before block
@@ -305,6 +308,7 @@ struct CssStyle {
       fontVariantCaps = base.fontVariantCaps;
       defined.fontVariantCaps = 1;
     }
+    if (base.hasTextTransform()) textTransform = base.textTransform;
     if (base.hasListStyleType()) {
       listStyleType = base.listStyleType;
       defined.listStyleType = 1;
@@ -372,6 +376,7 @@ struct CssStyle {
   [[nodiscard]] bool hasPageBreakBefore() const { return defined.pageBreakBefore; }
   [[nodiscard]] bool hasPageBreakAfter() const { return defined.pageBreakAfter; }
   [[nodiscard]] bool hasFontVariantCaps() const { return defined.fontVariantCaps; }
+  [[nodiscard]] bool hasTextTransform() const { return textTransform != CssTextTransform::Unset; }
   [[nodiscard]] bool hasListStyleType() const { return defined.listStyleType; }
   [[nodiscard]] bool hasFontSize() const { return defined.fontSize; }
   [[nodiscard]] bool hasVisibleBorder() const {
@@ -385,6 +390,7 @@ struct CssStyle {
     textDecoration = CssTextDecoration::None;
     direction = CssTextDirection::Ltr;
     fontVariantCaps = CssFontVariantCaps::Normal;
+    textTransform = CssTextTransform::Unset;
     textIndent = CssLength{};
     marginTop = marginBottom = marginLeft = marginRight = CssLength{};
     paddingTop = paddingBottom = paddingLeft = paddingRight = CssLength{};

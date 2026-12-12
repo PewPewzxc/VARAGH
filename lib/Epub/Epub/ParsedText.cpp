@@ -87,8 +87,12 @@ bool isNoBreakBeforeCjkPunctuation(const uint32_t cp) {
     case ']':
     case '}':
     case 0x00BB:  // »
+    case 0x060C:  // ،
+    case 0x061B:  // ؛
+    case 0x061F:  // ؟
     case 0x2019:  // ’
     case 0x201D:  // ”
+    case 0x203A:  // ›
     case 0x3001:  // 、
     case 0x3002:  // 。
     case 0x3009:  // 〉
@@ -125,6 +129,7 @@ bool isNoBreakAfterCjkPunctuation(const uint32_t cp) {
     case 0x00AB:  // «
     case 0x2018:  // ‘
     case 0x201C:  // “
+    case 0x2039:  // ‹
     case 0x3008:  // 〈
     case 0x300A:  // 《
     case 0x300C:  // 「
@@ -237,6 +242,10 @@ bool endsWithBreakableHyphen(const std::string& token) {
   return !token.empty() && allowsBreakAfterHyphen(lastCodepoint(token));
 }
 
+bool isDigit(const uint32_t cp) {
+  return (cp >= '0' && cp <= '9') || (cp >= 0x0660 && cp <= 0x0669) || (cp >= 0x06F0 && cp <= 0x06F9);
+}
+
 // Byte offsets right after each hyphen/dash run that has text on both sides; a run such as
 // "--" stays together.
 std::vector<size_t> hyphenBreakByteOffsets(const std::string& text, const bool hasTextBefore) {
@@ -245,20 +254,28 @@ std::vector<size_t> hyphenBreakByteOffsets(const std::string& text, const bool h
   const auto* const end = start + text.size();
   const auto* ptr = start;
   bool hasLeadingContent = hasTextBefore;
+  uint32_t prevCp = 0;
   while (ptr < end) {
     const uint32_t cp = utf8NextCodepoint(&ptr);
     if (cp == 0) break;
     if (allowsBreakAfterHyphen(cp)) {
+      uint32_t nextCp = 0;
       while (ptr < end) {
         const auto* const runEnd = ptr;
-        if (!allowsBreakAfterHyphen(utf8NextCodepoint(&ptr))) {
+        nextCp = utf8NextCodepoint(&ptr);
+        if (!allowsBreakAfterHyphen(nextCp)) {
           ptr = runEnd;
           break;
         }
       }
-      if (hasLeadingContent && ptr < end) offsets.push_back(static_cast<size_t>(ptr - start));
+      // "2026-10-05" is one number: split, its parts would change places on a right-to-left line.
+      const bool insideNumber = cp == '-' && isDigit(prevCp) && isDigit(nextCp);
+      if (hasLeadingContent && ptr < end && !insideNumber && !isNoBreakBeforeCjkPunctuation(nextCp)) {
+        offsets.push_back(static_cast<size_t>(ptr - start));
+      }
     }
     hasLeadingContent = true;
+    prevCp = cp;
   }
   return offsets;
 }
@@ -739,7 +756,7 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
   // whitespace separated the two words, that space is content and must be rendered: Korean
   // is a space-delimited script written in Hangul, which utf8IsCjkBreakable() covers.
   if (attachToPrevious && !words.empty() &&
-      (endsWithBreakableHyphen(words.back()) ||
+      ((endsWithBreakableHyphen(words.back()) && !isNoBreakBeforeCjkPunctuation(firstCodepoint(word))) ||
        hasCjkBreakOpportunityBetween(lastCodepoint(words.back()), firstCodepoint(word)))) {
     effectiveAttachToPrevious = false;
     effectiveNoSpaceBefore = true;
