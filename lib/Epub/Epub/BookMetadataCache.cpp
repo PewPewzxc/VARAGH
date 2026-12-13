@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <tuple>
 
 #include "FsHelpers.h"
 
@@ -111,7 +112,7 @@ bool BookMetadataCache::beginTocPass() {
     return false;
   }
 
-  if (spineCount >= LARGE_SPINE_THRESHOLD) {
+  if (spineCount > 0) {
     spineHrefIndex.resetStorage();
     spineHrefIndexArena.release();
     if (!spineHrefIndexArena.init(METADATA_ARENA_SLAB_BYTES) || !spineHrefIndex.resize(spineCount)) {
@@ -134,7 +135,8 @@ bool BookMetadataCache::beginTocPass() {
     }
     std::sort(spineHrefIndex.begin(), spineHrefIndex.end(),
               [](const SpineHrefIndexEntry& a, const SpineHrefIndexEntry& b) {
-                return a.hrefHash < b.hrefHash || (a.hrefHash == b.hrefHash && a.hrefLen < b.hrefLen);
+                // A chapter listed twice resolves to its first place in the book.
+                return std::tie(a.hrefHash, a.hrefLen, a.spineIndex) < std::tie(b.hrefHash, b.hrefLen, b.spineIndex);
               });
     spineFile.seek(0);
     useSpineHrefIndex = true;
@@ -289,7 +291,7 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
   // NOTE: We intentionally skip calling loadAllFileStatSlims() here.
   // For large EPUBs (2000+ chapters), pre-loading all ZIP central directory entries
   // into memory causes OOM crashes on ESP32-C3's limited ~380KB RAM.
-  // Instead, for large books we use a one-pass batch lookup that scans the ZIP
+  // Instead we use a one-pass batch lookup that scans the ZIP
   // central directory once and matches against spine targets using hash comparison.
   // This is O(n*log(m)) instead of O(n*m) while avoiding memory exhaustion.
   // See: https://github.com/crosspoint-reader/crosspoint-reader/issues/134
@@ -297,7 +299,7 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
   ArenaVector<uint32_t> spineSizes(metadataArena);
   bool useBatchSizes = false;
 
-  if (spineCount >= LARGE_SPINE_THRESHOLD) {
+  if (spineCount > 0) {
     // Targets take 16 B per spine item: look sizes up 2,048 items at a time so
     // books with thousands of chapters do not run out of memory (CrossPoint #3733).
     constexpr int SIZE_LOOKUP_CHUNK = 2048;
@@ -468,18 +470,6 @@ void BookMetadataCache::createTocEntry(const std::string& title, const std::stri
       break;
     }
 
-    if (spineIndex == -1) {
-      LOG_DBG("BMC", "createTocEntry: Could not find spine item for TOC href %s", href.c_str());
-    }
-  } else {
-    spineFile.seek(0);
-    for (int i = 0; i < spineCount; i++) {
-      auto spineEntry = readSpineEntry(spineFile);
-      if (spineEntry.href == href) {
-        spineIndex = static_cast<int16_t>(i);
-        break;
-      }
-    }
     if (spineIndex == -1) {
       LOG_DBG("BMC", "createTocEntry: Could not find spine item for TOC href %s", href.c_str());
     }

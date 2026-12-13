@@ -170,6 +170,20 @@ class EpubReaderActivity final : public Activity {
   int idlePrewarmSpine = -1;
   int idlePrewarmPage = -1;
   int idlePrewarmFontId = 0;
+  // The next text page, drawn off-screen while the reader rests on this one, so a page turn
+  // only has to send it to the panel. Needs PSRAM. Any other render drops it.
+  static constexpr int PREPARED_PLANES = 3;  // B/W, then the two gray masks
+  struct PreparedPage {
+    HeapByteBuffer planes[PREPARED_PLANES];
+    std::unique_ptr<Page> page;
+    int spine = -1;
+    int number = -1;
+    int planeCount = 0;   // planes drawn so far
+    int planesNeeded = 0;  // 0 = nothing to prepare for this page
+    bool complete() const { return page && planesNeeded > 0 && planeCount == planesNeeded; }
+  };
+  PreparedPage preparedPage;
+  bool renderingPreparedPage = false;  // render task only
   int idleImagePrewarmSpine = -1;
   int idleImagePrewarmPage = -1;
   // Live Clock: a minute-change redraw of the page on screen, not a page turn.
@@ -551,6 +565,7 @@ class EpubReaderActivity final : public Activity {
             static_cast<int>(section->pageCount) < section->currentPage + BUILD_WINDOW_AHEAD);
   }
   bool backgroundSectionBuildHasHeap();
+  bool prepareNextPage();
   void idlePrewarmNextPage();
   void idlePrewarmNextPageImages();
   mutable std::atomic<uint8_t> shownLinkNote{0};  // the Bluetooth note the status bar last drew

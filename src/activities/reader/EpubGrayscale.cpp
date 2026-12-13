@@ -14,7 +14,7 @@ namespace EpubGrayscale {
 bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, const int fontId, const int marginLeft,
                            const int marginTop, const bool foregroundBlack, const bool needsTextGrayscale,
                            const bool needsImageGrayscale, uint8_t* scratch, const size_t scratchSize,
-                           const bool wholePlanes) {
+                           const bool wholePlanes, const uint8_t* readyLsb, const uint8_t* readyMsb) {
   if ((!needsTextGrayscale && !needsImageGrayscale) || !renderer.supportsStripGrayscale()) {
     return false;
   }
@@ -22,6 +22,15 @@ bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, const int fo
   const int displayHeight = renderer.getDisplayHeight();
   const int displayWidthBytes = renderer.getDisplayWidthBytes();
   const size_t planeBytes = static_cast<size_t>(displayWidthBytes) * displayHeight;
+
+  if (readyLsb && readyMsb) {
+    renderer.waitRefreshComplete();
+    renderer.writeGrayscalePlaneStrip(true, readyLsb, 0, displayHeight);
+    renderer.writeGrayscalePlaneStrip(false, readyMsb, 0, displayHeight);
+    renderer.displayGrayBuffer();
+    renderer.cleanupGrayscaleWithFrameBuffer();
+    return true;
+  }
 
   const auto renderPlaneToBuffer = [&](const GfxRenderer::RenderMode mode, uint8_t* buffer) {
     renderer.setRenderMode(mode);

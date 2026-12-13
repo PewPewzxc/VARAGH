@@ -693,8 +693,8 @@ void HomeActivity::loadCoverGridThumbnails() {
       showingLoading = true;
       popupRect = GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
     }
+    // Refreshes the screen itself.
     GUI.fillPopupProgress(renderer, popupRect, static_cast<int>(100 * i / std::max<size_t>(1, recentBooks.size())));
-    renderer.displayBuffer();
     if (FsHelpers::hasEpubExtension(book.path)) {
       auto epub = makeUniqueNoThrow<Epub>(book.path, "/.crosspoint");
       if (!epub) {
@@ -750,8 +750,7 @@ bool HomeActivity::loadRecentCovers(int coverHeight, const bool checkOnly) {
       showingLoading = true;
       popupRect = GUI.drawPopup(renderer, tr(STR_PREPARING_COVERS));
     }
-    GUI.fillPopupProgress(renderer, popupRect, std::clamp(value, 0, 100));
-    renderer.displayBuffer();
+    GUI.fillPopupProgress(renderer, popupRect, std::clamp(value, 0, 100));  // refreshes the screen itself
     popupShownMs = millis();
   };
 

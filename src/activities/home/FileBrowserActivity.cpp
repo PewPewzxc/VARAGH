@@ -1581,6 +1581,7 @@ void FileBrowserActivity::render(RenderLock&&) {
 
   if (pendingCompletedFeedback) {
     GUI.drawPopup(renderer, completedFeedbackIsFinished ? tr(STR_MARKED_FINISHED) : tr(STR_MARKED_UNFINISHED));
+    return;  // the popup refreshed the screen
   }
 
   renderer.displayBuffer();
