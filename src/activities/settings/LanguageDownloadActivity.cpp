@@ -5,7 +5,9 @@
 #include <Logging.h>
 #include <WiFi.h>
 
+#include "CrossPointSettings.h"
 #include "MappedInputManager.h"
+#include "SilentRestart.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
@@ -26,7 +28,7 @@ void LanguageDownloadActivity::onEnter() {
   startActivityForResult(std::make_unique<WifiSelectionActivity>(renderer, mappedInput),
                          [this](const ActivityResult& result) {
                            if (result.isCancelled) {
-                             finish();
+                             leave();
                              return;
                            }
                            started = true;
@@ -43,6 +45,18 @@ void LanguageDownloadActivity::onExit() {
   }
 }
 
+void LanguageDownloadActivity::leave() {
+  if (!networkBoot) {
+    finish();
+    return;
+  }
+  if (LanguagePacks::installed(lang)) {
+    SETTINGS.language = static_cast<uint8_t>(lang);
+    SETTINGS.saveToFile();
+  }
+  silentRestart();
+}
+
 void LanguageDownloadActivity::download() {
   const std::string dest = LanguagePacks::path(lang);
   const std::string temp = dest + ".part";
@@ -53,7 +67,7 @@ void LanguageDownloadActivity::download() {
   if (result == HttpDownloader::OK && LanguagePacks::valid(temp)) {
     Storage.remove(dest.c_str());
     if (Storage.rename(temp.c_str(), dest.c_str())) {
-      finish();
+      leave();
       return;
     }
   }
@@ -75,7 +89,7 @@ void LanguageDownloadActivity::loop() {
   int y = 0;
   if (TouchHeaderBackButton::wasTapped(mappedInput, renderer) ||
       mappedInput.wasPressed(MappedInputManager::Button::Back) || mappedInput.wasScreenTapped(x, y)) {
-    finish();
+    leave();
   }
 }
 
@@ -93,7 +107,12 @@ void LanguageDownloadActivity::render(RenderLock&&) {
     renderer.drawCenteredText(UI_12_FONT_ID, midY, tr(STR_DOWNLOADING));
   } else {
     renderer.drawCenteredText(UI_12_FONT_ID, midY - 20, tr(STR_DOWNLOAD_FAILED), true, EpdFontFamily::BOLD);
-    renderer.drawCenteredText(UI_10_FONT_ID, midY + 10, tr(STR_LANGUAGE_PACK_HINT));
+    int y = midY + 10;
+    for (const auto& line :
+         renderer.wrappedText(UI_10_FONT_ID, tr(STR_LANGUAGE_PACK_HINT), renderer.getScreenWidth() - 40, 3)) {
+      renderer.drawCenteredText(UI_10_FONT_ID, y, line.c_str());
+      y += renderer.getLineHeight(UI_10_FONT_ID);
+    }
     const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   }

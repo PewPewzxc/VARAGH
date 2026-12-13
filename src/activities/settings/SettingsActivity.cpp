@@ -691,6 +691,11 @@ void SettingsActivity::openLanguagePicker() {
     const uint8_t langIndex = ALL_SORTED_LANGUAGE_INDICES[selectedIndex];
     const auto lang = static_cast<Language>(langIndex);
     if (!I18n::isBuiltin(lang) && !LanguagePacks::installed(lang)) {
+#if !FREEINK_MCU_S3
+      // Wi-Fi next to Settings leaves the X3/X4 ~8 KB: not enough for the download.
+      silentRestartToNetwork(NetworkBootTarget::LANGUAGE_PACK, langIndex);
+      return;
+#endif
       startActivityForResult(std::make_unique<LanguageDownloadActivity>(renderer, mappedInput, lang),
                              [this, langIndex](const ActivityResult&) {
                                if (LanguagePacks::installed(static_cast<Language>(langIndex))) applyLanguage(langIndex);

@@ -15,6 +15,7 @@ enum class NetworkBootTarget : uint32_t {
   FILE_TRANSFER = 6,
   MANAGE_FONTS = 7,
   ONLINE_DICTIONARY = 8,
+  LANGUAGE_PACK = 9,  // payload = Language
 };
 
 constexpr bool isNetworkBootTargetValue(const uint32_t value) {
@@ -26,6 +27,7 @@ constexpr bool isNetworkBootTargetValue(const uint32_t value) {
     case NetworkBootTarget::FILE_TRANSFER:
     case NetworkBootTarget::MANAGE_FONTS:
     case NetworkBootTarget::ONLINE_DICTIONARY:
+    case NetworkBootTarget::LANGUAGE_PACK:
       return true;
   }
   return false;
@@ -37,7 +39,8 @@ static_assert(isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::
                   isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::KOREADER_AUTH)) &&
                   isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::FILE_TRANSFER)) &&
                   isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::MANAGE_FONTS)) &&
-                  isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::ONLINE_DICTIONARY)),
+                  isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::ONLINE_DICTIONARY)) &&
+                  isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::LANGUAGE_PACK)),
               "Every network boot target must pass RTC target validation");
 
 void silentRestart();                                            // home screen

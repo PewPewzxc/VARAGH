@@ -448,7 +448,9 @@ uint16_t CrossPointSettings::getReadingIdleTimeThresholdSeconds() const {
 
 void CrossPointSettings::toJson(JsonDocument& doc) const {
   std::lock_guard<std::mutex> lock(_mutex);
-  for (const auto& info : getBaseSettingsList()) {
+  std::vector<SettingInfo> temporary;
+  if (freeCatalogAfterUse) temporary = buildBaseSettingsList();
+  for (const auto& info : freeCatalogAfterUse ? temporary : getBaseSettingsList()) {
     if (!info.key || (!info.valuePtr && !info.value16Ptr && !info.stringOffset)) continue;
     if (info.stringOffset) {
       const char* value = reinterpret_cast<const char*>(this) + info.stringOffset;
@@ -529,7 +531,9 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
   if (doc["statusBarChapterPageCount"].isNull()) applyLegacyStatusBarSettings(*this);
   screenInverted = clamp(doc["screenInverted"] | screenInverted, 2, screenInverted);
 
-  for (const auto& info : getBaseSettingsList()) {
+  std::vector<SettingInfo> temporary;
+  if (freeCatalogAfterUse) temporary = buildBaseSettingsList();
+  for (const auto& info : freeCatalogAfterUse ? temporary : getBaseSettingsList()) {
     if (!info.key || (!info.valuePtr && !info.value16Ptr && !info.stringOffset)) continue;
     if (info.stringOffset) {
       char* destination = reinterpret_cast<char*>(this) + info.stringOffset;

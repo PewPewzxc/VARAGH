@@ -28,6 +28,7 @@ Checked in the emulator only, not on a real reader. Books, settings and highligh
   the files with saved Wi-Fi, OPDS and KOReader passwords.
 - Opening the Wi-Fi screen could crash the X4 Pro and X4 Classic (also in 1.4.0).
 - A menu-language file left over from an older version no longer blocks the new one: choosing the language downloads the right file.
+- X3/X4: downloading a menu language and Check for Updates ran out of memory and failed.
 - Words starting with a capital such as É or П are found in the dictionary.
 - A line no longer breaks between a dash and the quotation mark after it, or inside a date.
 - Text a book asks to show in capitals or small letters (CSS `text-transform`) is shown so.

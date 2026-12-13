@@ -21,6 +21,10 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   friend class PersistableStore<CrossPointSettings>;
 
  public:
+  // The settings catalog (34 KB) normally stays in memory. X3/X4 starts that only download
+  // from GitHub need that memory for the secure connection and set this before loading.
+  static inline bool freeCatalogAfterUse = false;
+
   // Access the settings mutex for protecting multi-field reads/writes from other cores.
   // Callers must not re-enter SETTINGS methods that lock _mutex while holding it.
   std::mutex& getMutex() const { return _mutex; }

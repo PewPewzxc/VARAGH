@@ -591,8 +591,8 @@ inline SettingInfo buildSideButtonActionSetting(const StrId nameId, uint8_t Cros
 // Four edge gesture entries are compiled only for touch devices.
 inline constexpr size_t BASE_SETTINGS_CAPACITY = 104 + (CROSSINK_APP_CAP_TOUCH ? 4 : 0);
 
-inline const std::vector<SettingInfo>& getBaseSettingsList() {
-  static const std::vector<SettingInfo> baseList = [] {
+inline std::vector<SettingInfo> buildBaseSettingsList() {
+  {  // this block only keeps the indentation CrossInk has, for easy merges
     std::vector<SettingInfo> v;
     // Reserve the maximum final size. Growing this process-lifetime vector
     // would otherwise leave it holding roughly twice the memory it needs.
@@ -1088,8 +1088,11 @@ inline const std::vector<SettingInfo>& getBaseSettingsList() {
       }
     }
     return v;
-  }();
+  }
+}
 
+inline const std::vector<SettingInfo>& getBaseSettingsList() {
+  static const std::vector<SettingInfo> baseList = buildBaseSettingsList();
   return baseList;
 }
 

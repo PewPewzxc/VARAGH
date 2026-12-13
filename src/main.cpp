@@ -112,6 +112,7 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "activities/settings/FontDownloadActivity.h"
 #include "activities/settings/KOReaderAuthActivity.h"
 #include "activities/settings/KOReaderSettingsActivity.h"
+#include "activities/settings/LanguageDownloadActivity.h"
 #include "activities/settings/OtaUpdateActivity.h"
 #include "activities/settings/SdFirmwareUpdateActivity.h"
 #include "components/UITheme.h"
@@ -1497,6 +1498,12 @@ void setup() {
   }
   logBootHeap("storage ready");
 
+#if !FREEINK_MCU_S3
+  CrossPointSettings::freeCatalogAfterUse =
+      snapshotTarget == static_cast<uint32_t>(NetworkBootTarget::OTA) ||
+      snapshotTarget == static_cast<uint32_t>(NetworkBootTarget::MANAGE_FONTS) ||
+      snapshotTarget == static_cast<uint32_t>(NetworkBootTarget::LANGUAGE_PACK);
+#endif
   SETTINGS.loadFromFile();
   blepager::begin();
   halClock.setDaylightSavingRuleSource(&SETTINGS.clockDstRule);
@@ -1729,6 +1736,19 @@ void setup() {
           launched = true;
         } else {
           LOG_ERR("MAIN", "OOM: Manage Fonts activity after minimal boot (free=%u maxAlloc=%u)", ESP.getFreeHeap(),
+                  ESP.getMaxAllocHeap());
+        }
+        break;
+      }
+      case NetworkBootTarget::LANGUAGE_PACK: {
+        if (snapshotPayload >= getLanguageCount()) break;
+        auto languageActivity = makeUniqueNoThrow<LanguageDownloadActivity>(
+            renderer, mappedInputManager, static_cast<Language>(snapshotPayload), /*networkBoot=*/true);
+        if (languageActivity) {
+          activityManager.replaceActivity(std::move(languageActivity));
+          launched = true;
+        } else {
+          LOG_ERR("MAIN", "OOM: language download after minimal boot (free=%u maxAlloc=%u)", ESP.getFreeHeap(),
                   ESP.getMaxAllocHeap());
         }
         break;
