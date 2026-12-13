@@ -147,6 +147,7 @@ void TxtReaderActivity::onEnter() {
 }
 
 void TxtReaderActivity::onExit() {
+  ReaderUtils::applyTextLook(renderer, false, /*reading=*/false);
   mappedInput.setReaderTouchscreenOverride(false);
   Activity::onExit();
   if (auto* fontCache = renderer.getFontCacheManager()) {
@@ -769,6 +770,7 @@ bool TxtReaderActivity::loadPageAtOffset(size_t offset, std::vector<std::string>
 }
 
 void TxtReaderActivity::render(RenderLock&&) {
+  ReaderUtils::applyTextLook(renderer, /*spaceLetters=*/false);
   if (!txt) {
     return;
   }

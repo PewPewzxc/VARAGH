@@ -60,7 +60,10 @@ int scaled75SourceEnd(const int dst, const int srcLimit) {
 }
 
 void draw2BitFontPixel(const GfxRenderer& renderer, const GfxRenderer::RenderMode renderMode, const int x, const int y,
-                       const uint8_t raw, const bool pixelState) {
+                       uint8_t raw, const bool pixelState) {
+  if (renderMode != GfxRenderer::BW && raw != 0 && raw != 3) {
+    raw = renderer.textDarkness() == 0 ? raw : renderer.textDarkness() == 1 ? 2 : raw + 1;
+  }
   const uint8_t bmpVal = 3 - raw;
   if (renderMode == GfxRenderer::BW && bmpVal < 3) {
     renderer.drawPixel(x, y, pixelState);
@@ -1073,7 +1076,7 @@ void GfxRenderer::drawGlyphBitmap(const uint8_t* bitmap, const int width, const 
   const glyphBitmap::Plane plane = mode == BW              ? glyphBitmap::Plane::BW
                                    : mode == GRAYSCALE_MSB ? glyphBitmap::Plane::GrayMSB
                                                            : glyphBitmap::Plane::GrayLSB;
-  glyphBitmap::draw(bitmap, width, height, twoBit, plane, state, target, clip);
+  glyphBitmap::draw(bitmap, width, height, twoBit, plane, state, target, clip, textDarkness_);
 }
 
 // IMPORTANT: This function is in critical rendering path and is called for every pixel. Please keep it as simple and
@@ -1215,7 +1218,7 @@ int GfxRenderer::getTextWidth(const int fontId, const char* text, const EpdFontF
 
   std::string visualBuffer;
   const char* textCursor = resolveVisualText(text, visualBuffer, baseDir);
-  if ((style & EpdFontFamily::SMALL_CAPS) != 0) {
+  if ((style & EpdFontFamily::SMALL_CAPS) != 0 || spacesLetters(fontId)) {
     return getTextAdvanceX(resolvedFontId, textCursor, style);
   }
 
@@ -1296,6 +1299,7 @@ void GfxRenderer::drawText(const int fontId, const int x, const int y, const cha
   }
 
   const int resolvedFontId = resolveTextFontId(fontId, text, style);
+  const bool spaced = spacesLetters(fontId);
   const int yPos = y + getFontAscenderSize(resolvedFontId);
   int lastBaseX = x;
   int lastBaseLeft = 0;
@@ -1361,7 +1365,8 @@ void GfxRenderer::drawText(const int fontId, const int x, const int y, const cha
       if (prevScaledSmallCap || scaledSmallCap) {
         kernFP = smallCapsAdvanceFP(kernFP);
       }
-      lastBaseX += fp4::toPixel(prevAdvanceFP + kernFP);  // snap 12.4 fixed-point to nearest pixel
+      // snap 12.4 fixed-point to nearest pixel
+      lastBaseX += fp4::toPixel(prevAdvanceFP + kernFP) + letterGap(spaced, prevCp, cp);
     }
 
     if (!hasRealGlyph && syntheticGlyph::isSpaceFallback(cp)) {
@@ -2939,6 +2944,16 @@ int GfxRenderer::getSpaceAdvance(const int fontId, const uint32_t leftCp, const 
   return fp4::toPixel(spaceAdvanceFP + kernFP);
 }
 
+int GfxRenderer::letterGap(const bool spaced, const uint32_t leftCp, const uint32_t rightCp) const {
+  if (!spaced) return 0;
+  // Arabic letters join: a gap would cut the line between them.
+  const auto joins = [](const uint32_t cp) {
+    return (cp >= 0x0600 && cp <= 0x06FF) || (cp >= 0x0750 && cp <= 0x077F) || (cp >= 0x08A0 && cp <= 0x08FF) ||
+           (cp >= 0xFB50 && cp <= 0xFDFF) || (cp >= 0xFE70 && cp <= 0xFEFF);
+  };
+  return joins(leftCp) || joins(rightCp) ? 0 : letterSpacing_;
+}
+
 int GfxRenderer::getKerning(const int fontId, const uint32_t leftCp, const uint32_t rightCp,
                             const EpdFontFamily::Style style) const {
 #if CROSSINK_SCALABLE_FONTS
@@ -2947,7 +2962,8 @@ int GfxRenderer::getKerning(const int fontId, const uint32_t leftCp, const uint3
   const auto fontIt = fontMap.find(fontId);
   if (fontIt == fontMap.end()) return 0;
   const int kernFP = fontIt->second.getKerning(leftCp, rightCp, style);  // 4.4 fixed-point
-  return fp4::toPixel(kernFP);                                           // snap 4.4 fixed-point to nearest pixel
+  // snap 4.4 fixed-point to nearest pixel
+  return fp4::toPixel(kernFP) + letterGap(spacesLetters(fontId), leftCp, rightCp);
 }
 
 int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, const EpdFontFamily::Style style,
@@ -2957,6 +2973,7 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, const EpdFo
 #endif
   // Match the font drawText would use for CJK-bearing strings (see resolveTextFontId).
   const int resolvedFontId = resolveTextFontId(fontId, text, style);
+  const bool spaced = spacesLetters(fontId);
   // Measure the exact codepoint stream drawText renders: bidi-reordered and
   // Arabic-shaped (contextual presentation forms, Lam-Alef collapse).
   // Measuring the raw logical text counts the Alef a ligature absorbs and
@@ -2991,6 +3008,7 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, const EpdFo
         cp = smallCapsUppercaseCodepoint(cp);
       }
       const int32_t advFP = resolveSdCardAdvanceFP(*sdIt->second, font, cp, style, styleIdx);
+      if (lastCp != 0) widthPx += letterGap(spaced, lastCp, cp);
       if (isSupSub) {
         widthPx += fp4::toPixel(halfAdvanceFP(advFP));
       } else if (scaledSmallCap) {
@@ -3011,7 +3029,7 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, const EpdFo
       if (lastScaledSmallCap || followingScaledSmallCap) {
         kernFP = smallCapsAdvanceFP(kernFP);
       }
-      widthPx += fp4::toPixel(kernFP);
+      widthPx += fp4::toPixel(kernFP) + letterGap(spaced, lastCp, adjustedFollowingCp);
     }
     return widthPx;
   }
@@ -3052,7 +3070,8 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, const EpdFo
       if (prevScaledSmallCap || scaledSmallCap) {
         kernFP = smallCapsAdvanceFP(kernFP);
       }
-      widthPx += fp4::toPixel(prevAdvanceFP + kernFP);  // snap 12.4 fixed-point to nearest pixel
+      // snap 12.4 fixed-point to nearest pixel
+      widthPx += fp4::toPixel(prevAdvanceFP + kernFP) + letterGap(spaced, prevCp, cp);
     }
 
     if (!hasRealGlyph && syntheticGlyph::isSpaceFallback(cp)) {
@@ -3104,7 +3123,7 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, const EpdFo
     if (prevScaledSmallCap || followingScaledSmallCap) {
       kernFP = smallCapsAdvanceFP(kernFP);
     }
-    widthPx += fp4::toPixel(prevAdvanceFP + kernFP);
+    widthPx += fp4::toPixel(prevAdvanceFP + kernFP) + letterGap(spaced, prevCp, adjustedFollowingCp);
   } else {
     widthPx += fp4::toPixel(prevAdvanceFP);  // final glyph's advance
   }

@@ -91,14 +91,19 @@ __attribute__((always_inline)) inline void paint(uint8_t* buffer, int destinatio
 //   both grays, LSB paints dark gray only. 1bpp glyphs paint ink with state on
 //   every plane.
 // Clipping happens before pixel decoding, so fully hidden glyphs cost nothing.
+// darkness: 1 paints light gray as dark gray; 2 also paints dark gray as black. It leaves the BW plane alone.
 inline void draw(const uint8_t* bitmap, int width, int height, bool twoBit, Plane plane, bool state,
-                 const Target& target, Clip clip) {
+                 const Target& target, Clip clip, uint8_t darkness = 0) {
   // Bit n of levels set means source value n is painted.
   uint8_t levels = 0x02;
   bool clearBits = state;
   if (twoBit) {
     levels = plane == Plane::BW ? 0x0e : plane == Plane::GrayMSB ? 0x06 : 0x04;
-    if (plane != Plane::BW) clearBits = false;
+    if (plane != Plane::BW) {
+      clearBits = false;
+      // Dark gray is set on both gray planes, so both paint the same values.
+      if (darkness != 0) levels = darkness == 1 ? 0x06 : 0x02;
+    }
   }
 
   // Intersect with the glyph bounds, then with the panel width and the

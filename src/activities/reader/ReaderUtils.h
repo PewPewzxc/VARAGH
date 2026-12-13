@@ -231,6 +231,13 @@ inline PageTurnResult detectPageTurn(const MappedInputManager& input) {
   return {tiltPrev || frontPrev, tiltNext || frontNext, false, tiltPrev || tiltNext};
 }
 
+// Letter spacing and darkness for book text. Called before anything measures or draws it.
+inline void applyTextLook(const GfxRenderer& renderer, const bool spaceLetters, const bool reading = true) {
+  renderer.setReaderText(
+      reading && spaceLetters ? std::min(SETTINGS.letterSpacing, CrossPointSettings::MAX_LETTER_SPACING) : 0,
+      reading ? SETTINGS.textDarkness : 0, {UI_10_FONT_ID, UI_12_FONT_ID, SMALL_FONT_ID});
+}
+
 enum class PageRefresh : uint8_t { Blocking, Async, GrayscaleBase };
 
 // Lets the panel draw text and its gray edges in one refresh while a page is

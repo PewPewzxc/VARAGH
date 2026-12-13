@@ -1201,6 +1201,7 @@ ReaderRenderSpec CrossPointSettings::readerRenderSpec(const uint16_t viewportWid
   spec.focusReadingEnabled = focusReadingEnabled != 0;
   spec.guideReadingEnabled = guideReadingEnabled != 0;
   spec.wordSpacing = wordSpacing;
+  spec.letterSpacing = std::min(letterSpacing, MAX_LETTER_SPACING);
   spec.renderMode = renderMode;
   return spec;
 }

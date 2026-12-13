@@ -26,8 +26,14 @@ struct ReaderRenderSpec {
   bool focusReadingEnabled = false;
   bool guideReadingEnabled = false;
   uint8_t wordSpacing = 0;
+  uint8_t letterSpacing = 0;  // pixels; applied by GfxRenderer::setReaderText
   EpubRenderMode renderMode = EpubRenderMode::CrossInkDefault;
 };
+
+// Both spacings in one byte, so a book without letter spacing keeps the page files it has.
+inline uint8_t spacingMark(const ReaderRenderSpec& spec) {
+  return static_cast<uint8_t>(spec.wordSpacing | (spec.letterSpacing << 4));
+}
 
 inline uint32_t readerRenderSpecSignature(const ReaderRenderSpec& spec) {
   uint32_t signature = 2166136261U;
@@ -47,7 +53,7 @@ inline uint32_t readerRenderSpecSignature(const ReaderRenderSpec& spec) {
   mix(spec.imageRendering);
   mix(spec.focusReadingEnabled);
   mix(spec.guideReadingEnabled);
-  mix(spec.wordSpacing);
+  mix(spacingMark(spec));
   mix(static_cast<uint8_t>(spec.renderMode));
   return signature == 0 ? 1 : signature;
 }

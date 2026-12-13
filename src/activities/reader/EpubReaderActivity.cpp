@@ -2501,6 +2501,7 @@ void EpubReaderActivity::onEnter() {
 }
 
 void EpubReaderActivity::onExit() {
+  ReaderUtils::applyTextLook(renderer, false, /*reading=*/false);
   OnlineWifi::readerClosed();
   blepager::afterPagePaint();  // a radio still stopped for this book's build may start again
   sdFontSystem.setSettingsPersistenceCallback(nullptr, nullptr);
@@ -2954,6 +2955,7 @@ bool EpubReaderActivity::transientFeedbackDismissed(const unsigned long showTime
 }
 
 void EpubReaderActivity::loop() {
+  ReaderUtils::applyTextLook(renderer, /*spaceLetters=*/true);
   OnlineWifi::tick();
   // The page is on screen and no chapter build runs: a radio stopped for the build may start again.
   {
@@ -6267,6 +6269,7 @@ void EpubReaderActivity::pageTurn(bool isForwardTurn, const char* source) {
 
 // TODO: Failure handling
 void EpubReaderActivity::render(RenderLock&& lock) {
+  ReaderUtils::applyTextLook(renderer, /*spaceLetters=*/true);
   // A Bluetooth radio start in flight takes ~50 KB while the stack comes up: the page waits for it
   // rather than take the heap beside it (CrossPoint measured an abort on the X3 otherwise).
   bleturner::settleStart();

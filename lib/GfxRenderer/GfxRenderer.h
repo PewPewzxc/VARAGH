@@ -16,6 +16,8 @@ enum class BidiBaseDir : signed char { AUTO = -1, LTR = 0, RTL = 1 };
 class FontCacheManager;
 class SdCardFont;
 
+#include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstring>
 #include <deque>
@@ -84,6 +86,13 @@ class GfxRenderer {
   mutable bool textClipActive_ = false;
   mutable bool thickenGlyphs_ = false;
   mutable int textClipLeft_ = 0;
+  mutable uint8_t letterSpacing_ = 0;
+  mutable uint8_t textDarkness_ = 0;
+  mutable std::array<int, 3> uiFontIds_{};
+  bool spacesLetters(const int fontId) const {
+    return letterSpacing_ != 0 && std::find(uiFontIds_.begin(), uiFontIds_.end(), fontId) == uiFontIds_.end();
+  }
+  int letterGap(bool spaced, uint32_t leftCp, uint32_t rightCp) const;
   mutable int textClipTop_ = 0;
   mutable int textClipRight_ = 0;   // half-open
   mutable int textClipBottom_ = 0;  // half-open
@@ -393,6 +402,13 @@ class GfxRenderer {
   // The GrayscaleMode enum stays out of this header: the simulator's HalDisplay
   // does not define it.
   bool supportsDirectGrayscale() const;
+  // How a book's letters look: extra pixels between them (not in the fonts of the menus) and darker gray edges.
+  void setReaderText(uint8_t letterSpacing, uint8_t darkness, const std::array<int, 3>& uiFontIds) const {
+    letterSpacing_ = letterSpacing;
+    textDarkness_ = darkness;
+    uiFontIds_ = uiFontIds;
+  }
+  uint8_t textDarkness() const { return textDarkness_; }
   // Text and its gray edges in one refresh; on only while a book page is drawn.
   void setReaderRefresh(bool reading) const;
   // True when displayGrayscaleBase() only stages the page and displayGrayBuffer() shows it.
