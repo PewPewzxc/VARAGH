@@ -63,6 +63,7 @@
 #include "util/DictionaryRegistry.h"
 #include "util/FrontlightSchedule.h"
 #include "util/LanguagePacks.h"
+#include "util/WordListExport.h"
 
 namespace fui = freeink::ui;
 
@@ -1084,6 +1085,21 @@ bool SettingsActivity::handleHomeGesture() {
   return true;
 }
 
+void SettingsActivity::saveWordList() {
+  constexpr unsigned long MESSAGE_MS = 2500;
+  {
+    RenderLock lock(*this);
+    GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
+    const int words = WordListExport::writeCsv();
+    char message[96];
+    snprintf(message, sizeof(message), words < 0 ? tr(STR_WORD_LIST_FAILED) : tr(STR_WORD_LIST_SAVED), words);
+    renderer.clearScreen();
+    GUI.drawPopup(renderer, message);
+  }
+  delay(MESSAGE_MS);
+  requestUpdate();
+}
+
 void SettingsActivity::toggleCurrentSetting() {
   int selectedSetting = selectedSettingIndex - 1;
   if (selectedSetting < 0 || selectedSetting >= settingsCount) {
@@ -1247,6 +1263,9 @@ void SettingsActivity::toggleCurrentSetting() {
         break;
       case SettingAction::SdFirmwareUpdate:
         startActivityForResult(std::make_unique<SdFirmwareUpdateActivity>(renderer, mappedInput), resultHandler);
+        break;
+      case SettingAction::SaveWordList:
+        saveWordList();
         break;
       case SettingAction::HyphenationDownload:
         startActivityForResult(std::make_unique<CardFilesDownloadActivity>(

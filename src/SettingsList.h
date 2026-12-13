@@ -1275,7 +1275,7 @@ inline void addSettingByKey(std::vector<SettingInfo>& target, const std::vector<
 
 inline std::vector<SettingInfo> buildReaderSettingsParentList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> readerSettings;
-  readerSettings.reserve(17);
+  readerSettings.reserve(18);
   readerSettings.push_back(SettingInfo::Submenu(StrId::STR_READER_FONT_OPTIONS, SettingAction::ReaderFontOptions));
   readerSettings.push_back(SettingInfo::Submenu(StrId::STR_READER_PAGE_LAYOUT, SettingAction::ReaderPageLayout));
   readerSettings.push_back(SettingInfo::Action(StrId::STR_STATUS_BARS, SettingAction::CustomiseStatusBar));
@@ -1287,6 +1287,7 @@ inline std::vector<SettingInfo> buildReaderSettingsParentList(const std::vector<
   addSettingByName(readerSettings, allSettings, StrId::STR_GUIDE_READING);
   // One page for the offline and online dictionaries of each reading language.
   readerSettings.push_back(SettingInfo::Action(StrId::STR_DICTIONARIES, SettingAction::Dictionaries));
+  readerSettings.push_back(SettingInfo::Action(StrId::STR_WORD_LIST_FILE, SettingAction::SaveWordList));
   addSettingByName(readerSettings, allSettings, StrId::STR_WORD_SELECT_HOLD);
   addSettingByName(readerSettings, allSettings, StrId::STR_WORD_HOLD_ACTION);
   addSettingByName(readerSettings, allSettings, StrId::STR_TAP_TO_LOOK_UP);

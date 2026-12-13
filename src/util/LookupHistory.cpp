@@ -41,7 +41,7 @@ static LookupHistory::Entry parseLine(const char* lineBuf, int lineLen) {
   return entry;
 }
 
-std::vector<LookupHistory::Entry> LookupHistory::readRecent(const std::string& path) {
+std::vector<LookupHistory::Entry> LookupHistory::readRecent(const std::string& path, const size_t maxEntries) {
   std::vector<Entry> entries;
   entries.reserve(MAX_VISIBLE_ENTRIES);
 
@@ -54,7 +54,7 @@ std::vector<LookupHistory::Entry> LookupHistory::readRecent(const std::string& p
     if (lineLen == 0) return;
     Entry entry = parseLine(lineBuf, lineLen);
     if (!entry.word.empty()) {
-      if (entries.size() == MAX_VISIBLE_ENTRIES) entries.erase(entries.begin());
+      if (entries.size() == maxEntries) entries.erase(entries.begin());
       entries.push_back(std::move(entry));
     }
     lineLen = 0;
@@ -98,8 +98,8 @@ void LookupHistory::addWordIf(const std::string& cachePath, const std::string& w
   addWord(cachePath, word, status);
 }
 
-std::vector<LookupHistory::Entry> LookupHistory::load(const std::string& cachePath) {
-  auto entries = readRecent(filePath(cachePath));
+std::vector<LookupHistory::Entry> LookupHistory::load(const std::string& cachePath, const size_t maxEntries) {
+  auto entries = readRecent(filePath(cachePath), maxEntries);
   std::reverse(entries.begin(), entries.end());
   return entries;
 }

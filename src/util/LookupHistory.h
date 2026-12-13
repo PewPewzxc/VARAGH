@@ -25,13 +25,13 @@ class LookupHistory {
   // Single guarded entry point used by all dictionary lookup recording sites.
   static void addWordIf(const std::string& cachePath, const std::string& word, Status status, bool enabled);
 
-  // Load up to MAX_VISIBLE_ENTRIES in most-recent-first order.
-  static std::vector<Entry> load(const std::string& cachePath);
+  // Load the newest entries, most recent first.
+  static std::vector<Entry> load(const std::string& cachePath, size_t maxEntries = MAX_VISIBLE_ENTRIES);
 
   // Remove one of the visible entries by distance from newest (0 = newest).
   static bool removeRecentAt(const std::string& cachePath, int indexFromNewest);
 
  private:
   static std::string filePath(const std::string& cachePath);
-  static std::vector<Entry> readRecent(const std::string& path);
+  static std::vector<Entry> readRecent(const std::string& path, size_t maxEntries);
 };
