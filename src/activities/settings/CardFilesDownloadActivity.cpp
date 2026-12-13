@@ -131,6 +131,12 @@ void CardFilesDownloadActivity::render(RenderLock&&) {
     GUI.drawHeader(renderer, header, title);
   }
   const int midY = renderer.getScreenHeight() / 2;
+  const auto drawNote = [this](int y, const char* text) {
+    for (const auto& line : renderer.wrappedText(UI_10_FONT_ID, text, renderer.getScreenWidth() - 40, 2)) {
+      renderer.drawCenteredText(UI_10_FONT_ID, y, line.c_str());
+      y += renderer.getLineHeight(UI_10_FONT_ID);
+    }
+  };
   if (state == DOWNLOADING) {
     renderer.drawCenteredText(UI_12_FONT_ID, midY - 40, tr(STR_DOWNLOADING));
     const int w = renderer.getScreenWidth() * 2 / 3;
@@ -141,12 +147,12 @@ void CardFilesDownloadActivity::render(RenderLock&&) {
     const bool done = state == DONE;
     renderer.drawCenteredText(UI_12_FONT_ID, midY - 20, done ? tr(STR_DONE) : tr(STR_DOWNLOAD_FAILED), true,
                               EpdFontFamily::BOLD);
-    if (!done) renderer.drawCenteredText(UI_10_FONT_ID, midY + 10, tr(STR_EXTRA_FILES_COPY_HINT));
+    if (!done) drawNote(midY + 10, tr(STR_EXTRA_FILES_COPY_HINT));
     const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   }
   if (kind == Kind::Hyphenation) {
-    renderer.drawCenteredText(UI_10_FONT_ID, midY + 50, tr(STR_HYPHENATION_MORE_LIST));
+    drawNote(midY + 70, tr(STR_HYPHENATION_MORE_LIST));
   }
   renderer.displayBuffer(screenTransitionRefresh.modeFor(static_cast<uint8_t>(state)));
 }
