@@ -2,6 +2,47 @@
 
 VARAGH versions are listed first; the CrossInk history it builds on follows.
 
+## [VARAGH v1.5.0] - not released yet (test build of 2026-12-13)
+
+Checked in the emulator only, not on a real reader. Books, settings and highlights are kept.
+
+### Added
+
+- **Single-Refresh Text (X4 Pro and X4 Classic):** smoothed text appears in one step instead
+  of a black page that turns gray at the edges. A page turn took 0.72 s instead of 1.25 s in
+  the emulator. On by default; Settings → Reader → Font Options switches it off.
+- **Find in Book:** reader menu → More. Lists every match in the book with its chapter; tap
+  one to open the page. EPUB only.
+- **Pop-Up Footnotes** (off by default, Settings → Reader): a note opens in a window over the
+  page, with "Full Page" for the old way.
+- **Try Other Dictionaries** (off by default, Settings → Reader): a word the chosen dictionary
+  does not have is looked up in the other installed ones.
+- **Save Looked-Up Words** (Settings → Reader): writes the words looked up in all books, with
+  meaning and book, to `lookups.csv` on the SD card for a spreadsheet or Anki.
+- **Letter Spacing and Text Darkness** (both 0 by default, Settings → Reader → Font Options),
+  for all books. Letter spacing leaves Persian and Arabic letters joined.
+
+### Fixed
+
+- File transfer (Wi-Fi, WebDAV, USB) could be tricked with short file names into handing out
+  the files with saved Wi-Fi, OPDS and KOReader passwords.
+- Words starting with a capital such as É or П are found in the dictionary.
+- A line no longer breaks between a dash and the quotation mark after it, or inside a date.
+- Text a book asks to show in capitals or small letters (CSS `text-transform`) is shown so.
+- After a crash the reader writes the reason and recent errors to `/.crosspoint/error.log`.
+
+### Changed
+
+- **Books open faster (X4 Pro and X4 Classic):** 0.7 s instead of 2.1 s for a book opened
+  before, in the emulator. The cleaning flash moves to the first page turn.
+- **Waking into a book is faster** after a black-and-white sleep screen, the same way. A sleep
+  picture with gray keeps the cleaning flash.
+- **Safer updates:** the new version is read back and compared before it starts. If it cannot
+  start, the reader returns to the previous version, when its bootloader supports that.
+- **Smaller firmware:** hyphenation for French, Russian, Spanish, Swedish, Ukrainian and Polish
+  is a download on the X4 Pro and X4 Classic (Settings → Reader → Page Layout). English, German,
+  Italian and Portuguese stay built in; Persian needs none. The X3 / X4 keeps all of them.
+
 ## [VARAGH v1.4.0 "Cheetah" 🐆] - 2026-11-12 (pre-release)
 
 A test release: checked in the emulator, not yet on real readers except where noted. Books,
