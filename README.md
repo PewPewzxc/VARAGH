@@ -339,7 +339,7 @@ Every change, version by version: **[CHANGELOG.md](CHANGELOG.md)**.
    [release](https://github.com/PewPewzxc/VARAGH/releases/latest): `firmware-x4-pro.bin`,
    `firmware-x4-classic.bin`, or `firmware-x3-x4.bin` (X3 and the original X4).
    Copy it to the SD card and
-   flash it from **Settings → System → SD Card Firmware Update**
+   flash it from **Settings → General → SD Card Firmware Update**
    (coming from the original Xteink firmware, see the
    [installation guide](docs/installation.md) first).
 2. That is all: English, German and Persian books and pronunciations work with
@@ -367,7 +367,7 @@ The X3/X4 firmware has English and German menus built in; other menu languages
 are picked in Settings → Language and download over Wi-Fi, or copy the
 `languages` folder of `varagh-v1.3.2-languages.zip` (the same for every reader) to the SD card.
 
-**Updating:** Settings → System → Check for Updates installs the newest VARAGH
+**Updating:** Settings → General → Check for Updates installs the newest VARAGH
 release (from 1.0.0, update from the SD card once). Only install VARAGH firmware:
 a CrossInk or CrossPoint release replaces VARAGH, and the reader warns you first.
 
