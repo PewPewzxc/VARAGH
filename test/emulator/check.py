@@ -31,8 +31,8 @@ DICT = Path(os.environ.get("VARAGH_EMU_DICT", str(CROSSINK / "sd-card/dictionari
 WORK = Path(os.environ.get("VARAGH_EMU_WORK", str(REPO / ".pio/emu-check")))
 READERS = {  # name: (build folder, eink-qemu machine, extra args)
     "x4pro": ("x4-pro", "x4pro", []),
-    # eink-qemu has no X4 Classic board: the build starts but its screen stays blank, so only --explore
-    # (crash check) means anything for it. Its screens need a real reader.
+    # eink-qemu has no X4 Classic board: the screen stays blank and taps never arrive, so --explore only shows
+    # that the build starts, keeps running and goes to sleep. Everything else needs a real reader.
     "classic": ("x4-classic", "x4pro", []),
     "x3": ("default", "x3", []),
 }
