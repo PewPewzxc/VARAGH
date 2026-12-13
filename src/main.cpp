@@ -72,6 +72,7 @@ enum : int {
 inline esp_reset_reason_t esp_reset_reason() { return ESP_RST_UNKNOWN; }
 inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_WAKEUP_UNDEFINED; }
 #else
+#include <esp_ota_ops.h>
 #include <esp_sleep.h>
 #include <esp_system.h>
 #endif
@@ -1199,6 +1200,27 @@ void refreshSpeedLogContext() {
   SpeedLog::setContext(context);
 }
 
+#ifndef SIMULATOR
+// The core marks a freshly installed firmware as good before setup() runs. Wait instead: if it
+// crashes while starting, the bootloader goes back to the previous version by itself.
+extern "C" bool verifyRollbackLater() { return true; }
+
+// Call before every intended sleep or restart too: an unconfirmed firmware counts as failed at the next start.
+static void confirmRunningFirmware() {
+  static bool confirmed = false;
+  if (confirmed) return;
+  confirmed = true;
+  esp_ota_img_states_t state;
+  if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK &&
+      state == ESP_OTA_IMG_PENDING_VERIFY) {
+    const esp_err_t result = esp_ota_mark_app_valid_cancel_rollback();
+    LOG_INF("MAIN", "New firmware confirmed: %s", esp_err_to_name(result));
+  }
+}
+#else
+static void confirmRunningFirmware() {}
+#endif
+
 // Enter deep sleep mode
 void enterDeepSleep(bool fromTimeout) {
   // goToSleep() runs the current activity's loop once more; if that loop asked
@@ -1261,6 +1283,7 @@ void enterDeepSleep(bool fromTimeout) {
 #ifndef SIMULATOR
   gpio.endInputWake();
 #endif
+  confirmRunningFirmware();
   powerManager.startDeepSleep(gpio);
 }
 
@@ -1328,6 +1351,9 @@ void setupDisplayAndFonts(const bool seamless, const bool loadReaderResources, c
 }
 
 void setup() {
+#ifndef SIMULATOR
+  esp_register_shutdown_handler(confirmRunningFirmware);  // runs on ESP.restart(), not on a crash
+#endif
 #ifdef SIMULATOR
   SimulatorLifecycle::restoreSilentRebootToken(silentRebootMagic, silentRebootTarget, silentRebootPayload);
 #endif
@@ -1407,6 +1433,7 @@ void setup() {
   if (wakeupReason == HalGPIO::WakeupReason::PowerButton &&
       !gpio.verifyPowerButtonWakeup(shortPressWakes, CrossPointSettings::POWER_BUTTON_LONG_PRESS_MS)) {
     LOG_DBG("MAIN", "Power-button wake not held through verification, sleeping");
+    confirmRunningFirmware();
     powerManager.startDeepSleep(gpio);
   }
 #endif
@@ -1813,6 +1840,8 @@ void loop() {
   static unsigned long maxLoopDuration = 0;
   const unsigned long loopStartTime = millis();
   static unsigned long lastMemPrint = 0;
+  constexpr unsigned long FIRMWARE_CONFIRM_MS = 5000;  // the first screen is drawn by then
+  if (loopStartTime > FIRMWARE_CONFIRM_MS) confirmRunningFirmware();
 
   // Keep release suppression in the mapped-input layer in sync with every
   // hardware input frame. A shortcut may open an activity that never queries

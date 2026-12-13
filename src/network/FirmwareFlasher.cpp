@@ -279,7 +279,8 @@ Result flashValidatedFile(HalFile& file, ProgressCb onProgress, void* ctx) {
   }
 
   auto buffer = std::unique_ptr<uint8_t[]>(new (std::nothrow) uint8_t[CHUNK]);
-  if (!buffer) {
+  auto readBack = std::unique_ptr<uint8_t[]>(new (std::nothrow) uint8_t[CHUNK]);
+  if (!buffer || !readBack) {
     LOG_ERR("FLASH", "OOM");
     return Result::OOM;
   }
@@ -309,6 +310,12 @@ Result flashValidatedFile(HalFile& file, ProgressCb onProgress, void* ctx) {
     }
     if (esp_partition_write(dest, streamPos, buffer.get(), want) != ESP_OK) {
       LOG_ERR("FLASH", "write @%u failed", static_cast<unsigned>(streamPos));
+      return Result::WRITE_FAIL;
+    }
+    // Compare what the flash really holds; the old firmware stays selected until every block matched.
+    if (esp_partition_read(dest, streamPos, readBack.get(), want) != ESP_OK ||
+        std::memcmp(buffer.get(), readBack.get(), want) != 0) {
+      LOG_ERR("FLASH", "read-back @%u differs", static_cast<unsigned>(streamPos));
       return Result::WRITE_FAIL;
     }
     streamPos += want;
