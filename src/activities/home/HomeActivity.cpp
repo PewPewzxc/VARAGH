@@ -691,10 +691,10 @@ void HomeActivity::loadCoverGridThumbnails() {
     }
     if (!showingLoading) {
       showingLoading = true;
-      popupRect = GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
+      popupRect = GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));  // refreshes the screen itself, like the bar
+    } else {
+      GUI.fillPopupProgress(renderer, popupRect, static_cast<int>(100 * i / std::max<size_t>(1, recentBooks.size())));
     }
-    // Refreshes the screen itself.
-    GUI.fillPopupProgress(renderer, popupRect, static_cast<int>(100 * i / std::max<size_t>(1, recentBooks.size())));
     if (FsHelpers::hasEpubExtension(book.path)) {
       auto epub = makeUniqueNoThrow<Epub>(book.path, "/.crosspoint");
       if (!epub) {
@@ -748,9 +748,10 @@ bool HomeActivity::loadRecentCovers(int coverHeight, const bool checkOnly) {
     if (showingLoading && millis() - popupShownMs < kPopupRefreshIntervalMs) return;
     if (!showingLoading) {
       showingLoading = true;
-      popupRect = GUI.drawPopup(renderer, tr(STR_PREPARING_COVERS));
+      popupRect = GUI.drawPopup(renderer, tr(STR_PREPARING_COVERS));  // refreshes the screen itself, like the bar
+    } else {
+      GUI.fillPopupProgress(renderer, popupRect, std::clamp(value, 0, 100));
     }
-    GUI.fillPopupProgress(renderer, popupRect, std::clamp(value, 0, 100));  // refreshes the screen itself
     popupShownMs = millis();
   };
 

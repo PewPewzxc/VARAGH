@@ -2358,10 +2358,6 @@ void EpubReaderActivity::onEnter() {
   // instead would leave reader mode and the bookmark/clipping stores unbalanced.
   captureGlobalReaderSettings();
   epub->setupCacheDir();
-  {
-    GfxRenderer::FrameBufferLoan loan(renderer);
-    epub->ensureOptimizerImageIndex();
-  }
   loadBookReaderSettings();
   const unsigned long fontsStartedMs = millis();
   ensureScriptCapableFont();
