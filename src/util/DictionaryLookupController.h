@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "Dictionary.h"
 #include "LookupHistory.h"
@@ -183,6 +184,8 @@ class DictionaryLookupController {
   std::string pendingPhraseFallback_;  // handed to the next startLookup()
   std::string foundWord;
   DictLocation foundLocation;
+  // Base paths of the installed dictionaries, filled when the chosen one may be followed by the others.
+  std::vector<std::string> otherDictionaries_;
   std::string altFormWord;
 
   // CLEANUP: on Auto-only commit, delete only this line (threshold/cache/method below drive Auto mode — keep)

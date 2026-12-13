@@ -572,6 +572,10 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // VARAGH: a tap on a word looks it up. Taps then no longer turn the page in
   // a book (swipes still do); a long press still selects several words.
   uint8_t tapToLookUp = 0;
+  // Look in the other installed dictionaries when the chosen one has no entry.
+  uint8_t lookInOtherDictionaries = 0;
+  // Show a footnote in a window over the page instead of opening its page.
+  uint8_t footnotePopup = 0;
   // Page-turn gestures remain independently configurable while touch reader controls stay enabled.
   uint8_t pageTurnGesture = TAP_AND_SWIPE;
   uint8_t previousPageGesture = TAP_AND_SWIPE;

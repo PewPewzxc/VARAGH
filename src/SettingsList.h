@@ -764,6 +764,10 @@ inline const std::vector<SettingInfo>& getBaseSettingsList() {
         "wordHoldAction", StrId::STR_CAT_READER));
     add(SettingInfo::Toggle(StrId::STR_TAP_TO_LOOK_UP, &CrossPointSettings::tapToLookUp, "tapToLookUp",
                             StrId::STR_CAT_READER));
+    add(SettingInfo::Toggle(StrId::STR_LOOK_IN_OTHER_DICTS, &CrossPointSettings::lookInOtherDictionaries,
+                            "lookInOtherDictionaries", StrId::STR_CAT_READER));
+    add(SettingInfo::Toggle(StrId::STR_FOOTNOTE_POPUP, &CrossPointSettings::footnotePopup, "footnotePopup",
+                            StrId::STR_CAT_READER));
     // VARAGH: only on the boards where Wi-Fi fits next to an open book.
     if constexpr (HalPowerManager::LOW_POWER_FREQ >= 80) {
       add(SettingInfo::Toggle(StrId::STR_ONLINE_WIFI_ALWAYS, &CrossPointSettings::onlineDictWifiAlwaysOn,
@@ -1271,7 +1275,7 @@ inline void addSettingByKey(std::vector<SettingInfo>& target, const std::vector<
 
 inline std::vector<SettingInfo> buildReaderSettingsParentList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> readerSettings;
-  readerSettings.reserve(15);
+  readerSettings.reserve(17);
   readerSettings.push_back(SettingInfo::Submenu(StrId::STR_READER_FONT_OPTIONS, SettingAction::ReaderFontOptions));
   readerSettings.push_back(SettingInfo::Submenu(StrId::STR_READER_PAGE_LAYOUT, SettingAction::ReaderPageLayout));
   readerSettings.push_back(SettingInfo::Action(StrId::STR_STATUS_BARS, SettingAction::CustomiseStatusBar));
@@ -1286,6 +1290,8 @@ inline std::vector<SettingInfo> buildReaderSettingsParentList(const std::vector<
   addSettingByName(readerSettings, allSettings, StrId::STR_WORD_SELECT_HOLD);
   addSettingByName(readerSettings, allSettings, StrId::STR_WORD_HOLD_ACTION);
   addSettingByName(readerSettings, allSettings, StrId::STR_TAP_TO_LOOK_UP);
+  addSettingByName(readerSettings, allSettings, StrId::STR_LOOK_IN_OTHER_DICTS);
+  addSettingByName(readerSettings, allSettings, StrId::STR_FOOTNOTE_POPUP);
 
   addSettingByName(readerSettings, allSettings, StrId::STR_INDEXING_METHOD);
   return readerSettings;

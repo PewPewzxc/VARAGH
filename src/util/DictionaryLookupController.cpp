@@ -23,6 +23,7 @@
 #include "components/UiAppHelpers.h"
 #include "fontIds.h"
 #include "util/Dictionary.h"
+#include "util/DictionaryRegistry.h"
 
 DictionaryLookupController::DictionaryLookupController(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                                        Activity& owner, const std::string& cachePath,
@@ -80,6 +81,12 @@ void DictionaryLookupController::startLookup(const std::string& word, bool recor
   lookupReadError = false;
   lookupMatchedStem = false;
   recordHistory_ = recordHistory;
+  // Listed here because the card scan does not fit the lookup task's small stack.
+  if (SETTINGS.lookInOtherDictionaries && otherDictionaries_.empty()) {
+    DictionaryRegistry installed;
+    installed.discover();
+    for (const auto& entry : installed.getEntries()) otherDictionaries_.push_back(entry.basePath);
+  }
   state = LookupState::LookingUp;
   // CLEANUP: on Auto-only commit, delete only this line (gate below stays — it's the Auto check)
   if (lookupToastEnabled_ && shouldShowPopup()) {
@@ -650,6 +657,22 @@ void DictionaryLookupController::runLookup() {
     // No entry for the whole phrase: the first selected word, as before 1.3.0.
     lookupWord = phraseFallbackWord_;
     foundLocation = Dictionary::locateWithStemVariants(lookupWord, &lookupMatchedStem, cbs, cachePath.c_str());
+  }
+  // A dictionary picked by hand is the only one asked.
+  if (SETTINGS.lookInOtherDictionaries && !foundLocation.found && !Dictionary::hasLookupDictPathOverride()) {
+    for (const std::string& path : otherDictionaries_) {
+      if (lookupCancelRequested) break;
+      if (path == dictionaryPath) continue;
+      Dictionary::setLookupDictPathOverride(path.c_str());
+      Dictionary::prepareQuickIndex(cbs, cachePath.c_str());
+      bool matchedStem = false;
+      DictLocation other = Dictionary::locateWithStemVariants(lookupWord, &matchedStem, cbs, cachePath.c_str());
+      Dictionary::clearLookupDictPathOverride();
+      if (!other.found) continue;
+      foundLocation = std::move(other);
+      lookupMatchedStem = matchedStem;
+      break;
+    }
   }
   lookupReadError = foundLocation.readError;
   lookupCancelled = lookupCancelRequested.load();

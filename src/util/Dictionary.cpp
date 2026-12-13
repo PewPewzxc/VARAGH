@@ -239,6 +239,8 @@ void Dictionary::clearLookupDictPathOverride() {
   std::string().swap(lookupDictPathOverride);
 }
 
+bool Dictionary::hasLookupDictPathOverride() { return lookupDictPathOverrideActive; }
+
 void Dictionary::saveGlobalDictPath(const char* folderPath) {
   char binPath[128];
   snprintf(binPath, sizeof(binPath), "%s/%s", GLOBAL_DICT_DIR, DICT_BIN);

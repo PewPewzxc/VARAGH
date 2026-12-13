@@ -92,6 +92,7 @@ class Dictionary {
   // This is memory-only; callers must clear it when the lookup activity exits.
   static void setLookupDictPathOverride(const char* folderPath);
   static void clearLookupDictPathOverride();
+  static bool hasLookupDictPathOverride();
 
   // VARAGH 1.3.0: a dictionary per language ("en", "de", "fa"), kept in
   // /.crosspoint/dictionary-<lang>.bin. Empty = none chosen for that language.
