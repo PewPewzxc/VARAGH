@@ -1821,7 +1821,9 @@ void setup() {
   SpeedProfile::panelTimeUsSource = &HalDisplay::panelTimeUs;
 #endif
   refreshSpeedLogContext();
-  SpeedLog::record(SpeedLog::Event::Boot, millis());
+  // The screen chip and its variant: X4 Pro readers were sold with different ones.
+  SpeedLog::record(SpeedLog::Event::Boot, millis(), static_cast<int>(BoardConfig::ACTIVE.displayController),
+                   BoardConfig::ACTIVE.displayControllerVariant);
 
   allowSleepAt = millis() + 2000;
 }

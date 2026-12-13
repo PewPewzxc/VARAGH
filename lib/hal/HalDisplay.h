@@ -67,8 +67,8 @@ class HalDisplay {
   // True while a book page is presented: X4 Pro / X4 Classic panels then draw
   // text and its gray edges in one refresh. Other panels ignore it.
   void setReaderRefresh(bool reading);
-  // True when the panel shows a complete black-and-white frame drawn since
-  // start-up: no sleep picture, no gray edges, no inverted colours.
+  // True when the last thing drawn, also before a deep sleep, was a complete
+  // black-and-white frame: no gray picture or edges, no inverted colours.
   bool lastPaintWasPlain() const { return lastPaintPlain_ && !isInverted(); }
 
   // Power management

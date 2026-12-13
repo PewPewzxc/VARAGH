@@ -2,6 +2,7 @@
 #include <HalDisplay.h>
 #include <HalGPIO.h>
 
+#include <esp_attr.h>
 #include <esp_timer.h>
 
 #include "HalSpiBus.h"
@@ -12,7 +13,8 @@ HalDisplay display;
 uint32_t HalDisplay::panelTimeUs_ = 0;
 uint32_t HalDisplay::refreshCounts_ = 0;
 
-bool HalDisplay::lastPaintPlain_ = false;
+// Kept through deep sleep, so a wake knows whether the sleep screen left gray on the panel.
+RTC_DATA_ATTR bool HalDisplay::lastPaintPlain_ = false;
 
 void HalDisplay::countRefresh(const RefreshMode mode) {
   const unsigned shift = mode == FAST_REFRESH ? 0 : mode == HALF_REFRESH ? 8 : 16;

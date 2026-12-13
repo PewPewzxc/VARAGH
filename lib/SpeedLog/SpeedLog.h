@@ -42,7 +42,7 @@ enum class Input : uint8_t { Button, Touch, Tilt };
 void noteInput(Input input = Input::Button);
 
 // Column meanings per event (a, b):
-//   Boot    ms = time from reset to the end of setup()
+//   Boot    ms = time from reset to the end of setup(); a = screen chip (BoardConfig), b = its variant
 //   Open    ms = reader start to first page on screen
 //   Page    ms = render time; a = input-to-render-start delay (-1 if none);
 //           b = part of ms spent in panel calls (SPI transfer + refresh wait)
