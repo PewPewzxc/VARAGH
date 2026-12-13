@@ -10,7 +10,9 @@
 #include <string>
 #include <vector>
 
+#include "CrossPointSettings.h"
 #include "Dictionary.h"
+#include "DictionaryRegistry.h"
 #include "LookupHistory.h"
 
 namespace {
@@ -43,8 +45,15 @@ class MeaningText final : public ChapterTextReader {
   }
 };
 
-std::string meaningOf(const std::string& word, const std::string& cachePath) {
-  const DictLocation place = Dictionary::locateWithStemVariants(word, nullptr, {}, cachePath.c_str());
+// others: the dictionaries a lookup would also have asked ("Try Other Dictionaries").
+std::string meaningOf(const std::string& word, const std::string& cachePath,
+                      const std::vector<DictionaryEntry>& others) {
+  DictLocation place = Dictionary::locateWithStemVariants(word, nullptr, {}, cachePath.c_str());
+  for (size_t i = 0; i < others.size() && !place.found; ++i) {
+    Dictionary::setLookupDictPathOverride(others[i].basePath.c_str());
+    place = Dictionary::locateWithStemVariants(word, nullptr, {}, cachePath.c_str());
+    Dictionary::clearLookupDictPathOverride();
+  }
   if (!place.found) return "";
   const std::string html = Dictionary::readLocatedDefinition(place, MAX_MEANING_BYTES);
   MeaningText reader;
@@ -86,6 +95,8 @@ int WordListExport::writeCsv() {
   const std::string header = "\xEF\xBB\xBFword,meaning,book\r\n";
   bool ok = file.write(header.c_str(), header.size()) == header.size();
   int words = 0;
+  DictionaryRegistry installed;
+  if (SETTINGS.lookInOtherDictionaries) installed.discover();
   for (const std::string& folder : foldersWithLookups()) {
     std::string title;
     {
@@ -98,7 +109,7 @@ int WordListExport::writeCsv() {
       if (entry.status == LookupHistory::Status::NotFound || !written.insert(entry.word).second) continue;
       std::string row;
       appendCell(row, entry.word);
-      appendCell(row, meaningOf(entry.word, folder));
+      appendCell(row, meaningOf(entry.word, folder, installed.getEntries()));
       appendCell(row, title);
       row += "\r\n";
       ok = file.write(row.c_str(), row.size()) == row.size();
