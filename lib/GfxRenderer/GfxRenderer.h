@@ -393,6 +393,10 @@ class GfxRenderer {
   // The GrayscaleMode enum stays out of this header: the simulator's HalDisplay
   // does not define it.
   bool supportsDirectGrayscale() const;
+  // Text and its gray edges in one refresh; on only while a book page is drawn.
+  void setReaderRefresh(bool reading) const;
+  // True when displayGrayscaleBase() only stages the page and displayGrayBuffer() shows it.
+  bool combinesGrayscaleBase() const;
   bool displayDirectGrayscaleBase(HalDisplay::RefreshMode fallback = HalDisplay::HALF_REFRESH) const;
   RenderMode getRenderMode() const { return renderMode; }
   // Grayscale preconditioning settle pass (no-op on X4). The rect overload

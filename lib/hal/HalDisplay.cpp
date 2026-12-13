@@ -181,6 +181,8 @@ void HalDisplay::refreshDisplay(HalDisplay::RefreshMode mode, bool turnOffScreen
 
 bool HalDisplay::isInverted() const { return einkDisplay.isInverted(); }
 
+void HalDisplay::setReaderRefresh(const bool reading) { einkDisplay.setReaderRefresh(reading); }
+
 void HalDisplay::deepSleep() {
   HalSpiBus::Lock spiLock;
   einkDisplay.deepSleep();

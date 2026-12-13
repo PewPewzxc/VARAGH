@@ -878,7 +878,10 @@ void TxtReaderActivity::renderPage() {
   renderLines();
   renderStatusBar();
 
-  ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh);
+  const ReaderUtils::SingleRefreshScope singleRefresh(renderer, SETTINGS.textAntiAliasing);
+  ReaderUtils::displayWithRefreshCycle(
+      renderer, pagesUntilFullRefresh,
+      renderer.combinesGrayscaleBase() ? ReaderUtils::PageRefresh::GrayscaleBase : ReaderUtils::PageRefresh::Blocking);
 
   if (SETTINGS.textAntiAliasing) {
     ReaderUtils::renderAntiAliased(renderer, [&renderLines]() { renderLines(); });

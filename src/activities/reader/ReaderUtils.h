@@ -230,20 +230,40 @@ inline PageTurnResult detectPageTurn(const MappedInputManager& input) {
   return {tiltPrev || frontPrev, tiltNext || frontNext, false, tiltPrev || tiltNext};
 }
 
+enum class PageRefresh : uint8_t { Blocking, Async, GrayscaleBase };
+
+// Lets the panel draw text and its gray edges in one refresh while a page is
+// presented. Off for picture pages: that waveform has one gray instead of two.
+class SingleRefreshScope {
+ public:
+  SingleRefreshScope(const GfxRenderer& renderer, const bool enabled) : renderer(renderer) {
+    renderer.setReaderRefresh(enabled && SETTINGS.singleRefreshText);
+  }
+  ~SingleRefreshScope() { renderer.setReaderRefresh(false); }
+  SingleRefreshScope(const SingleRefreshScope&) = delete;
+  SingleRefreshScope& operator=(const SingleRefreshScope&) = delete;
+
+ private:
+  const GfxRenderer& renderer;
+};
+
 // One helper, blocking or deferred: the async form starts the refresh and
 // returns so the caller can overlap CPU work with the panel's refresh time.
 // Async callers must not touch the framebuffer until
 // renderer.waitRefreshComplete() and must rebuild the differential baseline
 // before the next page turn (the tiled grayscale cleanup does).
-inline void displayWithRefreshCycle(const GfxRenderer& renderer, int& pagesUntilFullRefresh, bool async = false) {
+inline void displayWithRefreshCycle(const GfxRenderer& renderer, int& pagesUntilFullRefresh,
+                                    const PageRefresh refresh = PageRefresh::Blocking) {
   // A negative countdown is reserved for the explicit Refresh Screen shortcut.
   // Regular cadence cleanup remains a HALF refresh at 1. The X4 retains its
   // prior clean HALF waveform; other panels use their full waveform.
   const auto mode = pagesUntilFullRefresh < 0    ? manualScreenRefreshMode()
                     : pagesUntilFullRefresh <= 1 ? HalDisplay::HALF_REFRESH
                                                  : HalDisplay::FAST_REFRESH;
-  if (async) {
+  if (refresh == PageRefresh::Async) {
     renderer.displayBufferAsync(mode);
+  } else if (refresh == PageRefresh::GrayscaleBase) {
+    renderer.displayGrayscaleBase(mode);
   } else {
     renderer.displayBuffer(mode);
   }
@@ -262,6 +282,8 @@ template <typename RenderFn>
 void renderAntiAliased(GfxRenderer& renderer, RenderFn&& renderFn) {
   if (!renderer.storeBwBuffer()) {
     LOG_ERR("READER", "Failed to store BW buffer for anti-aliasing");
+    // A single-refresh panel has only staged the page: show it without gray.
+    if (renderer.combinesGrayscaleBase()) renderer.cleanupGrayscaleWithFrameBuffer();
     return;
   }
 

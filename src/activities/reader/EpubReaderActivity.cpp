@@ -7752,6 +7752,8 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
     return true;
   }
   const bool needsAnyGrayscale = needsTextGrayscale || needsImageGrayscale;
+  const ReaderUtils::SingleRefreshScope singleRefreshScope(renderer, needsTextGrayscale && !pageHasImages);
+  const bool singleRefresh = needsTextGrayscale && !pageHasImages && renderer.combinesGrayscaleBase();
   const bool tiledGrayscale = needsAnyGrayscale && renderer.supportsStripGrayscale();
   const bool overlapRefresh = tiledGrayscale && !pageHasImages && !clockOnlyRender && pagesUntilFullRefresh > 1 &&
                               renderer.supportsAsyncGrayscaleBase();
@@ -7797,6 +7799,9 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
       // Same page, new minute: the quiet base waveform only moves the changed clock pixels,
       // and the tick does not count toward the full-refresh cadence.
       renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
+    } else if (singleRefresh) {
+      // Only stages the page (after a cleanup refresh when one is due); the gray pass shows it.
+      ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh, ReaderUtils::PageRefresh::GrayscaleBase);
     } else if (pagesUntilFullRefresh <= 1) {
       // Cleanup turns still need the stronger HALF pass, but X3 grayscale
       // overlays settle better if the OEM precondition step runs before the
@@ -7805,7 +7810,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
       renderer.preconditionGrayscale();
       pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
     } else if (overlapRefresh) {
-      ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh, /*async=*/true);
+      ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh, ReaderUtils::PageRefresh::Async);
     } else {
       // Use the grayscale-aware base waveform so the first visible pass is
       // closer to the final anti-aliased result instead of flashing darker
@@ -7823,7 +7828,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   }
   if (EpubGrayscale::runTiledGrayscalePass(renderer, *page, fontId, orientedMarginLeft, orientedMarginTop,
                                            foregroundBlack, needsTextGrayscale, needsImageGrayscale,
-                                           grayscaleStripScratch.get(), grayscaleStripScratchSize, overlapRefresh)) {
+                                           grayscaleStripScratch.get(), grayscaleStripScratchSize, overlapRefresh || singleRefresh)) {
     return true;
   }
 
@@ -7832,6 +7837,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   const bool canApplyGrayscale = needsAnyGrayscale && storedBwBuffer;
   if (needsAnyGrayscale && !storedBwBuffer) {
     LOG_ERR("ERS", "Skipping grayscale enhancement: failed to store BW backup");
+    if (singleRefresh) renderer.cleanupGrayscaleWithFrameBuffer();  // the page was only staged: show it without gray
   }
 
   // grayscale rendering

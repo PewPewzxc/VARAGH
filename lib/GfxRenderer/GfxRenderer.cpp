@@ -3292,6 +3292,21 @@ void GfxRenderer::displayGrayscaleBase(HalDisplay::RefreshMode fallback, const b
   display.displayGrayscaleBase(fallback, fadingFix || turnOffScreen);
 }
 
+void GfxRenderer::setReaderRefresh([[maybe_unused]] const bool reading) const {
+#ifndef SIMULATOR
+  display.setReaderRefresh(reading);
+#endif
+}
+
+bool GfxRenderer::combinesGrayscaleBase() const {
+#ifdef SIMULATOR
+  return false;
+#else
+  const auto caps = display.grayscaleCapabilities(HalDisplay::GrayscaleMode::Overlay);
+  return caps.supported() && caps.base == freeink::GrayscaleBase::Combined;
+#endif
+}
+
 void GfxRenderer::preconditionGrayscale() const { display.preconditionGrayscale(); }
 
 void GfxRenderer::preconditionGrayscale(int x, int y, int w, int h) const {

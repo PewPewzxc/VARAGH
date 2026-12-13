@@ -14,7 +14,7 @@ namespace EpubGrayscale {
 bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, const int fontId, const int marginLeft,
                            const int marginTop, const bool foregroundBlack, const bool needsTextGrayscale,
                            const bool needsImageGrayscale, uint8_t* scratch, const size_t scratchSize,
-                           const bool asyncRefreshPending) {
+                           const bool wholePlanes) {
   if ((!needsTextGrayscale && !needsImageGrayscale) || !renderer.supportsStripGrayscale()) {
     return false;
   }
@@ -55,7 +55,7 @@ bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, const int fo
   const auto allocatePlane = [planeBytes, usePsramPlanes] {
     return usePsramPlanes ? makePsramByteBufferNoThrow(planeBytes) : makeHeapByteBufferNoThrow(planeBytes);
   };
-  auto lsbPlaneBuf = (asyncRefreshPending && planeBufferFits()) ? allocatePlane() : HeapByteBuffer{};
+  auto lsbPlaneBuf = (wholePlanes && planeBufferFits()) ? allocatePlane() : HeapByteBuffer{};
   auto msbPlaneBuf = (lsbPlaneBuf && planeBufferFits()) ? allocatePlane() : HeapByteBuffer{};
 
   if (lsbPlaneBuf) {
@@ -83,7 +83,7 @@ bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, const int fo
     return true;
   }
 
-  if (asyncRefreshPending) {
+  if (wholePlanes) {
     // Controller writes and the BW snapshot fallback both need the refresh to
     // be complete when the whole-plane allocation cannot be satisfied.
     renderer.waitRefreshComplete();
@@ -91,7 +91,7 @@ bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, const int fo
 
   const size_t requiredScratchSize = static_cast<size_t>(displayWidthBytes) * GRAYSCALE_STRIP_ROWS;
   if (!scratch || scratchSize < requiredScratchSize) {
-    if (asyncRefreshPending) {
+    if (wholePlanes) {
       // The shadow-free async update does not rebuild the controller's
       // differential baseline. Re-sync it even when grayscale is skipped.
       renderer.cleanupGrayscaleWithFrameBuffer();

@@ -64,6 +64,10 @@ class HalDisplay {
   void refreshDisplay(RefreshMode mode = RefreshMode::FAST_REFRESH, bool turnOffScreen = false);
   bool isInverted() const;
 
+  // True while a book page is presented: X4 Pro / X4 Classic panels then draw
+  // text and its gray edges in one refresh. Other panels ignore it.
+  void setReaderRefresh(bool reading);
+
   // Power management
   void deepSleep();
   // Let the panel controller drop its analog/clock domains between refreshes.

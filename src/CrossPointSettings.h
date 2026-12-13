@@ -536,6 +536,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t extraParagraphSpacing = 1;
   uint8_t forceParagraphIndents = 0;
   uint8_t textAntiAliasing = 1;
+  // X4 Pro / X4 Classic: draw a text page and its gray edges in one refresh.
+  uint8_t singleRefreshText = 1;
   // Touch screen reader zones/gestures on boards with a touch controller.
   uint8_t touchReaderControls = TOUCH_READER_ON;
   // How long a finger must rest on a word before word selection opens.
