@@ -67,7 +67,17 @@ std::string downloadUrl(const Language lang) {
   return std::string("https://github.com/PewPewzxc/VARAGH/releases/download/") + tag + "/" + lowerCode(lang) + ".lng";
 }
 
-bool installed(const Language lang) { return Storage.exists(path(lang).c_str()); }
+bool installed(const Language lang) {
+  HalFile file;
+  const std::string pack = path(lang);
+  if (!Storage.exists(pack.c_str()) || !Storage.openFileForRead("LANG", pack.c_str(), file)) return false;
+  uint8_t header[LanguagePackFormat::kHeaderSize];
+  const bool fits = file.read(header, sizeof(header)) == static_cast<int>(sizeof(header)) &&
+                    LanguagePackFormat::headerFits(header, file.fileSize(), I18N_LAYOUT_ID,
+                                                   static_cast<uint16_t>(StrId::_COUNT));
+  file.close();
+  return fits;
+}
 
 bool valid(const std::string& filePath) {
   std::unique_ptr<uint16_t[]> buffer;

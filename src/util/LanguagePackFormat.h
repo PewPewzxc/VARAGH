@@ -18,18 +18,25 @@ inline uint32_t readU32(const uint8_t* p) {
          (static_cast<uint32_t>(p[3]) << 24);
 }
 
+// Checks only the first kHeaderSize bytes: written for this firmware's string
+// list, and fileSize (the whole pack) is as long as the header says.
+inline bool headerFits(const uint8_t* header, const size_t fileSize, const uint32_t layoutId, const uint16_t count) {
+  if (fileSize < kHeaderSize || std::memcmp(header, "VLNG", 4) != 0 || header[4] != kVersion) return false;
+  const uint16_t packCount = static_cast<uint16_t>(header[6] | (header[7] << 8));
+  const uint32_t dataSize = readU32(header + 12);
+  return packCount == count && readU32(header + 8) == layoutId && dataSize != 0 &&
+         fileSize == kHeaderSize + static_cast<size_t>(count) * 2 + dataSize;
+}
+
 // Checks a whole pack held in memory against this firmware's string list and
 // points data/offsets into it. A pack from another firmware, a cut-off
 // download or an offset past the end is refused, so tr() never reads outside
 // the buffer. buf must be 2-byte aligned (offsets are read in place).
 inline bool parse(const uint8_t* buf, const size_t len, const uint32_t layoutId, const uint16_t count,
                   const char*& data, const uint16_t*& offsets) {
-  if (!buf || len < kHeaderSize || std::memcmp(buf, "VLNG", 4) != 0 || buf[4] != kVersion) return false;
-  const uint16_t packCount = static_cast<uint16_t>(buf[6] | (buf[7] << 8));
-  if (packCount != count || readU32(buf + 8) != layoutId) return false;
+  if (!buf || !headerFits(buf, len, layoutId, count)) return false;
   const uint32_t dataSize = readU32(buf + 12);
   const size_t offsetsSize = static_cast<size_t>(count) * 2;
-  if (dataSize == 0 || len != kHeaderSize + offsetsSize + dataSize) return false;
   const char* d = reinterpret_cast<const char*>(buf + kHeaderSize + offsetsSize);
   if (d[dataSize - 1] != '\0') return false;  // every string ends inside the buffer
   const auto* o = reinterpret_cast<const uint16_t*>(buf + kHeaderSize);

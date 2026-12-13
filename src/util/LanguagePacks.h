@@ -11,6 +11,8 @@ namespace LanguagePacks {
 
 std::string path(Language lang);
 std::string downloadUrl(Language lang);
+// The pack is on the card and was made for this firmware's menu texts (reads only
+// its header). One left over from an older version counts as missing.
 bool installed(Language lang);
 // Checks a pack file without keeping it (after a download).
 bool valid(const std::string& filePath);

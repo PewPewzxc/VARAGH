@@ -26,6 +26,11 @@ int main(int argc, char** argv) {
   assert(!parse(buf, len, id ^ 1, count, data, offsets));        // another firmware
   assert(!parse(buf, len, id, count + 1, data, offsets));        // another string list
   assert(!parse(buf, len - 1, id, count, data, offsets));        // cut-off download
+  using LanguagePackFormat::headerFits;
+  assert(headerFits(buf, len, id, count));
+  assert(!headerFits(buf, len, id ^ 1, count));   // left over from an older version
+  assert(!headerFits(buf, len - 1, id, count));   // copied only in part
+  assert(!headerFits(buf, 8, id, count));
   uint16_t saved = 0;
   for (uint16_t i = 0; i < count; ++i) {
     auto* o = reinterpret_cast<uint16_t*>(buf + LanguagePackFormat::kHeaderSize) + i;
