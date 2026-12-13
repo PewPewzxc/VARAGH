@@ -2890,6 +2890,8 @@ bool GfxRenderer::copyBufferToRegion(int lx, int ly, int lw, int lh, const uint8
 }
 
 int GfxRenderer::getSpaceWidth(const int fontId, const EpdFontFamily::Style style) const {
+  // Like a space inside a text run: one letter gap on each side.
+  const int gaps = spacesLetters(fontId) ? 2 * letterSpacing_ : 0;
 #if CROSSINK_SCALABLE_FONTS
   ScalableFontAccess access;
 #endif
@@ -2901,7 +2903,7 @@ int GfxRenderer::getSpaceWidth(const int fontId, const EpdFontFamily::Style styl
     if (advanceFP == 0) {
       sdIt->second->readAdvance(' ', resolvedStyle, &advanceFP);
     }
-    return fp4::toPixel(advanceFP);
+    return fp4::toPixel(advanceFP) + gaps;
   }
 
   const auto fontIt = fontMap.find(fontId);
@@ -2911,11 +2913,13 @@ int GfxRenderer::getSpaceWidth(const int fontId, const EpdFontFamily::Style styl
   }
 
   const EpdGlyph* spaceGlyph = fontIt->second.getGlyph(' ', style);
-  return spaceGlyph ? fp4::toPixel(spaceGlyph->advanceX) : 0;  // snap 12.4 fixed-point to nearest pixel
+  return spaceGlyph ? fp4::toPixel(spaceGlyph->advanceX) + gaps : 0;  // snap 12.4 fixed-point to nearest pixel
 }
 
 int GfxRenderer::getSpaceAdvance(const int fontId, const uint32_t leftCp, const uint32_t rightCp,
                                  const EpdFontFamily::Style style) const {
+  const bool spaced = spacesLetters(fontId);
+  const int gaps = letterGap(spaced, leftCp, ' ') + letterGap(spaced, ' ', rightCp);
 #if CROSSINK_SCALABLE_FONTS
   ScalableFontAccess access;
 #endif
@@ -2929,7 +2933,7 @@ int GfxRenderer::getSpaceAdvance(const int fontId, const uint32_t leftCp, const 
     if (advanceFP == 0) {
       sdIt->second->readAdvance(' ', resolvedStyle, &advanceFP);
     }
-    return fp4::toPixel(advanceFP);
+    return fp4::toPixel(advanceFP) + gaps;
   }
 
   const auto fontIt = fontMap.find(fontId);
@@ -2941,7 +2945,7 @@ int GfxRenderer::getSpaceAdvance(const int fontId, const uint32_t leftCp, const 
   // Snapping the combined value avoids the +/-1 px error from snapping each component separately.
   const int32_t kernFP = static_cast<int32_t>(font.getKerning(leftCp, ' ', style)) +
                          static_cast<int32_t>(font.getKerning(' ', rightCp, style));
-  return fp4::toPixel(spaceAdvanceFP + kernFP);
+  return fp4::toPixel(spaceAdvanceFP + kernFP) + gaps;
 }
 
 int GfxRenderer::letterGap(const bool spaced, const uint32_t leftCp, const uint32_t rightCp) const {
