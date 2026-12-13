@@ -14,6 +14,7 @@
 #include "MappedInputManager.h"
 #include "ReaderStatusBarTapTarget.h"
 #include "components/UITheme.h"
+#include "fontIds.h"
 
 namespace ReaderUtils {
 

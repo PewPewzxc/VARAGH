@@ -162,7 +162,11 @@ bool HalDisplay::supportsAsyncGrayscaleBase() const { return grayscaleCapabiliti
 bool HalDisplay::displayGrayscaleBase(GrayscaleMode mode, RefreshMode fallback, bool turnOffScreen) {
   const PanelTimer timer(panelTimeUs_);
   HalSpiBus::Lock spiLock;
-  if (gpio.deviceIsX3() && fallback == HALF_REFRESH) einkDisplay.requestResync(1);
+  if (fullRefreshNext_) {
+    fullRefreshNext_ = false;
+    fallback = RefreshMode::FULL_REFRESH;
+  }
+  if (gpio.deviceIsX3() && fallback != FAST_REFRESH) einkDisplay.requestResync(1);
   countGrayscale();
   return einkDisplay.displayGrayscaleBase(mode, convertRefreshMode(fallback), turnOffScreen);
 }
@@ -201,6 +205,10 @@ void HalDisplay::copyGrayscaleBuffers(const uint8_t* lsbBuffer, const uint8_t* m
 
 void HalDisplay::displayGrayscaleBase(RefreshMode fallback, bool turnOffScreen) {
   const PanelTimer timer(panelTimeUs_);
+  if (fullRefreshNext_) {
+    fullRefreshNext_ = false;
+    fallback = RefreshMode::FULL_REFRESH;
+  }
   // X3: a HALF or FULL fallback means the caller wants a clean base (e.g. the
   // sleep cover, a full-screen swap from arbitrary prior content). Without
   // this, the X3 grayscale base takes its gentle differential happy path and
