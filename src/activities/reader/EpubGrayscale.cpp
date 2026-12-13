@@ -55,7 +55,7 @@ bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, const int fo
   const auto allocatePlane = [planeBytes, usePsramPlanes] {
     return usePsramPlanes ? makePsramByteBufferNoThrow(planeBytes) : makeHeapByteBufferNoThrow(planeBytes);
   };
-  auto lsbPlaneBuf = (wholePlanes && planeBufferFits()) ? allocatePlane() : HeapByteBuffer{};
+  auto lsbPlaneBuf = ((wholePlanes || usePsramPlanes) && planeBufferFits()) ? allocatePlane() : HeapByteBuffer{};
   auto msbPlaneBuf = (lsbPlaneBuf && planeBufferFits()) ? allocatePlane() : HeapByteBuffer{};
 
   if (lsbPlaneBuf) {

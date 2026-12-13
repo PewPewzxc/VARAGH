@@ -7,6 +7,8 @@
 #include <SpeedLog.h>
 #include <SpeedProfile.h>
 
+#include <optional>
+
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "Epub.h"
@@ -69,11 +71,13 @@ ReaderActivity::EpubOpenResult ReaderActivity::loadEpub(const std::string& path)
   const bool uncached = !Storage.exists((epub->getCachePath() + "/book.bin").c_str());
   // Speed log: the screen time spent during the open (the popup's refresh).
   const uint32_t panelUsAtStart = SpeedProfile::panelUs();
+  // With PSRAM the load does not need the framebuffer's memory, so it runs while the popup is drawn.
+  const bool loadDuringPopup = uncached && psramHeapAvailable();
   if (uncached) {
     // The popup replaces the restored Quick Resume frame, so the reader must clean it.
     allowFastInitialRefresh = false;
     const uint32_t popupStartedMs = millis();
-    GUI.drawPopup(renderer, tr(STR_INDEXING));
+    GUI.drawPopup(renderer, tr(STR_INDEXING), /*preserveBackdrop=*/false, loadDuringPopup);
     SpeedLog::recordNamed("open.popup", millis() - popupStartedMs);
   }
   // Keep one settings snapshot for both EPUB preparation and the reader handoff.
@@ -81,7 +85,8 @@ ReaderActivity::EpubOpenResult ReaderActivity::loadEpub(const std::string& path)
   // Lend the framebuffer's 48 KB for every EPUB load: even a cached book may
   // rebuild stale/missing CSS and need miniz's ~43 KB streaming workspace. The
   // panel keeps showing its last image, and the next activity redraws fully.
-  GfxRenderer::FrameBufferLoan loan(renderer);
+  std::optional<GfxRenderer::FrameBufferLoan> loan;
+  if (!loadDuringPopup) loan.emplace(renderer);
   const uint32_t epubLoadStartedMs = millis();
   const bool loaded = epub->load(
       true, result.readerSettings.hasSafeModeOverride || result.readerSettings.readerSettings.embeddedStyle == 0,
@@ -92,7 +97,11 @@ ReaderActivity::EpubOpenResult ReaderActivity::loadEpub(const std::string& path)
     epub->ensureOptimizerImageIndex();
     SpeedLog::recordNamed("open.imgidx", millis() - imageIndexStartedMs);
   }
-  loan.end();
+  loan.reset();
+  if (loadDuringPopup) {
+    renderer.waitRefreshComplete();
+    renderer.cleanupGrayscaleWithFrameBuffer();
+  }
   if (loaded) {
     // Speed log: the whole book open (popup, index, CSS, locations); a = 1 on
     // first open, b = screen ms within it. open.load is epub->load() alone.

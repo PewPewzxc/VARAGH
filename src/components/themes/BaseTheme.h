@@ -306,7 +306,10 @@ class BaseTheme {
                               const std::function<UIIcon(int index)>& rowIcon) const;
   // With preserveBackdrop, leave the popup on the display but restore the backing
   // pixels for the next redraw. Caller must own RenderLock.
-  virtual Rect drawPopup(const GfxRenderer& renderer, const char* message, bool preserveBackdrop = false) const;
+  // With async, return while the panel is still drawing: the caller must call
+  // renderer.waitRefreshComplete() and cleanupGrayscaleWithFrameBuffer() before anything else is drawn.
+  virtual Rect drawPopup(const GfxRenderer& renderer, const char* message, bool preserveBackdrop = false,
+                         bool async = false) const;
   virtual void drawOptionPopup(const GfxRenderer& renderer, const char* title, const std::vector<std::string>& options,
                                int selectedIndex, bool showConfirmationFooter = false,
                                const char* cancelLabel = nullptr, const char* saveLabel = nullptr,

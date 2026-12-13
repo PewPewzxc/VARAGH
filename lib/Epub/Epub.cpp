@@ -1020,6 +1020,14 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, const XLoc
     return false;
   }
 
+  // OPF and TOC passes read several members of the same archive.
+  ZipFile openZip(filepath);
+  struct SharedZipScope {
+    ZipFile*& slot;
+    ~SharedZipScope() { slot = nullptr; }
+  } sharedZipScope{sharedZip};
+  if (openZip.open()) sharedZip = &openZip;
+
   // OPF Pass
   uint32_t phaseStartedMs = millis();
   BookMetadataCache::BookMetadata bookMetadata;
@@ -1072,6 +1080,8 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, const XLoc
     return false;
   }
   SpeedLog::recordNamed("open.toc", millis() - phaseStartedMs, 1);
+  sharedZip = nullptr;
+  openZip.close();
   phaseStartedMs = millis();
 
   // Close the cache files
@@ -1521,6 +1531,10 @@ bool Epub::readItemContentsToStream(const std::string& itemHref, Print& out, con
   }
 
   const std::string path = FsHelpers::normalisePath(itemHref);
+  if (sharedZip) {
+    sharedZip->restartMemberSearch();
+    return sharedZip->readFileToStream(path.c_str(), out, chunkSize, allowEarlyStop);
+  }
   return ZipFile(filepath).readFileToStream(path.c_str(), out, chunkSize, allowEarlyStop);
 }
 
@@ -1547,6 +1561,10 @@ bool Epub::extractItemToFile(const std::string& itemHref, const std::string& des
 
 bool Epub::getItemSize(const std::string& itemHref, size_t* size) const {
   const std::string path = FsHelpers::normalisePath(itemHref);
+  if (sharedZip) {
+    sharedZip->restartMemberSearch();
+    return sharedZip->getInflatedFileSize(path.c_str(), size);
+  }
   return ZipFile(filepath).getInflatedFileSize(path.c_str(), size);
 }
 

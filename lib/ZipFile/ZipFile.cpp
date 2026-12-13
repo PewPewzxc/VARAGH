@@ -341,6 +341,11 @@ bool ZipFile::loadFileStatSlim(const char* filename, FileStatSlim* fileStat) {
   const ScopedOpenClose zip{*this};
   if (!zip) return false;
 
+  if (!lastLookupName.empty() && lastLookupName == filename) {
+    *fileStat = lastLookupStat;
+    return true;
+  }
+
   if (!loadZipDetails()) return false;
 
   // Phase 1: Try scanning from cursor position first
@@ -393,6 +398,8 @@ bool ZipFile::loadFileStatSlim(const char* filename, FileStatSlim* fileStat) {
         file.seekCur(m + k);
         lastCentralDirPos = file.position();
         lastCentralDirPosValid = true;
+        lastLookupName = filename;
+        lastLookupStat = *fileStat;
         found = true;
         break;
       }
@@ -506,6 +513,7 @@ bool ZipFile::close() {
   }
   lastCentralDirPos = 0;
   lastCentralDirPosValid = false;
+  lastLookupName.clear();
   return true;
 }
 

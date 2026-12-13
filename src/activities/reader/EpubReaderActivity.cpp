@@ -2785,8 +2785,7 @@ void EpubReaderActivity::openReaderMenu() {
 
 void EpubReaderActivity::showBuildPopup() {
   if (!buildPopupPending || !renderer.hasFrameBuffer()) return;
-  GUI.drawPopup(renderer, tr(STR_INDEXING));
-  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+  GUI.drawPopup(renderer, tr(STR_INDEXING));  // refreshes the screen itself
   pagesUntilFullRefresh = 1;
   buildPopupPending = false;
 }
@@ -6324,8 +6323,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
   };
 
   const auto showIndexingPopup = [this]() {
-    GUI.drawPopup(renderer, tr(STR_INDEXING));
-    renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+    GUI.drawPopup(renderer, tr(STR_INDEXING));  // refreshes the screen itself
     pagesUntilFullRefresh = 1;
   };
 
@@ -7799,6 +7797,12 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
       // Same page, new minute: the quiet base waveform only moves the changed clock pixels,
       // and the tick does not count toward the full-refresh cadence.
       renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
+    } else if (singleRefresh && pagesUntilFullRefresh == 0 && SETTINGS.getRefreshFrequency() > 1 &&
+               display.lastPaintWasPlain()) {
+      // Opening a book from a menu: the page's own waveform redraws every pixel, so skip the
+      // cleaning flash here (about 1.5 s) and give the next page the cleanup instead.
+      renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
+      pagesUntilFullRefresh = 1;
     } else if (singleRefresh) {
       // Only stages the page (after a cleanup refresh when one is due); the gray pass shows it.
       ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh, ReaderUtils::PageRefresh::GrayscaleBase);

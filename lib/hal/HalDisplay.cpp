@@ -12,6 +12,8 @@ HalDisplay display;
 uint32_t HalDisplay::panelTimeUs_ = 0;
 uint32_t HalDisplay::refreshCounts_ = 0;
 
+bool HalDisplay::lastPaintPlain_ = false;
+
 void HalDisplay::countRefresh(const RefreshMode mode) {
   const unsigned shift = mode == FAST_REFRESH ? 0 : mode == HALF_REFRESH ? 8 : 16;
   refreshCounts_ += 1u << shift;
@@ -120,6 +122,7 @@ void HalDisplay::displayBuffer(HalDisplay::RefreshMode mode, bool turnOffScreen)
 
   countRefresh(mode);
   einkDisplay.displayBuffer(convertRefreshMode(mode), turnOffScreen);
+  lastPaintPlain_ = !einkDisplay.isInverted();
 }
 
 void HalDisplay::setInverted(bool inverted) {

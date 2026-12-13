@@ -67,6 +67,9 @@ class HalDisplay {
   // True while a book page is presented: X4 Pro / X4 Classic panels then draw
   // text and its gray edges in one refresh. Other panels ignore it.
   void setReaderRefresh(bool reading);
+  // True when the panel shows a complete black-and-white frame drawn since
+  // start-up: no sleep picture, no gray edges, no inverted colours.
+  bool lastPaintWasPlain() const { return lastPaintPlain_ && !isInverted(); }
 
   // Power management
   void deepSleep();
@@ -154,7 +157,11 @@ class HalDisplay {
   static uint32_t refreshCounts_;
   bool fullRefreshNext_ = false;
   static void countRefresh(RefreshMode mode);
-  static void countGrayscale() { refreshCounts_ += 1u << 24; }
+  static void countGrayscale() {
+    refreshCounts_ += 1u << 24;
+    lastPaintPlain_ = false;
+  }
+  static bool lastPaintPlain_;
 };
 
 extern HalDisplay display;

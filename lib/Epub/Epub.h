@@ -97,6 +97,8 @@ class Epub {
     Complete,
   };
 
+  // Kept open during the first index build, so each step does not reopen and rescan the book.
+  mutable ZipFile* sharedZip = nullptr;
   bool findContentOpfFile(std::string* contentOpfFile) const;
   bool parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata, bool writeSpineEntries = true,
                        bool collectCssFiles = true, bool metadataOnly = false, std::string* seriesIndex = nullptr);
