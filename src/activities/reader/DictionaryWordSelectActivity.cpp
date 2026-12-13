@@ -168,7 +168,6 @@ void DictionaryWordSelectActivity::onEnter() {
     if (workingSetFailed_) {
       // Only a failed allocation is a memory error; a page the working set cannot hold is not.
       GUI.drawPopup(renderer, workingSetOutOfMemory_ ? tr(STR_MEMORY_ERROR) : tr(STR_PAGE_LOAD_ERROR));
-      renderer.displayBuffer();
       delay(1000);
     }
     ActivityResult result;

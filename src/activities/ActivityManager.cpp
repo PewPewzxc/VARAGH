@@ -477,6 +477,7 @@ void ActivityManager::renderTaskTrampoline(void* param) {
 // against all three panel controllers (SSD1677, UC8179, UC8279).
 #if !defined(SIMULATOR) && defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO
 static constexpr TickType_t PANEL_IDLE_POWER_OFF_TICKS = pdMS_TO_TICKS(5000);
+static constexpr TickType_t PANEL_REFRESH_POLL_TICKS = pdMS_TO_TICKS(20);
 #define CROSSINK_PANEL_IDLE_POWER_OFF 1
 #else
 #define CROSSINK_PANEL_IDLE_POWER_OFF 0
@@ -485,11 +486,21 @@ static constexpr TickType_t PANEL_IDLE_POWER_OFF_TICKS = pdMS_TO_TICKS(5000);
 void ActivityManager::renderTaskLoop() {
 #if CROSSINK_PANEL_IDLE_POWER_OFF
   bool panelIdlePowerOffArmed = false;
+  bool refreshRunning = false;
 #endif
   while (true) {
 #if CROSSINK_PANEL_IDLE_POWER_OFF
+    // A menu screen's refresh runs on without the render lock; finish it here once the panel is done,
+    // then show what was drawn meanwhile.
+    if (refreshRunning && ulTaskNotifyTake(pdTRUE, PANEL_REFRESH_POLL_TICKS) == 0) {
+      if (display.refreshBusy()) continue;
+      RenderLock lock;
+      refreshRunning = display.finishDeferredRefresh();
+      continue;
+    }
     // Wake once, 5 s after the last render, then block indefinitely again.
-    if (ulTaskNotifyTake(pdTRUE, panelIdlePowerOffArmed ? PANEL_IDLE_POWER_OFF_TICKS : portMAX_DELAY) == 0) {
+    if (!refreshRunning &&
+        ulTaskNotifyTake(pdTRUE, panelIdlePowerOffArmed ? PANEL_IDLE_POWER_OFF_TICKS : portMAX_DELAY) == 0) {
       panelIdlePowerOffArmed = false;
       RenderLock lock;
       display.controllerIdle();
@@ -510,7 +521,15 @@ void ActivityManager::renderTaskLoop() {
       // preserves it only for Quick Resume and clears it for other sleep screens.
       display.setInverted(SETTINGS.screenInverted != 0);
       const uint32_t visitBeingPainted = screenVisit.load();
+#if CROSSINK_PANEL_IDLE_POWER_OFF
+      // Book pages pace their own refreshes.
+      refreshRunning = !currentActivity->isEpubReaderActivity();
+      display.setDeferredRefresh(refreshRunning);
+#endif
       currentActivity->render(std::move(lock));
+#if CROSSINK_PANEL_IDLE_POWER_OFF
+      display.setDeferredRefresh(false);
+#endif
       paintedVisit.store(visitBeingPainted);
       restoredActivityNeedsRender = false;
     }
@@ -1339,6 +1358,7 @@ RequestUpdateResult ActivityManager::requestUpdateAndWait() {
     return RequestUpdateResult::Rejected;
   }
 
+  requestedUpdate = false;  // this render covers it; left set, the same screen would refresh twice
   xTaskNotify(renderTaskHandle, 1, eIncrement);
   ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
   return RequestUpdateResult::Rendered;

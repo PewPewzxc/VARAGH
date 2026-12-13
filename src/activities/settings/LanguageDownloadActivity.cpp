@@ -19,10 +19,7 @@ void LanguageDownloadActivity::onEnter() {
   Activity::onEnter();
   state = DOWNLOADING;
   started = WiFi.status() == WL_CONNECTED;
-  if (started) {
-    requestUpdate();
-    return;
-  }
+  if (started) return;  // loop() shows the screen and starts
   shouldTearDownWifiOnExit = true;
   WiFi.mode(WIFI_STA);
   startActivityForResult(std::make_unique<WifiSelectionActivity>(renderer, mappedInput),
@@ -32,7 +29,6 @@ void LanguageDownloadActivity::onEnter() {
                              return;
                            }
                            started = true;
-                           requestUpdate();
                          });
 }
 

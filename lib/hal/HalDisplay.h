@@ -44,6 +44,13 @@ class HalDisplay {
                             bool fromProgmem = false) const;
 
   void displayBuffer(RefreshMode mode = RefreshMode::FAST_REFRESH, bool turnOffScreen = false);
+  // While on, a fast displayBuffer() never waits for the panel, so touches are read and the next
+  // screen is drawn during the ~0.5 s refresh. The driver keeps a copy of the frame being shown; a
+  // frame drawn while the panel is busy stays in the framebuffer, where a newer one replaces it.
+  // Call finishDeferredRefresh() once refreshBusy() is false; true = it started the waiting frame.
+  void setDeferredRefresh(bool enabled) { deferRefresh_ = enabled; }
+  bool refreshBusy() { return einkDisplay.refreshBusy(); }
+  bool finishDeferredRefresh();
   // Persistently invert panel output while leaving framebuffer drawing in its
   // normal logical colors.
   void setInverted(bool inverted);
@@ -53,7 +60,7 @@ class HalDisplay {
   // baseline before the next differential update (the tiled grayscale cleanup
   // does). Panels without deferral fall back to a blocking refresh.
   void displayBufferAsync(RefreshMode mode = RefreshMode::FAST_REFRESH);
-  // Block until a pending deferred refresh completes (no-op when none is).
+  // Block until a pending deferred refresh, and a frame waiting behind it, completes (no-op when none is).
   void waitRefreshComplete();
   // True when displayBufferAsync() genuinely overlaps (panel driver defers);
   // false where it falls back to a blocking refresh.
@@ -156,8 +163,13 @@ class HalDisplay {
   static uint32_t panelTimeUs_;
   static uint32_t refreshCounts_;
   bool fullRefreshNext_ = false;
-  static void countRefresh(RefreshMode mode);
-  static void countGrayscale() {
+  bool deferRefresh_ = false;
+  bool framePending_ = false;  // the framebuffer holds a deferred frame the panel has not been given yet
+  bool grayOnPanel_ = true;  // the next black-and-white frame must clear gray first (unknown at start)
+  void countRefresh(RefreshMode mode);
+  void countGrayscale() {
+    grayOnPanel_ = true;
+    framePending_ = false;
     refreshCounts_ += 1u << 24;
     lastPaintPlain_ = false;
   }

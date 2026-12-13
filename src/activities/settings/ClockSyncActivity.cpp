@@ -23,10 +23,7 @@ void ClockSyncActivity::onEnter() {
   syncedTime[0] = '\0';
   state = SYNCING;
 
-  if (WiFi.status() == WL_CONNECTED) {
-    requestUpdate();
-    return;
-  }
+  if (WiFi.status() == WL_CONNECTED) return;  // loop() shows the screen and starts
 
   shouldTearDownWifiOnExit = true;
   launchWifiSelection();
@@ -56,7 +53,6 @@ void ClockSyncActivity::onWifiSelectionComplete(const bool connected) {
   }
 
   state = SYNCING;
-  requestUpdate();
 }
 
 void ClockSyncActivity::runSync() {

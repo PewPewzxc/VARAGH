@@ -19,6 +19,7 @@ RTC_DATA_ATTR bool HalDisplay::lastPaintPlain_ = false;
 void HalDisplay::countRefresh(const RefreshMode mode) {
   const unsigned shift = mode == FAST_REFRESH ? 0 : mode == HALF_REFRESH ? 8 : 16;
   refreshCounts_ += 1u << shift;
+  framePending_ = false;  // every refresh sends the newest framebuffer
 }
 
 namespace {
@@ -123,7 +124,18 @@ void HalDisplay::displayBuffer(HalDisplay::RefreshMode mode, bool turnOffScreen)
   }
 
   countRefresh(mode);
-  einkDisplay.displayBuffer(convertRefreshMode(mode), turnOffScreen);
+  // Only the blocking path clears gray edges without a flash, so the first frame after gray takes it.
+  if (deferRefresh_ && mode == RefreshMode::FAST_REFRESH && !turnOffScreen && !grayOnPanel_ &&
+      einkDisplay.supportsAsyncRefresh()) {
+    if (einkDisplay.refreshBusy()) {
+      framePending_ = true;
+    } else {
+      einkDisplay.displayBufferAsync(EInkDisplay::FAST_REFRESH);
+    }
+  } else {
+    einkDisplay.displayBuffer(convertRefreshMode(mode), turnOffScreen);
+    grayOnPanel_ = false;
+  }
   lastPaintPlain_ = !einkDisplay.isInverted();
 }
 
@@ -146,9 +158,17 @@ void HalDisplay::displayBufferAsync(HalDisplay::RefreshMode mode) {
   einkDisplay.displayBufferAsyncNoShadow(convertRefreshMode(mode));
 }
 
-void HalDisplay::waitRefreshComplete() {
+bool HalDisplay::finishDeferredRefresh() {
   const PanelTimer timer(panelTimeUs_);
   einkDisplay.waitRefreshComplete();
+  if (!framePending_) return false;
+  framePending_ = false;
+  einkDisplay.displayBufferAsync(EInkDisplay::FAST_REFRESH);
+  return true;
+}
+
+void HalDisplay::waitRefreshComplete() {
+  if (finishDeferredRefresh()) finishDeferredRefresh();
 }
 
 void HalDisplay::controllerIdle() {
@@ -199,7 +219,10 @@ void HalDisplay::deepSleep() {
 
 uint8_t* HalDisplay::getFrameBuffer() const { return einkDisplay.getFrameBuffer(); }
 
-uint8_t* HalDisplay::lendFrameBufferStorage(uint32_t* sizeOut) { return einkDisplay.lendBuildStorage(sizeOut); }
+uint8_t* HalDisplay::lendFrameBufferStorage(uint32_t* sizeOut) {
+  waitRefreshComplete();
+  return einkDisplay.lendBuildStorage(sizeOut);
+}
 
 void HalDisplay::returnFrameBufferStorage() { einkDisplay.returnBuildStorage(); }
 

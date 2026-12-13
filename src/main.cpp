@@ -149,6 +149,7 @@ static unsigned long allowSleepAt = 0;
 static ButtonShortcutController buttonShortcutController;
 static unsigned long lastX4ProHomeKeyTapAt = 0;
 static bool x4ProHomeKeyTapPending = false;
+static bool x4ProHomeKeySecondPress = false;
 // A held power button can span deep-sleep wake and the first main-loop frame.
 // Do not treat that wake gesture as an in-session shortcut until it has been released.
 static bool powerButtonReleasedSinceWake = false;
@@ -158,6 +159,9 @@ static bool wakePowerReleasePending = false;
 
 namespace {
 constexpr unsigned long X4PRO_HOME_KEY_DOUBLE_TAP_MS = 300;
+// Longest pause between the first release and the second press of a double tap. Watching for the
+// press, not the second release, lets a single tap act sooner.
+constexpr unsigned long X4PRO_HOME_KEY_SECOND_PRESS_MS = 200;
 
 struct QuickLockBadgeBackdrop {
   static constexpr int SIZE = 40;
@@ -951,6 +955,14 @@ bool wasX4ProHomeKeyTapped() {
 #endif
 }
 
+bool wasX4ProHomeKeyPressed() {
+#ifdef SIMULATOR
+  return simulatorHomeKeyInput.wasTapped();
+#else
+  return gpio.wasHomeKeyPressed();
+#endif
+}
+
 bool wasX4ProHomeKeyLongPressed() {
 #ifdef SIMULATOR
   return simulatorHomeKeyInput.wasLongPressed();
@@ -1040,7 +1052,10 @@ bool handleX4ProHomeKeyShortcuts() {
 
   const unsigned long now = millis();
   bool completedPendingTap = false;
-  if (x4ProHomeKeyTapPending && now - lastX4ProHomeKeyTapAt > X4PRO_HOME_KEY_DOUBLE_TAP_MS) {
+  if (x4ProHomeKeyTapPending && wasX4ProHomeKeyPressed()) x4ProHomeKeySecondPress = true;
+  const unsigned long secondPressMs =
+      SETTINGS.homeButtonDoubleTapAction == CrossPointSettings::SHORT_PWRBTN::IGNORE ? 0 : X4PRO_HOME_KEY_SECOND_PRESS_MS;
+  if (x4ProHomeKeyTapPending && !x4ProHomeKeySecondPress && now - lastX4ProHomeKeyTapAt > secondPressMs) {
     // A single-tap action must wait briefly so the reader does not navigate
     // away before a second capacitive-key tap can be recognized.
     x4ProHomeKeyTapPending = false;
@@ -1068,6 +1083,7 @@ bool handleX4ProHomeKeyShortcuts() {
   if (!x4ProHomeKeyTapPending) {
     lastX4ProHomeKeyTapAt = now;
     x4ProHomeKeyTapPending = true;
+    x4ProHomeKeySecondPress = false;
     return true;
   }
 
@@ -1354,6 +1370,7 @@ void setupDisplayAndFonts(const bool seamless, const bool loadReaderResources, c
 void setup() {
 #ifndef SIMULATOR
   esp_register_shutdown_handler(confirmRunningFirmware);  // runs on ESP.restart(), not on a crash
+  esp_register_shutdown_handler([] { display.waitRefreshComplete(); });  // a menu refresh may still be running
 #endif
 #ifdef SIMULATOR
   SimulatorLifecycle::restoreSilentRebootToken(silentRebootMagic, silentRebootTarget, silentRebootPayload);

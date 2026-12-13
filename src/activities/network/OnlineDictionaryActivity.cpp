@@ -262,8 +262,7 @@ void OnlineDictionaryActivity::onWifiResult(const bool connected) {
     return;
   }
   WiFi.setSleep(false);
-  state = State::Fetching;
-  requestUpdate();
+  state = State::Fetching;  // loop() shows the screen and starts
 }
 
 void OnlineDictionaryActivity::fetch() {
