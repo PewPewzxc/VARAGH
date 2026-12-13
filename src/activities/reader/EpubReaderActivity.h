@@ -397,6 +397,12 @@ class EpubReaderActivity final : public Activity {
   size_t spineItemBytes(int spineIndex) const;
   // Whether the indexing method builds this chapter in full before showing it.
   bool indexesWholeSection(int spineIndex) const;
+  // A short chapter whose first pages are shown while the rest is laid out behind them. Set by
+  // render(); stays set until the status bar has shown the final page count.
+  std::atomic<bool> finishSectionBehindPage{false};
+  static constexpr int FIRST_PAGES_AHEAD = 2;
+  static constexpr unsigned long FINAL_COUNT_REDRAW_IDLE_MS = 5000;  // not while someone flips through chapters
+  mutable std::atomic<bool> shownPageCountEstimated{false};  // the status bar last drew "~"
   // Only true during the blocking build-to-target phase. The parser retains the callback during
   // background indexing, so this guard prevents it from drawing over an already-visible page.
   bool buildPopupPending = false;
@@ -562,6 +568,7 @@ class EpubReaderActivity final : public Activity {
   bool sectionBuildWantsTick() const {
     return section && section->isBuilding() &&
            (!section->activeBuildHasCaughtReadablePages() ||
+            finishSectionBehindPage ||
             static_cast<int>(section->pageCount) < section->currentPage + BUILD_WINDOW_AHEAD);
   }
   bool backgroundSectionBuildHasHeap();

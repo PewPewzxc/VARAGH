@@ -3582,9 +3582,13 @@ void EpubReaderActivity::loop() {
     if (drainPendingManualPageTurn()) {
       return;
     }
-    if (liveClockTicker.due() && SETTINGS.shouldShowClockInReader() && section && !section->isBuilding() &&
-        !activeFootnotePreview && !automaticPageTurnActive && !shownPageHasImages && lastRenderCompleteMs != 0 &&
-        !quickActionsPopup.isActive() && !(endOfBookOptions && endOfBookOptions->menuActive())) {
+    // The rest of a short chapter is laid out: replace the "~" page count the quiet way the clock uses.
+    const bool finalCountDue = finishSectionBehindPage && shownPageCountEstimated.load(std::memory_order_relaxed) &&
+                               millis() - lastRenderCompleteMs >= FINAL_COUNT_REDRAW_IDLE_MS;
+    if ((finalCountDue || (liveClockTicker.due() && SETTINGS.shouldShowClockInReader())) && section &&
+        !section->isBuilding() && !activeFootnotePreview && !automaticPageTurnActive && !shownPageHasImages &&
+        lastRenderCompleteMs != 0 && !quickActionsPopup.isActive() && !(endOfBookOptions && endOfBookOptions->menuActive())) {
+      finishSectionBehindPage = false;
       liveClockSpine = currentSpineIndex;
       liveClockPage = section->currentPage;
       liveClockPending.store(true, std::memory_order_release);
@@ -6490,7 +6494,12 @@ void EpubReaderActivity::render(RenderLock&& lock) {
             ESP.getFreeHeap(), ESP.getMaxAllocHeap());
     const int readerFontId = SETTINGS.getReaderFontId();
     const EpubRenderMode selectedRenderMode = normalizeRenderMode(SETTINGS.epubRenderMode);
-    const bool fullSectionIndexing = indexesWholeSection(currentSpineIndex);
+    // A short chapter opened at its start shows its first pages at once (X4 Pro) and finishes in loop().
+    finishSectionBehindPage =
+        psramHeapAvailable() && SETTINGS.indexingMethod == CrossPointSettings::INDEXING_AUTOMATIC &&
+        indexesWholeSection(currentSpineIndex) && pendingPageJump.value_or(nextPageNumber) < BUILD_WINDOW_AHEAD &&
+        !pendingRelayoutReposition && !pendingReferenceUnitOffset;
+    const bool fullSectionIndexing = indexesWholeSection(currentSpineIndex) && !finishSectionBehindPage;
     EpubRenderMode usedRenderMode = selectedRenderMode;
     const bool buildingFootnotePreview = !pendingFootnotePreviewAnchor.empty();
     bool loadedSection = false;
@@ -6636,7 +6645,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
             if (showPopup) {
               showIndexingPopup();
             }
-            buildPopupPending = !showPopup;
+            buildPopupPending = !showPopup && !finishSectionBehindPage;
             const unsigned long buildStartMs = millis();
             bool started;
             {
@@ -6645,10 +6654,12 @@ void EpubReaderActivity::render(RenderLock&& lock) {
             }
             if (started) {
               bool buildFailed = false;
+              // A chapter of a few pages is then complete at once, so the next one is still prepared early.
+              const int pagesAhead = finishSectionBehindPage ? FIRST_PAGES_AHEAD : 0;
               while (!section->isBuildComplete() &&
                      (anchorJump                  ? !anchorPageReady()
                       : pendingRelayoutReposition ? !isRelayoutCatchUpComplete()
-                                                  : static_cast<int>(section->pageCount) <= target)) {
+                                                  : static_cast<int>(section->pageCount) <= target + pagesAhead)) {
                 if (cancelBuildForBack()) {
                   break;
                 }
@@ -8198,6 +8209,7 @@ void EpubReaderActivity::renderStatusBar() const {
                                     : 0.0f;
   float chapterProgress = sectionProgress;
   bool pageCountEstimated = section->isBuilding() || section->isPartial();
+  shownPageCountEstimated.store(pageCountEstimated, std::memory_order_relaxed);
   if (!activeFootnotePreview) {
     resolveChapterGroupPageProgress(currentPage, pageCount, chapterProgress, pageCountEstimated);
   }
