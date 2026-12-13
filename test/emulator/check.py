@@ -110,7 +110,9 @@ def run(reader, name, steps, bless):
     out.mkdir(parents=True)
     (out / "steps.txt").write_text("\n".join(steps) + "\n")
     shutil.copyfile(card(), out / "card.img")  # own copy: eink-qemu locks a card while it reads it
-    r = sh(QEMU, "run", REPO / ".pio/build" / build, "--machine", machine, *extra, "--sd", out / "card.img", "--sd-in-place",
+    saved = os.environ.get("VARAGH_EMU_FIRMWARE")  # a saved firmware.bin, to test while another build runs
+    firmware = [saved, "--partitions", REPO / "partitions.csv"] if saved else [REPO / ".pio/build" / build]
+    r = sh(QEMU, "run", *firmware, "--machine", machine, *extra, "--sd", out / "card.img", "--sd-in-place",
            "--turbo", "--quiet", "--out", out / "run", "--script", out / "steps.txt")
     (out / "card.img").unlink(missing_ok=True)  # 2 GB per run otherwise
     problems, notes = [], []
