@@ -948,7 +948,6 @@ void HomeActivity::onEnter() {
   selectorIndex = 0;
   lastCarouselBookIndex = 0;
   carouselDragActive = false;
-  carouselMenuTouchDownIndex = -1;
   carouselNeighboursPending = false;
   coversCheckedBeforePaint = false;
   minimalMenuOpen = false;
@@ -1201,7 +1200,6 @@ void HomeActivity::onExit() {
   Activity::onExit();
 
   coverGridUi.reset();
-  carouselMenuTouchDownIndex = -1;
   freeCoverBuffer();
   gCarouselCache.invalidate();
   freeCarouselFrames();
@@ -1680,13 +1678,6 @@ void HomeActivity::loop() {
       };
 
       int touchedMenuIndex = -1;
-      if (mappedInput.wasItemTouchedDown(touchedMenuIndex) && touchedMenuIndex >= 0 && touchedMenuIndex < menuCount) {
-        if (minimalMenuIndex != touchedMenuIndex) {
-          minimalMenuIndex = touchedMenuIndex;
-          requestUpdate();
-        }
-        return;
-      }
       if (mappedInput.wasItemTapped(touchedMenuIndex) && touchedMenuIndex >= 0 && touchedMenuIndex < menuCount) {
         minimalMenuIndex = touchedMenuIndex;
         activateMinimalMenuAction();
@@ -1798,21 +1789,7 @@ void HomeActivity::loop() {
     };
 
     int touchedHomeNav = -1;
-    if (mappedInput.wasItemTouchedDown(touchedHomeNav) && touchedHomeNav >= 0 && touchedHomeNav < homeNavCount) {
-      if (minimalHomeNavIndex != touchedHomeNav) {
-        minimalHomeNavIndex = touchedHomeNav;
-        requestUpdate();
-      }
-      return;
-    }
     int touchedBookIndex = -1;
-    if (mappedInput.wasCoverTouchedDown(touchedBookIndex) && touchedBookIndex >= 0 && !recentBooks.empty()) {
-      if (minimalHomeNavIndex != 3) {
-        minimalHomeNavIndex = 3;
-        requestUpdate();
-      }
-      return;
-    }
     if (mappedInput.wasItemTapped(touchedHomeNav) && touchedHomeNav >= 0 && touchedHomeNav < homeNavCount) {
       minimalHomeNavIndex = touchedHomeNav;
       activateMinimalHomeNav(minimalHomeNavIndex);
@@ -1901,10 +1878,6 @@ void HomeActivity::loop() {
   const bool carouselSwipeStartsInMenu =
       hasCarouselSwipe && containsPoint(LyraCarouselTheme::buttonMenuTouchRect(renderer, carouselMenuItemCount),
                                         carouselSwipeStartX, carouselSwipeStartY);
-  if (hasCarouselSwipe && carouselMenuTouchDownIndex >= 0) {
-    carouselMenuTouchDownIndex = -1;
-    requestUpdate();
-  }
 
   // A touch swipe can also satisfy the generic Back gesture. Keep it in the
   // carousel path so a left-edge swipe cannot open the selected book instead.
@@ -1997,17 +1970,10 @@ void HomeActivity::loop() {
     bool inCarouselRow = (selectorIndex < bookCount);
     const int menuIdx = inCarouselRow ? 0 : (selectorIndex - bookCount);
 
-    auto handleTouch = [&](const bool activate) {
+    auto handleTouch = [&] {
       int touchedMenuIndex = -1;
-      if (!activate && mappedInput.wasItemTouchedDown(touchedMenuIndex)) {
+      if (mappedInput.wasItemTapped(touchedMenuIndex)) {
         if (touchedMenuIndex < 0 || touchedMenuIndex >= menuItemCount) return false;
-        carouselMenuTouchDownIndex = touchedMenuIndex;
-        requestUpdate();
-        return true;
-      }
-      if (activate && mappedInput.wasItemTapped(touchedMenuIndex)) {
-        if (touchedMenuIndex < 0 || touchedMenuIndex >= menuItemCount) return false;
-        carouselMenuTouchDownIndex = -1;
         const auto menuItems = buildHomeMenuItems(hasOpdsServers, hasReadingStats, hasBookmarks, hasClippings);
         activateHomeMenuAction(menuItems[touchedMenuIndex].action);
         return true;
@@ -2017,7 +1983,7 @@ void HomeActivity::loop() {
       // the carousel before a swipe could be recognised at finger lift, so a
       // swipe that began on a side cover moved it twice.
       int bookIndex = -1;
-      if (activate && bookCount > 0 && mappedInput.wasCoverTapped(bookIndex)) {
+      if (bookCount > 0 && mappedInput.wasCoverTapped(bookIndex)) {
         bookIndex = std::clamp(bookIndex, 0, bookCount - 1);
         if (inCarouselRow && selectorIndex == bookIndex) {
           activateSelectedHomeItem();
@@ -2033,17 +1999,7 @@ void HomeActivity::loop() {
       return false;
     };
 
-    if (!hasCarouselSwipe && handleTouch(/*activate=*/false)) {
-      return;
-    }
-    if (!hasCarouselSwipe && handleTouch(/*activate=*/true)) {
-      return;
-    }
-    // A release outside the icon strip (including a cancelled tap) must clear
-    // the transient touch highlight without changing carousel selection.
-    if (!hasCarouselSwipe && carouselMenuTouchDownIndex >= 0 && mappedInput.wasScreenTouchReleased()) {
-      carouselMenuTouchDownIndex = -1;
-      requestUpdate();
+    if (!hasCarouselSwipe && handleTouch()) {
       return;
     }
 
@@ -2130,39 +2086,27 @@ void HomeActivity::loop() {
     const auto& metrics = UITheme::getInstance().getMetrics();
     const auto menuItems = buildSelectableHomeMenuItems(hasOpdsServers, hasReadingStats, hasBookmarks, hasClippings,
                                                         metrics.homeContinueReadingInMenu && !recentBooks.empty());
-    auto handleTouch = [&](const bool activate) {
+    // No highlight on touch-down: it costs a screen refresh (~0.5 s) before the next screen can show.
+    auto handleTouch = [&] {
       int touchedBookIndex = -1;
-      if (activate ? mappedInput.wasCoverTapped(touchedBookIndex) : mappedInput.wasCoverTouchedDown(touchedBookIndex)) {
+      if (mappedInput.wasCoverTapped(touchedBookIndex)) {
         if (touchedBookIndex < 0 || touchedBookIndex >= visibleBookCount) return false;
-        const int previousSelectorIndex = selectorIndex;
         selectorIndex = metrics.homeContinueReadingInMenu ? 0 : touchedBookIndex;
-        if (activate) {
-          activateSelectedHomeItem();
-        } else if (selectorIndex != previousSelectorIndex) {
-          requestUpdate();
-        }
+        activateSelectedHomeItem();
         return true;
       }
 
       int touchedMenuIndex = -1;
-      if (activate ? mappedInput.wasItemTapped(touchedMenuIndex) : mappedInput.wasItemTouchedDown(touchedMenuIndex)) {
+      if (mappedInput.wasItemTapped(touchedMenuIndex)) {
         if (touchedMenuIndex < 0 || touchedMenuIndex >= static_cast<int>(menuItems.size())) return false;
-        const int previousSelectorIndex = selectorIndex;
         selectorIndex = getHomeMenuSelectionOffset(recentBooks) + touchedMenuIndex;
-        if (activate) {
-          activateSelectedHomeItem();
-        } else if (selectorIndex != previousSelectorIndex) {
-          requestUpdate();
-        }
+        activateSelectedHomeItem();
         return true;
       }
       return false;
     };
 
-    if (handleTouch(/*activate=*/false)) {
-      return;
-    }
-    if (handleTouch(/*activate=*/true)) {
+    if (handleTouch()) {
       return;
     }
 
@@ -2425,7 +2369,7 @@ void HomeActivity::render(RenderLock&&) {
                                         currentBookProgressPercent);
       const auto menuItems = buildHomeMenuItems(hasOpdsServers, hasReadingStats, hasBookmarks, hasClippings);
       const int menuHighlightIndex = mappedInput.hasTouchHardware()
-                                         ? carouselMenuTouchDownIndex
+                                         ? -1
                                          : (inCarouselRow ? -1 : selectorIndex - static_cast<int>(recentBooks.size()));
       GUI.drawButtonMenu(
           renderer, Rect{}, static_cast<int>(menuItems.size()), menuHighlightIndex,
@@ -2486,7 +2430,7 @@ void HomeActivity::render(RenderLock&&) {
   const bool isCarouselTheme =
       static_cast<CrossPointSettings::UI_THEME>(SETTINGS.uiTheme) == CrossPointSettings::UI_THEME::LYRA_CAROUSEL;
   const int menuSelectedIndex = isCarouselTheme && mappedInput.hasTouchHardware()
-                                    ? carouselMenuTouchDownIndex
+                                    ? -1
                                     : selectorIndex - getHomeMenuSelectionOffset(recentBooks);
   GUI.drawButtonMenu(
       renderer, Rect{0, menuStartY, pageWidth, menuHeight}, static_cast<int>(menuItems.size()), menuSelectedIndex,

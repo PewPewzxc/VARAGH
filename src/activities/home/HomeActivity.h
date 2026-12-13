@@ -45,9 +45,6 @@ class HomeActivity final : public Activity {
   int carouselDragStartY = 0;
   int carouselDragLastX = 0;
   int carouselDragLastY = 0;
-  // Touch menus use a momentary pressed state. Keep it separate from the
-  // keyboard selection so a returned Home screen cannot retain an icon tint.
-  int carouselMenuTouchDownIndex = -1;
   bool recentsLoading = false;
   bool recentsLoaded = false;
   bool firstRenderDone = false;
