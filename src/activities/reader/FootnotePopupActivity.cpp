@@ -120,6 +120,8 @@ void FootnotePopupActivity::render(RenderLock&&) {
     const char* labels[] = {tr(STR_OPEN_FULL_PAGE), tr(STR_CLOSE)};
     TouchActionButtons::draw(renderer, buttons, labels);
   } else {
+    // The labels take the place of the status bar.
+    renderer.fillRect(0, renderer.getScreenHeight() - hints, renderer.getScreenWidth(), hints, false);
     const auto labels = mappedInput.mapLabels(tr(STR_CLOSE), tr(STR_OPEN_FULL_PAGE), "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   }
