@@ -21,6 +21,8 @@ int Epub::getTocIndexForSpineIndex(int) const { return -1; }
 bool Epub::readItemContentsToStream(const std::string&, Print&, size_t, bool) const { return false; }
 
 void Hyphenator::setPreferredLanguage(const std::string&) {}
+bool hyphenationTableMissing = false;
+bool Hyphenator::isTableMissing(const std::string&) { return hyphenationTableMissing; }
 
 // The speed log writes to the SD card on device; section tests only need the symbol.
 void SpeedLog::record(SpeedLog::Event, uint32_t, int32_t, int32_t, const char*) {}

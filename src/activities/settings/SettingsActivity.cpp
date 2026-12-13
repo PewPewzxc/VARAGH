@@ -20,6 +20,7 @@
 #include "BackupStatsActivity.h"
 #include "BleSettingsActivity.h"
 #include "ButtonRemapActivity.h"
+#include "CardFilesDownloadActivity.h"
 #include "ClearCacheActivity.h"
 #include "ClockOffsetActivity.h"
 #include "ClockSyncActivity.h"
@@ -1246,6 +1247,11 @@ void SettingsActivity::toggleCurrentSetting() {
         break;
       case SettingAction::SdFirmwareUpdate:
         startActivityForResult(std::make_unique<SdFirmwareUpdateActivity>(renderer, mappedInput), resultHandler);
+        break;
+      case SettingAction::HyphenationDownload:
+        startActivityForResult(std::make_unique<CardFilesDownloadActivity>(
+                                   renderer, mappedInput, CardFilesDownloadActivity::Kind::Hyphenation),
+                               resultHandler);
         break;
       case SettingAction::DownloadFonts:
         silentRestartToManageFonts();

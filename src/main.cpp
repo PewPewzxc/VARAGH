@@ -24,7 +24,11 @@
 #if !defined(SIMULATOR) && !FREEINK_MCU_C3
 #include <XteinkDetect.h>
 #endif
+#ifdef CROSSINK_SHARED_FONT_TABLES
+#include <BuiltinFontsShared.generated.h>
+#else  // simulator: unshared tables
 #include <builtinFonts/all.h>
+#endif
 #include <uzlib.h>
 
 #include "AppCapabilities.h"

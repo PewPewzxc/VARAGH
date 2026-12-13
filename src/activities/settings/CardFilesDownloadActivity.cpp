@@ -1,4 +1,4 @@
-#include "BitterDownloadActivity.h"
+#include "CardFilesDownloadActivity.h"
 
 #include <GfxRenderer.h>
 #include <HalStorage.h>
@@ -8,7 +8,7 @@
 #include <WiFi.h>
 
 #include <cstdio>
-#include <iterator>
+#include <span>
 #include <string>
 
 #include "MappedInputManager.h"
@@ -24,11 +24,20 @@ namespace {
 
 // Bump the number only when a file's format changes; firmware versions share the release.
 constexpr char FILES_RELEASE[] = "https://github.com/PewPewzxc/VARAGH/releases/download/card-files-1/";
-constexpr const char* FILES[] = {"bitter_regular.ttf", "bitter_bold.ttf", "bitter_italic.ttf", "bitter_bolditalic.ttf"};
+constexpr char HYPHENATION_DIR[] = "/.crosspoint/hyphenation";
+constexpr const char* BITTER_FILES[] = {"bitter_regular.ttf", "bitter_bold.ttf", "bitter_italic.ttf",
+                                        "bitter_bolditalic.ttf"};
+constexpr const char* HYPHENATION_FILES[] = {"hyph-es.bin", "hyph-fr.bin", "hyph-pl.bin",
+                                             "hyph-ru.bin", "hyph-sv.bin", "hyph-uk.bin"};
+
+std::span<const char* const> filesFor(const CardFilesDownloadActivity::Kind kind) {
+  if (kind == CardFilesDownloadActivity::Kind::Bitter) return BITTER_FILES;
+  return HYPHENATION_FILES;
+}
 
 }  // namespace
 
-void BitterDownloadActivity::onEnter() {
+void CardFilesDownloadActivity::onEnter() {
   Activity::onEnter();
   state = DOWNLOADING;
   filesDone = 0;
@@ -50,7 +59,7 @@ void BitterDownloadActivity::onEnter() {
                          });
 }
 
-void BitterDownloadActivity::onExit() {
+void CardFilesDownloadActivity::onExit() {
   Activity::onExit();
   if (shouldTearDownWifiOnExit && WiFi.getMode() != WIFI_MODE_NULL) {
     WiFi.disconnect(false);
@@ -59,23 +68,26 @@ void BitterDownloadActivity::onExit() {
   }
 }
 
-void BitterDownloadActivity::download() {
-  // An existing Bitter folder keeps its place; a new one goes where new fonts go.
-  const char* fontRoot = SdCardFontRegistry::findFamilyRoot(BITTER_SD_FAMILY);
-  if (!fontRoot) fontRoot = SdCardFontRegistry::defaultWriteRoot();
-  const std::string fontDir = std::string(fontRoot) + "/" + BITTER_SD_FAMILY;
-  Storage.mkdir(fontRoot);
-  Storage.mkdir(fontDir.c_str());
+void CardFilesDownloadActivity::download() {
+  std::string folder = HYPHENATION_DIR;
+  if (kind == Kind::Bitter) {
+    // An existing Bitter folder keeps its place; a new one goes where new fonts go.
+    const char* fontRoot = SdCardFontRegistry::findFamilyRoot(BITTER_SD_FAMILY);
+    if (!fontRoot) fontRoot = SdCardFontRegistry::defaultWriteRoot();
+    Storage.mkdir(fontRoot);
+    folder = std::string(fontRoot) + "/" + BITTER_SD_FAMILY;
+  }
+  Storage.mkdir(folder.c_str());
 
-  for (const char* name : FILES) {
-    const std::string dest = fontDir + "/" + name;
-    if (!Storage.exists(dest.c_str())) {  // a face already on the card is kept
+  for (const char* name : filesFor(kind)) {
+    const std::string dest = folder + "/" + name;
+    if (!Storage.exists(dest.c_str())) {  // a file already on the card is kept
       const std::string temp = dest + ".part";
       Storage.remove(temp.c_str());
       const auto result = HttpDownloader::downloadToFile(std::string(FILES_RELEASE) + name, temp);
-      // A cut-off file is never installed: the font loader would trip over it.
+      // A cut-off file is never installed: the font or table loader would trip over it.
       if (result != HttpDownloader::OK || !Storage.rename(temp.c_str(), dest.c_str())) {
-        LOG_ERR("BITTER", "Download failed: %s (%d)", name, static_cast<int>(result));
+        LOG_ERR("CFILES", "Download failed: %s (%d)", name, static_cast<int>(result));
         Storage.remove(temp.c_str());
         sdFontSystem.markRegistryDirty();
         state = FAILED;
@@ -84,13 +96,18 @@ void BitterDownloadActivity::download() {
       }
     }
     ++filesDone;
-    requestUpdateAndWait();  // the bar moves one quarter
+    requestUpdateAndWait();  // the bar moves one step
+  }
+  if (kind == Kind::Hyphenation) {  // a book open in one of the languages lays its pages out again
+    state = DONE;
+    requestUpdate();
+    return;
   }
   sdFontSystem.markRegistryDirty();  // Font Family finds Bitter without a restart, and selects it
   finish();
 }
 
-void BitterDownloadActivity::loop() {
+void CardFilesDownloadActivity::loop() {
   if (state == DOWNLOADING) {
     if (!started) return;
     download();
@@ -104,27 +121,32 @@ void BitterDownloadActivity::loop() {
   }
 }
 
-void BitterDownloadActivity::render(RenderLock&&) {
+void CardFilesDownloadActivity::render(RenderLock&&) {
   renderer.clearScreen();
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
+  const char* title = kind == Kind::Bitter ? tr(STR_BITTER) : tr(STR_HYPHENATION_MORE);
   if (mappedInput.hasTouchHardware()) {
-    TouchHeaderBackButton::draw(renderer, header, tr(STR_BITTER), false);
+    TouchHeaderBackButton::draw(renderer, header, title, false);
   } else {
-    GUI.drawHeader(renderer, header, tr(STR_BITTER));
+    GUI.drawHeader(renderer, header, title);
   }
   const int midY = renderer.getScreenHeight() / 2;
   if (state == DOWNLOADING) {
     renderer.drawCenteredText(UI_12_FONT_ID, midY - 40, tr(STR_DOWNLOADING));
-    // One quarter per face.
     const int w = renderer.getScreenWidth() * 2 / 3;
     const int x = (renderer.getScreenWidth() - w) / 2;
     renderer.drawRect(x, midY, w, 20, 2, true);
-    renderer.fillRect(x + 4, midY + 4, (w - 8) * filesDone / static_cast<int>(std::size(FILES)), 12);
+    renderer.fillRect(x + 4, midY + 4, (w - 8) * filesDone / static_cast<int>(filesFor(kind).size()), 12);
   } else {
-    renderer.drawCenteredText(UI_12_FONT_ID, midY - 20, tr(STR_DOWNLOAD_FAILED), true, EpdFontFamily::BOLD);
-    renderer.drawCenteredText(UI_10_FONT_ID, midY + 10, tr(STR_EXTRA_FILES_COPY_HINT));
+    const bool done = state == DONE;
+    renderer.drawCenteredText(UI_12_FONT_ID, midY - 20, done ? tr(STR_DONE) : tr(STR_DOWNLOAD_FAILED), true,
+                              EpdFontFamily::BOLD);
+    if (!done) renderer.drawCenteredText(UI_10_FONT_ID, midY + 10, tr(STR_EXTRA_FILES_COPY_HINT));
     const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  }
+  if (kind == Kind::Hyphenation) {
+    renderer.drawCenteredText(UI_10_FONT_ID, midY + 50, tr(STR_HYPHENATION_MORE_LIST));
   }
   renderer.displayBuffer(screenTransitionRefresh.modeFor(static_cast<uint8_t>(state)));
 }

@@ -1,6 +1,6 @@
 #include "FontSelectionActivity.h"
 
-#include "BitterDownloadActivity.h"
+#include "CardFilesDownloadActivity.h"
 
 #include "BuiltinBitter.h"
 
@@ -112,7 +112,7 @@ void FontSelectionActivity::onEnter() {
   // Bitter is a download on this reader: once installed it is listed with the SD fonts below.
   if (!registry_ || !registry_->findFamily(BITTER_SD_FAMILY)) {
 #if CROSSINK_SCALABLE_FONTS
-    // Choosing it downloads the four TTF faces (BitterDownloadActivity), then selects it.
+    // Choosing it downloads the four TTF faces (CardFilesDownloadActivity), then selects it.
     fonts_.push_back(
         {std::string(I18N.get(StrId::STR_BITTER)) + " (" + tr(STR_LANGUAGE_PACK_TAG) + ", 0.6 MB)", true, 1});
 #else
@@ -147,7 +147,7 @@ void FontSelectionActivity::onExit() { Activity::onExit(); }
 void FontSelectionActivity::activateSelected() {
 #if !CROSSINK_BUILTIN_BITTER && CROSSINK_SCALABLE_FONTS
   if (fonts_[selectedIndex_].isBuiltin && fonts_[selectedIndex_].settingIndex == CrossPointSettings::BITTER) {
-    startActivityForResult(std::make_unique<BitterDownloadActivity>(renderer, mappedInput),
+    startActivityForResult(std::make_unique<CardFilesDownloadActivity>(renderer, mappedInput, CardFilesDownloadActivity::Kind::Bitter),
                            [this](const ActivityResult&) { selectDownloadedBitter(); });
     return;
   }
@@ -267,7 +267,7 @@ void FontSelectionActivity::loop() {
 }
 
 #if !CROSSINK_BUILTIN_BITTER && CROSSINK_SCALABLE_FONTS
-// Back from BitterDownloadActivity: select Bitter if all of it is on the card now, else leave the list as it was.
+// Back from CardFilesDownloadActivity: select Bitter if all of it is on the card now, else leave the list as it was.
 void FontSelectionActivity::selectDownloadedBitter() {
   {
     RenderLock lock;

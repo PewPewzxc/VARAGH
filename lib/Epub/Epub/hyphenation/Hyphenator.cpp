@@ -27,10 +27,8 @@ static constexpr Iso639Mapping kIso639Mappings[] = {{"eng", "en"}, {"fra", "fr"}
                                                     {"ger", "de"}, {"rus", "ru"}, {"spa", "es"}, {"ita", "it"},
                                                     {"ukr", "uk"}, {"swe", "sv"}, {"por", "pt"}};
 
-// Maps a BCP-47 or ISO 639-2 language tag to a language-specific hyphenator.
-const LanguageHyphenator* hyphenatorForLanguage(const std::string& langTag) {
-  if (langTag.empty()) return nullptr;
-
+// "en-US", "ENG" -> "en"
+std::string primaryTagOf(const std::string& langTag) {
   // Extract primary subtag and normalize to lowercase (e.g., "en-US" -> "en", "ENG" -> "en").
   std::string primary;
   primary.reserve(langTag.size());
@@ -39,8 +37,6 @@ const LanguageHyphenator* hyphenatorForLanguage(const std::string& langTag) {
     if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
     primary.push_back(c);
   }
-  if (primary.empty()) return nullptr;
-
   // Normalize ISO 639-2 three-letter codes to two-letter equivalents.
   for (const auto& mapping : kIso639Mappings) {
     if (primary == mapping.iso639_2) {
@@ -49,7 +45,13 @@ const LanguageHyphenator* hyphenatorForLanguage(const std::string& langTag) {
     }
   }
 
-  return getLanguageHyphenatorForPrimaryTag(primary);
+  return primary;
+}
+
+// Maps a BCP-47 or ISO 639-2 language tag to a language-specific hyphenator.
+const LanguageHyphenator* hyphenatorForLanguage(const std::string& langTag) {
+  const std::string primary = primaryTagOf(langTag);
+  return primary.empty() ? nullptr : getLanguageHyphenatorForPrimaryTag(primary);
 }
 
 // Maps a codepoint index back to its byte offset inside the source word.
@@ -275,3 +277,5 @@ std::vector<Hyphenator::BreakInfo> Hyphenator::breakOffsets(const std::string& w
 }
 
 void Hyphenator::setPreferredLanguage(const std::string& lang) { cachedHyphenator_ = hyphenatorForLanguage(lang); }
+
+bool Hyphenator::isTableMissing(const std::string& lang) { return isHyphenationTableMissing(primaryTagOf(lang)); }

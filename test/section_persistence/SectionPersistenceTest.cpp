@@ -32,6 +32,8 @@
 
 #include <GfxRenderer.h>
 
+extern bool hyphenationTableMissing;  // SectionPersistenceLinkStubs.cpp
+
 namespace {
 // VARAGH 1.5.0. Previous = CrossInk 1.6.1 (v80), older = VARAGH 1.1.0 (v78).
 constexpr uint8_t kFullVersion = 191;
@@ -123,6 +125,22 @@ TEST_F(SectionPersistenceTest, FullCommitReopensAndResolvesMetadataAcrossAChunkB
   EXPECT_EQ(reopened.getPageForListItemIndex(320), 64);
   EXPECT_EQ(reopened.getPageForVisibleTextOffset(1088), 64);
   EXPECT_NE(reopened.loadPage(64), nullptr);
+}
+
+TEST_F(SectionPersistenceTest, DownloadedHyphenationTableRebuildsThePages) {
+  SectionHarness harness;
+  harness.spec.hyphenationEnabled = true;
+  hyphenationTableMissing = true;
+  harness.begin({{"chapter", 0}});
+  harness.appendPages(3);
+  ASSERT_TRUE(harness.commit(kFullVersion));
+  harness.finishSuccessfulCommit();
+
+  Section sameState(harness.epub, 0, harness.renderer);
+  EXPECT_TRUE(sameState.loadSectionFile(harness.spec));
+  hyphenationTableMissing = false;  // the download arrived
+  Section reopened(harness.epub, 0, harness.renderer);
+  EXPECT_FALSE(reopened.loadSectionFile(harness.spec));
 }
 
 TEST_F(SectionPersistenceTest, WriteBatchAcrossManyPagesKeepsEveryOffset) {
