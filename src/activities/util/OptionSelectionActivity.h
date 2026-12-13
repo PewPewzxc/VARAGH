@@ -17,6 +17,9 @@ class OptionSelectionActivity final : public Activity {
                           StrId titleId, std::vector<std::string> options, uint8_t selectedIndex,
                           bool readerMode = false, bool showTouchHeaderBackButton = false);
 
+  // One line under each option; also leaves out the mark for the current choice.
+  void setSubtitles(std::vector<std::string> subtitles) { subtitles_ = std::move(subtitles); }
+
   void onEnter() override;
   void loop() override;
   void render(RenderLock&&) override;
@@ -29,6 +32,7 @@ class OptionSelectionActivity final : public Activity {
   ButtonNavigator buttonNavigator_;
   StrId titleId_;
   std::vector<std::string> options_;
+  std::vector<std::string> subtitles_;
   int currentIndex_ = 0;
   int selectedIndex_ = 0;
   bool readerMode_ = false;

@@ -6,6 +6,7 @@
 
 enum class EpubReaderMenuAction : uint8_t {
   SELECT_CHAPTER,
+  FIND_IN_BOOK,
   FOOTNOTES,
   GO_TO_PERCENT,
   GO_TO_STABLE_PAGE,
@@ -111,6 +112,7 @@ enum class ReaderDrawerCatalogItem : uint8_t {
   EmbeddedStyle,
   Images,
   SelectChapter,
+  FindInBook,
   GoToPercent,
   GoToStablePage,
   BookmarkToggle,
@@ -200,6 +202,7 @@ constexpr ReaderDrawerCatalog makeReaderDrawerCatalog(const ReaderDrawerAvailabi
     more.add(ReaderDrawerCatalogItem::LookupHistory);
   }
   more.add(ReaderDrawerCatalogItem::SelectChapter);
+  more.add(ReaderDrawerCatalogItem::FindInBook);
   more.add(ReaderDrawerCatalogItem::GoToPercent);
   if (available.hasStablePageNumbers) more.add(ReaderDrawerCatalogItem::GoToStablePage);
   more.add(ReaderDrawerCatalogItem::AutoPageTurn);

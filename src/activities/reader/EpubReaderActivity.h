@@ -509,7 +509,13 @@ class EpubReaderActivity final : public Activity {
   bool restoreRenderModeToastRegion();
 
   // Footnote navigation
-  void navigateToHref(const std::string& href, bool savePosition = false, bool preferFootnotePreview = false);
+  void navigateToHref(const std::string& href, bool savePosition = false, bool preferFootnotePreview = false,
+                      bool allowPopup = true);
+  // False when the link's target has no text to show.
+  bool showFootnotePopup(int spineIndex, const std::string& anchor, const std::string& href);
+  void findInBook();
+  void jumpToTextPosition(const TextPositionResult& place);
+  std::string lastSearch_;
   void restoreSavedPosition();
 
  public:

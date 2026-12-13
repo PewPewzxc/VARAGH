@@ -129,11 +129,18 @@ struct ClippingJumpResult {
   bool settingsChanged = false;
 };
 
+// A place in the book's text, as the page files count it.
+struct TextPositionResult {
+  int spineIndex = 0;
+  uint32_t offset = 0;
+};
+
 using ResultVariant =
     std::variant<std::monostate, WifiResult, KeyboardResult, MenuResult, ChapterResult, PercentResult, IntervalResult,
                  OptionSelectionResult, PageResult, NetworkModeResult, FootnoteResult, BookmarkResult,
                  FileBrowserActionResult, FilePathResult, WordResult, ReadingStatsResult, ClippingResult,
-                 TtfRenderOptionsResult, DictionaryClippingRequest, ClippingJumpResult, FrontlightPanelResult>;
+                 TtfRenderOptionsResult, DictionaryClippingRequest, ClippingJumpResult, FrontlightPanelResult,
+                 TextPositionResult>;
 
 struct ActivityResult {
   bool isCancelled = false;

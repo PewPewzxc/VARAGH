@@ -33,6 +33,7 @@
 
 #include "../settings/DictionarySelectActivity.h"
 #include "../settings/KOReaderSettingsActivity.h"
+#include "BookSearchActivity.h"
 #include "BookStatsActivity.h"
 #include "BookStatsTracking.h"
 #include "ClipSelectionActivity.h"
@@ -54,6 +55,7 @@
 #include "EpubReaderUtils.h"
 #include "util/ScriptDetect.h"
 #include "FocusReadingText.h"
+#include "FootnotePopupActivity.h"
 #include "GlobalActions.h"
 #include "KOReaderCredentialStore.h"
 #include "KOReaderSyncActivity.h"
@@ -75,6 +77,7 @@
 #include "activities/settings/StatusBarSettingsActivity.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "activities/util/IntervalSelectionActivity.h"
+#include "activities/util/KeyboardEntryActivity.h"
 #include "clippings/ClippingHighlightGeometry.h"
 #include "clippings/ClippingMatchTracker.h"
 #include "clippings/ClippingTextMatcher.h"
@@ -4091,6 +4094,9 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
       openFootnoteSelect(returnToReaderMenu);
       break;
     }
+    case EpubReaderMenuAction::FIND_IN_BOOK:
+      findInBook();
+      break;
     case EpubReaderMenuAction::GO_TO_PERCENT: {
       float bookProgress = 0.0f;
       {
@@ -8386,8 +8392,87 @@ void EpubReaderActivity::clearFootnotePreviewState() {
   activeFootnotePreview = false;
 }
 
+void EpubReaderActivity::findInBook() {
+  const auto keepReading = [this](const char* reason) {
+    resumeReadingPaceTimer(reason);
+    requestUpdate();
+  };
+  auto keyboard =
+      makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_FIND_IN_BOOK), lastSearch_, 48);
+  if (!epub || !keyboard) {
+    requestUpdate();
+    return;
+  }
+  pauseReadingPaceTimer("find_in_book");
+  startActivityForResult(std::move(keyboard), [this, keepReading](const ActivityResult& typed) {
+    const auto* entry = typed.isCancelled ? nullptr : std::get_if<KeyboardResult>(&typed.data);
+    if (!entry || entry->text.find_first_not_of(' ') == std::string::npos) {
+      keepReading("find_in_book_cancel");
+      return;
+    }
+    lastSearch_ = entry->text;
+    auto search = makeUniqueNoThrow<BookSearchActivity>(renderer, mappedInput, epub, lastSearch_);
+    if (!search) {
+      keepReading("find_in_book_memory");
+      return;
+    }
+    startActivityForResult(std::move(search), [this, keepReading](const ActivityResult& found) {
+      const auto* place = found.isCancelled ? nullptr : std::get_if<TextPositionResult>(&found.data);
+      if (!place) {
+        keepReading("find_in_book_closed");
+        return;
+      }
+      jumpToTextPosition(*place);
+      requestUpdate();
+    });
+  });
+}
+
+void EpubReaderActivity::jumpToTextPosition(const TextPositionResult& place) {
+  pageLoadRetryCount = 0;
+  clearPendingManualPageTurns();
+  RenderLock lock(*this);
+  clearFootnotePreviewState();
+  // The same way a saved position is restored: the page is found once the chapter is laid out that far.
+  currentSpineIndex = cachedSpineIndex = place.spineIndex;
+  nextPageNumber = 0;
+  cachedChapterPageNumber = 0;
+  cachedChapterTotalPageCount = 0;
+  cachedPageParagraphIndex = UINT16_MAX;
+  cachedVisibleTextOffset = place.offset;
+  pendingRelayoutReposition = true;
+  section.reset();
+  armReadingPaceWarmup("find_in_book_jump");
+}
+
+bool EpubReaderActivity::showFootnotePopup(const int spineIndex, const std::string& anchor, const std::string& href) {
+  FootnoteTextReader note(anchor);
+  {
+    // Like isNavigationDocumentSpine() below: one card reader at a time, and unpacking borrows the framebuffer.
+    RenderLock lock(*this);
+    GfxRenderer::FrameBufferLoan loan(renderer);
+    epub->readItemContentsToStream(epub->getSpineItem(spineIndex).href, note, 1024, /*allowEarlyStop=*/true);
+  }
+  std::string text = note.take();
+  if (text.empty()) return false;
+  const int fontId = activeSectionFontId != 0 ? activeSectionFontId : SETTINGS.getReaderFontId();
+  auto popup = makeUniqueNoThrow<FootnotePopupActivity>(renderer, mappedInput, std::move(text), fontId,
+                                                        [this] { restoreCurrentPageBufferAfterSilentIndex(); });
+  if (!popup) return false;
+  pauseReadingPaceTimer("footnote_popup");
+  startActivityForResult(std::move(popup), [this, href](const ActivityResult& result) {
+    if (result.isCancelled) {
+      resumeReadingPaceTimer("footnote_popup_closed");
+      requestUpdate();
+      return;
+    }
+    navigateToHref(href, /*savePosition=*/true, /*preferFootnotePreview=*/true, /*allowPopup=*/false);
+  });
+  return true;
+}
+
 void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool savePosition,
-                                        const bool preferFootnotePreview) {
+                                        const bool preferFootnotePreview, const bool allowPopup) {
   pageLoadRetryCount = 0;
   if (!epub) return;
 
@@ -8431,6 +8516,11 @@ void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool s
   }
   if (!sourceScanSucceeded) {
     LOG_ERR("ERS", "Could not inspect contents source for link: %s", hrefStr.c_str());
+  }
+  if (allowPopup && SETTINGS.footnotePopup && savePosition && section && !chapterDestination && !anchor.empty() &&
+      (preferFootnotePreview || shouldUseFootnotePreview(targetSpineIndex, anchor)) &&
+      showFootnotePopup(targetSpineIndex, anchor, hrefStr)) {
+    return;
   }
   // Keep the return stack for an endnote that happens to point at a TOC
   // chapter.

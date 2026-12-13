@@ -143,7 +143,11 @@ void OptionSelectionActivity::buildOptionsScreen(UiApp::ScreenType& screen) {
   for (size_t i = 0; i < options_.size(); ++i) {
     fui::ListItem item;
     item.label = options_[i].c_str();
-    item.value = i == static_cast<size_t>(currentIndex_) ? tr(STR_SELECTED) : nullptr;
+    if (i < subtitles_.size()) {
+      item.subtitle = subtitles_[i].c_str();
+    } else if (i == static_cast<size_t>(currentIndex_)) {
+      item.value = tr(STR_SELECTED);
+    }
     item.actionValue = static_cast<int16_t>(i);
     items.push_back(item);
   }

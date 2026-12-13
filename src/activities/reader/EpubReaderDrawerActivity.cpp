@@ -1721,6 +1721,9 @@ void EpubReaderDrawerActivity::activateRow(const RowId row) {
     case RowId::SelectChapter:
       closeAndReturn(false, EpubReaderMenuAction::SELECT_CHAPTER, !mappedInput.hasTouchHardware());
       return;
+    case RowId::FindInBook:
+      closeAndReturn(false, EpubReaderMenuAction::FIND_IN_BOOK, !mappedInput.hasTouchHardware());
+      return;
     case RowId::GoToPercent:
       openPane(ReaderDrawerPane::Percent);
       return;
@@ -3006,6 +3009,8 @@ const char* EpubReaderDrawerActivity::rowLabel(const RowId row) const {
       return tr(STR_IMAGES);
     case RowId::SelectChapter:
       return tr(STR_SELECT_CHAPTER);
+    case RowId::FindInBook:
+      return tr(STR_FIND_IN_BOOK);
     case RowId::GoToPercent:
       return tr(STR_GO_TO_PERCENT);
     case RowId::GoToStablePage:
