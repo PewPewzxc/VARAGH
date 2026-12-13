@@ -4,6 +4,7 @@
 
 #include <esp_attr.h>
 #include <esp_timer.h>
+#include <utility>
 
 #include "HalSpiBus.h"
 
@@ -210,7 +211,10 @@ void HalDisplay::refreshDisplay(HalDisplay::RefreshMode mode, bool turnOffScreen
 
 bool HalDisplay::isInverted() const { return einkDisplay.isInverted(); }
 
-void HalDisplay::setReaderRefresh(const bool reading) { einkDisplay.setReaderRefresh(reading); }
+bool HalDisplay::setReaderRefresh(const bool reading) {
+  einkDisplay.setReaderRefresh(reading);
+  return std::exchange(readerRefresh_, reading);
+}
 
 void HalDisplay::deepSleep() {
   HalSpiBus::Lock spiLock;

@@ -526,6 +526,11 @@ void ActivityManager::renderTaskLoop() {
       refreshRunning = !currentActivity->isEpubReaderActivity();
       display.setDeferredRefresh(refreshRunning);
 #endif
+      // A menu, word bubble or pop-up directly over a book page still counts as reading: otherwise the
+      // display library clears the page with a 1.3 s flash first. Stays set for pop-ups drawn by loop().
+      renderer.setReaderRefresh(SETTINGS.singleRefreshText &&
+                                (currentActivity->isEpubReaderActivity() ||
+                                 (stackActivities.size() == 1 && stackActivities.front()->isReaderActivity())));
       currentActivity->render(std::move(lock));
 #if CROSSINK_PANEL_IDLE_POWER_OFF
       display.setDeferredRefresh(false);
@@ -700,6 +705,7 @@ void ActivityManager::loop() {
       if (pendingAction == PendingAction::Replace) {
         // Destroy the current activity
         exitActivity(lock);
+        renderer.setReaderRefresh(false);  // sleep pictures are drawn before the next render()
         // Clear the stack
         while (!stackActivities.empty()) {
           stackActivities.back()->onExit();

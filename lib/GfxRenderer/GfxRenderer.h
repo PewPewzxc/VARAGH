@@ -409,8 +409,8 @@ class GfxRenderer {
     uiFontIds_ = uiFontIds;
   }
   uint8_t textDarkness() const { return textDarkness_; }
-  // Text and its gray edges in one refresh; on only while a book page is drawn.
-  void setReaderRefresh(bool reading) const;
+  // Text and its gray edges in one refresh; on only for a book page and what opens over it. Returns the old value.
+  bool setReaderRefresh(bool reading) const;
   // True when displayGrayscaleBase() only stages the page and displayGrayBuffer() shows it.
   bool combinesGrayscaleBase() const;
   bool displayDirectGrayscaleBase(HalDisplay::RefreshMode fallback = HalDisplay::HALF_REFRESH) const;

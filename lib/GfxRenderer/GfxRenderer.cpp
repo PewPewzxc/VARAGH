@@ -3315,9 +3315,11 @@ void GfxRenderer::displayGrayscaleBase(HalDisplay::RefreshMode fallback, const b
   display.displayGrayscaleBase(fallback, fadingFix || turnOffScreen);
 }
 
-void GfxRenderer::setReaderRefresh([[maybe_unused]] const bool reading) const {
+bool GfxRenderer::setReaderRefresh([[maybe_unused]] const bool reading) const {
 #ifndef SIMULATOR
-  display.setReaderRefresh(reading);
+  return display.setReaderRefresh(reading);
+#else
+  return false;
 #endif
 }
 

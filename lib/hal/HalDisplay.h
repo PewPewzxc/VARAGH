@@ -72,8 +72,9 @@ class HalDisplay {
   bool isInverted() const;
 
   // True while a book page is presented: X4 Pro / X4 Classic panels then draw
-  // text and its gray edges in one refresh. Other panels ignore it.
-  void setReaderRefresh(bool reading);
+  // text and its gray edges in one refresh, and skip the cleaning flash before
+  // the first menu or pop-up over it. Other panels ignore it. Returns the old value.
+  bool setReaderRefresh(bool reading);
   // True when the last thing drawn, also before a deep sleep, was a complete
   // black-and-white frame: no gray picture or edges, no inverted colours.
   bool lastPaintWasPlain() const { return lastPaintPlain_ && !isInverted(); }
@@ -164,6 +165,7 @@ class HalDisplay {
   static uint32_t refreshCounts_;
   bool fullRefreshNext_ = false;
   bool deferRefresh_ = false;
+  bool readerRefresh_ = false;
   bool framePending_ = false;  // the framebuffer holds a deferred frame the panel has not been given yet
   bool grayOnPanel_ = true;  // the next black-and-white frame must clear gray first (unknown at start)
   void countRefresh(RefreshMode mode);

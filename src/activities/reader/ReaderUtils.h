@@ -244,15 +244,15 @@ enum class PageRefresh : uint8_t { Blocking, Async, GrayscaleBase };
 // presented. Off for picture pages: that waveform has one gray instead of two.
 class SingleRefreshScope {
  public:
-  SingleRefreshScope(const GfxRenderer& renderer, const bool enabled) : renderer(renderer) {
-    renderer.setReaderRefresh(enabled && SETTINGS.singleRefreshText);
-  }
-  ~SingleRefreshScope() { renderer.setReaderRefresh(false); }
+  SingleRefreshScope(const GfxRenderer& renderer, const bool enabled)
+      : renderer(renderer), previous(renderer.setReaderRefresh(enabled && SETTINGS.singleRefreshText)) {}
+  ~SingleRefreshScope() { renderer.setReaderRefresh(previous); }
   SingleRefreshScope(const SingleRefreshScope&) = delete;
   SingleRefreshScope& operator=(const SingleRefreshScope&) = delete;
 
  private:
   const GfxRenderer& renderer;
+  const bool previous;
 };
 
 // One helper, blocking or deferred: the async form starts the refresh and
