@@ -3,6 +3,7 @@
 #include <FsHelpers.h>
 #include <JpegToBmpConverter.h>
 #include <Logging.h>
+#include <Memory.h>
 
 Txt::Txt(std::string path, std::string cacheBasePath)
     : filepath(std::move(path)), cacheBasePath(std::move(cacheBasePath)) {
@@ -189,4 +190,39 @@ bool Txt::readContent(uint8_t* buffer, size_t offset, size_t length) const {
 
   size_t bytesRead = file.read(buffer, length);
   return bytesRead > 0;
+}
+
+std::vector<TxtLayout::Chapter> Txt::findChapters(const size_t maxCount) const {
+  constexpr size_t BUFFER_SIZE = 4096;
+  std::vector<TxtLayout::Chapter> chapters;
+  HalFile file;
+  auto buffer = makeHeapByteBufferNoThrow(BUFFER_SIZE);
+  if (!buffer || !Storage.openFileForRead("TXT", filepath, file)) return chapters;
+
+  TxtLayout::ChapterFinder finder;
+  TxtLayout::Chapter found;
+  std::string line;
+  uint32_t offset = 0;
+  uint32_t lineOffset = 0;
+  const auto endLine = [&] {
+    if (chapters.size() < maxCount && finder.addLine(line, lineOffset, found)) chapters.push_back(found);
+    line.clear();
+  };
+  int size = 0;
+  while (chapters.size() < maxCount && (size = file.read(buffer.get(), BUFFER_SIZE)) > 0) {
+    for (int i = 0; i < size; i++, offset++) {
+      const char c = static_cast<char>(buffer.get()[i]);
+      if (c == '\n') {
+        endLine();
+        lineOffset = offset + 1;
+      } else if (line.size() <= TxtLayout::ChapterFinder::MAX_HEADING_BYTES) {
+        line.push_back(c);  // one more than a heading may have, which rules a longer line out
+      }
+    }
+    delay(1);
+  }
+  endLine();
+  line.clear();
+  endLine();  // a number on the last line counts as if an empty line followed
+  return chapters;
 }

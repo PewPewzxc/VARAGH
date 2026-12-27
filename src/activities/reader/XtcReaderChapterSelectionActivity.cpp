@@ -19,30 +19,19 @@ constexpr fui::ActionId ACTION_ROW = 1;
 
 XtcReaderChapterSelectionActivity::XtcReaderChapterSelectionActivity(GfxRenderer& renderer,
                                                                      MappedInputManager& mappedInput,
-                                                                     const std::shared_ptr<Xtc>& xtc,
-                                                                     const uint32_t currentPage)
+                                                                     ChapterLoader loadChapters,
+                                                                     const size_t chapterCount,
+                                                                     const size_t currentChapter)
     : Activity("XtcReaderChapterSelection", renderer, mappedInput),
-      xtc(xtc),
-      currentPage(currentPage),
+      loadChapters(std::move(loadChapters)),
+      chapterCount(static_cast<int>(chapterCount)),
+      selectorIndex(static_cast<int>(currentChapter)),
       uiTarget(makeUiTarget(renderer)),
       app(uiTarget, uiTarget.deviceContext()) {}
-
-int XtcReaderChapterSelectionActivity::findChapterIndexForPage(const uint32_t page) const {
-  if (!xtc) return 0;
-  // Page-derived XTC tables are sorted by start page, so the current row can
-  // be found with bounded on-demand reads instead of retaining every row.
-  xtc::ChapterInfo chapter{};
-  size_t chapterIndex = 0;
-  if (xtc->getChapterForPage(page, chapter, &chapterIndex)) return static_cast<int>(chapterIndex);
-  return 0;
-}
 
 void XtcReaderChapterSelectionActivity::onEnter() {
   Activity::onEnter();
   mappedInput.setReaderTouchscreenOverride(true);
-  if (!xtc) return;
-
-  selectorIndex = findChapterIndexForPage(currentPage);
   topIndex = 0;
   visibleRows = 1;
   initialViewportPending = true;
@@ -60,7 +49,7 @@ void XtcReaderChapterSelectionActivity::onExit() {
 
 void XtcReaderChapterSelectionActivity::selectChapter() {
   xtc::ChapterInfo chapter{};
-  if (selectorIndex >= 0 && xtc->getChapter(static_cast<size_t>(selectorIndex), chapter)) {
+  if (selectorIndex >= 0 && loadChapters(static_cast<size_t>(selectorIndex), &chapter, 1) == 1) {
     setResult(PageResult{chapter.startPage});
     finish();
   }
@@ -68,7 +57,7 @@ void XtcReaderChapterSelectionActivity::selectChapter() {
 
 void XtcReaderChapterSelectionActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
   auto* self = static_cast<XtcReaderChapterSelectionActivity*>(user);
-  const int totalItems = static_cast<int>(self->xtc->getChapterCount());
+  const int totalItems = self->chapterCount;
   if (event.value < 0 || event.value >= totalItems) return;
   self->selectorIndex = event.value;
   self->app.clearTapFlash();
@@ -76,7 +65,7 @@ void XtcReaderChapterSelectionActivity::onRowEvent(const fui::ActionEvent& event
 }
 
 void XtcReaderChapterSelectionActivity::loop() {
-  const int totalItems = static_cast<int>(xtc->getChapterCount());
+  const int totalItems = chapterCount;
   const auto& metrics = UITheme::getInstance().getMetrics();
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   const Rect header{safe.x, safe.y + metrics.topPadding, safe.width,
@@ -137,7 +126,6 @@ void XtcReaderChapterSelectionActivity::buildChapterScreen(UiApp::ScreenType& sc
       static_cast<int16_t>(renderer.getScreenWidth() - safe.x - safe.width),
       static_cast<int16_t>(renderer.getScreenHeight() - safe.y - safe.height), static_cast<int16_t>(safe.x)});
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
-  const size_t chapterCount = xtc->getChapterCount();
   if (chapterCount == 0) {
     screen.centeredText(tr(STR_NO_CHAPTERS), screen.theme().bodyText);
     return;
@@ -146,13 +134,13 @@ void XtcReaderChapterSelectionActivity::buildChapterScreen(UiApp::ScreenType& sc
   props.labelText = screen.theme().bodyText;
   const auto rows = configureUiList(props, screen.theme(), screen.body());
   visibleRows = rows > 0 ? rows : 1;
-  const int totalItems = static_cast<int>(chapterCount);
+  const int totalItems = chapterCount;
   topIndex = initialViewportPending ? followListSelection(selectorIndex, 0, visibleRows, totalItems)
                                     : scrollListBy(topIndex, 0, visibleRows, totalItems);
   initialViewportPending = false;
   const size_t drawCount =
-      std::min({static_cast<size_t>(visibleRows), CHAPTER_WINDOW_SIZE, chapterCount - static_cast<size_t>(topIndex)});
-  const size_t loaded = xtc->getChapters(static_cast<size_t>(topIndex), chapterWindow.data(), drawCount);
+      std::min({static_cast<size_t>(visibleRows), CHAPTER_WINDOW_SIZE, static_cast<size_t>(totalItems - topIndex)});
+  const size_t loaded = loadChapters(static_cast<size_t>(topIndex), chapterWindow.data(), drawCount);
   for (size_t i = 0; i < loaded; ++i) {
     itemWindow[i] = fui::ListItem{};
     itemWindow[i].label = chapterWindow[i].name[0] == '\0' ? tr(STR_UNNAMED) : chapterWindow[i].name;

@@ -84,6 +84,19 @@ class HalStorage {
     return true;
   }
 
+  // Same steps as the card library.
+  bool replaceFile(const char* tempPath, const char* path) {
+    const std::string backup = std::string(path) + ".bak";
+    if (exists(backup.c_str()) && !(exists(path) ? remove(backup.c_str()) : rename(backup.c_str(), path))) return false;
+    const bool previous = exists(path);
+    if (previous && !rename(path, backup.c_str())) return false;
+    if (!rename(tempPath, path)) {
+      if (previous) rename(backup.c_str(), path);
+      return false;
+    }
+    return !previous || remove(backup.c_str());
+  }
+
   bool openFileForRead(const char*, const std::string& path, HalFile& file) {
     const auto found = files_.find(path);
     if (found == files_.end()) return false;

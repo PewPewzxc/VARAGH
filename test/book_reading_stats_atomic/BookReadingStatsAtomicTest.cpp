@@ -103,11 +103,10 @@ TEST_F(BookReadingStatsAtomicTest, RemoveClearsRecoverableTransactionFiles) {
 }
 
 TEST_F(BookReadingStatsAtomicTest, FailedBackupRemovalKeepsCanonicalStats) {
-  statsWithSeconds(123).save(CACHE_PATH);
-  ASSERT_TRUE(Storage.rename(statsPath.c_str(), (statsPath + ".bak").c_str()));
   statsWithSeconds(456).save(CACHE_PATH);
   ASSERT_TRUE(Storage.exists(statsPath.c_str()));
-  ASSERT_TRUE(Storage.exists((statsPath + ".bak").c_str()));
+  HalFile leftOver;
+  ASSERT_TRUE(Storage.openFileForWrite("TEST", statsPath + ".bak", leftOver));
   Storage.failNextRemove(statsPath + ".bak");
 
   EXPECT_FALSE(BookReadingStats::remove(CACHE_PATH));

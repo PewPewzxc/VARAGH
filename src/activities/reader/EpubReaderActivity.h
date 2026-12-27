@@ -419,6 +419,7 @@ class EpubReaderActivity final : public Activity {
   bool saveReadingProgress();
   void loadReadingPlaces();
   void saveReadingPlaces();
+  void saveReadingStats(const char* reason);
   bool inFootnoteView() const { return activeFootnotePreview || !pendingFootnotePreviewAnchor.empty(); }
   ReadingPlace currentPlace() const;
   void beginJump();
@@ -502,6 +503,7 @@ class EpubReaderActivity final : public Activity {
   bool executeLongPowerButtonAction();
   void handleClippingJump(const ClippingJumpResult& clipping);
   bool handleTouchDictionaryLookup();
+  bool openImageZoom(int touchX = -1, int touchY = -1);
   // releaseAction: what lifting the finger does once words are selected (one
   // of CrossPointSettings::WORD_HOLD_ACTION).
   void openWordSelect(bool framebufferContainsPage, int initialTouchX = -1, int initialTouchY = -1,

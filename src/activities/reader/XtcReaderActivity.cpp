@@ -19,6 +19,7 @@
 #include "BookStatsTracking.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "EpubReaderPercentSelectionActivity.h"
 #include "GlobalActions.h"
 #include "MappedInputManager.h"
 #include "QuickActions.h"
@@ -32,6 +33,7 @@
 #include "components/UITheme.h"
 #include "components/themes/lyra/LyraCarouselTheme.h"
 #include "fontIds.h"
+#include "util/AtomicFile.h"
 #include "util/BookCacheUtils.h"
 
 namespace {
@@ -898,13 +900,34 @@ void XtcReaderActivity::openChapterSelection() {
     return;
   }
 
-  startActivityForResult(std::make_unique<XtcReaderChapterSelectionActivity>(renderer, mappedInput, xtc, pageToSelect),
+  xtc::ChapterInfo chapter{};
+  size_t currentChapter = 0;
+  if (!xtc->getChapterForPage(pageToSelect, chapter, &currentChapter)) currentChapter = 0;
+  const auto loadChapters = [book = xtc](const size_t first, xtc::ChapterInfo* out, const size_t count) {
+    return book->getChapters(first, out, count);
+  };
+  startActivityForResult(std::make_unique<XtcReaderChapterSelectionActivity>(renderer, mappedInput, loadChapters,
+                                                                             xtc->getChapterCount(), currentChapter),
                          [this](const ActivityResult& result) {
                            if (!result.isCancelled) {
                              RenderLock lock(*this);
                              currentPage = std::get<PageResult>(result.data).page;
                            }
                            resumeReadingStatsTimer("chapter_selection_return");
+                           requestUpdate();
+                         });
+}
+
+void XtcReaderActivity::openPercentSelection() {
+  startActivityForResult(std::make_unique<EpubReaderPercentSelectionActivity>(renderer, mappedInput,
+                                                                              getCurrentBookProgressPercent()),
+                         [this](const ActivityResult& result) {
+                           const auto* target = std::get_if<PercentResult>(&result.data);
+                           if (!result.isCancelled && target && xtc) {
+                             RenderLock lock(*this);
+                             currentPage = pageForPercent(target->percent, xtc->getPageCount());
+                           }
+                           resumeReadingStatsTimer("percent_selection_return");
                            requestUpdate();
                          });
 }
@@ -980,6 +1003,9 @@ void XtcReaderActivity::onReaderMenuConfirm(const int action) {
   switch (static_cast<XtcReaderMenuActivity::MenuAction>(action)) {
     case XtcReaderMenuActivity::MenuAction::SELECT_CHAPTER:
       openChapterSelection();
+      break;
+    case XtcReaderMenuActivity::MenuAction::GO_TO_PERCENT:
+      openPercentSelection();
       break;
     case XtcReaderMenuActivity::MenuAction::READING_STATS:
       openReadingStats();
@@ -1386,21 +1412,12 @@ bool XtcReaderActivity::saveProgress(const uint32_t page) {
   if (!xtc) {
     return false;
   }
-  HalFile f;
-  if (!Storage.openFileForWrite("XTR", xtc->getCachePath() + "/progress.bin", f)) {
-    return false;
-  }
   uint8_t data[4];
   data[0] = page & 0xFF;
   data[1] = (page >> 8) & 0xFF;
   data[2] = (page >> 16) & 0xFF;
   data[3] = (page >> 24) & 0xFF;
-  const bool written = f.write(data, sizeof(data)) == sizeof(data);
-  f.close();
-  if (!written) {
-    LOG_ERR("XTR", "Short write saving reader progress");
-    return false;
-  }
+  if (!writeFileAtomic("XTR", xtc->getCachePath() + "/progress.bin", data, sizeof(data))) return false;
   progressSaveDebouncer.markPersisted(page);
   return true;
 }
@@ -1417,16 +1434,15 @@ bool XtcReaderActivity::flushQueuedProgress() {
 }
 
 void XtcReaderActivity::loadProgress() {
+  recoverAtomicFile(xtc->getCachePath() + "/progress.bin");
   HalFile f;
   if (Storage.openFileForRead("XTR", xtc->getCachePath() + "/progress.bin", f)) {
     uint8_t data[4];
     if (f.read(data, 4) == 4) {
       currentPage = data[0] | (data[1] << 8) | (data[2] << 16) | (data[3] << 24);
 
-      // Validate page number
-      if (currentPage >= xtc->getPageCount()) {
-        currentPage = 0;
-      }
+      // Saved on the end-of-book screen
+      if (currentPage >= xtc->getPageCount()) currentPage = xtc->getPageCount() > 0 ? xtc->getPageCount() - 1 : 0;
     }
     f.close();
   }

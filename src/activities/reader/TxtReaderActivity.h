@@ -2,6 +2,7 @@
 
 #include <Txt.h>
 
+#include <optional>
 #include <vector>
 
 #include "CrossPointSettings.h"
@@ -47,15 +48,16 @@ class TxtReaderActivity final : public Activity {
   uint8_t cachedParagraphAlignment = CrossPointSettings::LEFT_ALIGN;
   int cachedTopStatusBarHeight = 0;
   int cachedBottomStatusBarHeight = 0;
-  int cachedOrientedMarginTop = 0;
-  int cachedOrientedMarginRight = 0;
-  int cachedOrientedMarginBottom = 0;
-  int cachedOrientedMarginLeft = 0;
+
+  std::optional<size_t> resumeOffset;  // place in the file to show after a new layout
+  int resumedPage = -1;                // the page it led to
 
   void renderPage();
   void renderStatusBar() const;
 
   void initializeReader();
+  void invalidateLayout();
+  int pageForOffset(size_t offset) const;
   bool loadPageAtOffset(size_t offset, std::vector<std::string>& outLines, size_t& nextOffset);
   void buildPageIndex();
   bool loadPageIndexCache();
@@ -63,7 +65,7 @@ class TxtReaderActivity final : public Activity {
   bool saveProgress(int page);
   bool queueProgressSave();
   bool flushQueuedProgress();
-  void loadProgress();
+  size_t loadSavedOffset() const;
   void toggleDarkMode();
   void toggleHomeButtonInReader();
   bool consumeLongPowerButtonRelease();
@@ -76,6 +78,8 @@ class TxtReaderActivity final : public Activity {
   void cycleReaderFont();
   void rebuildTextLayout();
   void openReaderMenu();
+  void openChapterSelection();
+  void openPercentSelection();
   bool applyReaderOrientation(uint8_t orientation);
 #if CROSSINK_APP_CAP_TOUCH
   bool handlePinchFontResize();

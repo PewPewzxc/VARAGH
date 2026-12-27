@@ -9,6 +9,8 @@
 #include <functional>
 #include <limits>
 
+#include "util/AtomicFile.h"
+
 namespace {
 constexpr uint8_t LEGACY_VERSION = 2;
 constexpr uint8_t COUNT_U16_VERSION = 3;
@@ -52,6 +54,12 @@ bool readBookmarkCount(FsFile& file, const uint8_t version, uint16_t& count) {
   }
 
   return false;
+}
+
+// By page number: neighbouring page ranges in floats overlap by a rounding error, which marked two pages.
+bool isOnPage(const Bookmark& bookmark, const uint16_t spineIndex, const float pageProgress, const int pageCount) {
+  const auto page = [pageCount](const float progress) { return static_cast<int>(progress * pageCount + 0.01f); };
+  return bookmark.spineIndex == spineIndex && page(bookmark.progress) == page(pageProgress);
 }
 
 bool bookmarksMatchIdentity(const Bookmark& a, const Bookmark& b) {
@@ -231,6 +239,7 @@ bool BookmarkStore::loadForBook(const std::string& filePath, const std::string& 
   }
 
   storeFilePath = currentStoreFilePathForBook(filePath, bookType);
+  recoverAtomicFile(storeFilePath);
   const std::string legacyStoreFilePath = legacyStoreFilePathForBook(filePath, bookType);
   const bool hasCurrentFile = Storage.exists(storeFilePath.c_str());
   const bool hasLegacyFile = legacyStoreFilePath != storeFilePath && Storage.exists(legacyStoreFilePath.c_str());
@@ -326,12 +335,7 @@ BookmarkStore::AddResult BookmarkStore::addBookmark(uint16_t spineIndex, float p
                                                     const char* chapterTitle, uint16_t paragraphIndex,
                                                     const char* snippet) {
   if (pageCount > 0) {
-    const float pageSlice = 1.0f / static_cast<float>(pageCount);
-    const float pageStart = progress;
-    const float pageEnd = progress + pageSlice;
-    std::erase_if(bookmarks, [&](const Bookmark& b) {
-      return b.spineIndex == spineIndex && b.progress >= pageStart && b.progress < pageEnd;
-    });
+    std::erase_if(bookmarks, [&](const Bookmark& b) { return isOnPage(b, spineIndex, progress, pageCount); });
   }
 
   if (bookmarks.size() >= MAX_BOOKMARKS) {
@@ -355,16 +359,10 @@ BookmarkStore::AddResult BookmarkStore::addBookmark(uint16_t spineIndex, float p
 
 void BookmarkStore::removeBookmarkForPage(uint16_t spineIndex, float pageProgress, int pageCount) {
   if (pageCount <= 0) return;
-  float pageSlice = 1.0f / static_cast<float>(pageCount);
-  float pageStart = pageProgress;
-  float pageEnd = pageProgress + pageSlice;
-
-  auto it = std::find_if(bookmarks.begin(), bookmarks.end(), [&](const Bookmark& b) {
-    return b.spineIndex == spineIndex && b.progress >= pageStart && b.progress < pageEnd;
-  });
-  if (it == bookmarks.end()) return;
-
-  bookmarks.erase(it);
+  if (std::erase_if(bookmarks,
+                    [&](const Bookmark& b) { return isOnPage(b, spineIndex, pageProgress, pageCount); }) == 0) {
+    return;
+  }
   dirty = true;
   saveToFile();
 }
@@ -380,13 +378,8 @@ bool BookmarkStore::removeBookmarkAt(size_t index) {
 
 bool BookmarkStore::hasBookmarkForPage(uint16_t spineIndex, float pageProgress, int pageCount) {
   if (pageCount <= 0) return false;
-  float pageSlice = 1.0f / static_cast<float>(pageCount);
-  float pageStart = pageProgress;
-  float pageEnd = pageProgress + pageSlice;
-
-  return std::any_of(bookmarks.begin(), bookmarks.end(), [&](const Bookmark& b) {
-    return b.spineIndex == spineIndex && b.progress >= pageStart && b.progress < pageEnd;
-  });
+  return std::any_of(bookmarks.begin(), bookmarks.end(),
+                     [&](const Bookmark& b) { return isOnPage(b, spineIndex, pageProgress, pageCount); });
 }
 
 void BookmarkStore::saveToFile() {
@@ -527,45 +520,34 @@ bool BookmarkStore::writeToFile() const {
   Storage.mkdir(BOOKMARKS_DIR);
 
   FsFile f;
-  if (!Storage.openFileForWrite("BKS", storeFilePath, f)) {
+  if (!Storage.openFileForWrite("BKS", atomicTempPath(storeFilePath), f)) {
     LOG_ERR("BKS", "Failed to open bookmark file for write");
     return false;
   }
 
   const uint16_t count = static_cast<uint16_t>(bookmarks.size());
-  serialization::writePod(f, VERSION);
-  serialization::writePod(f, count);
-  serialization::writeString(f, bookTitle);
-  serialization::writeString(f, bookAuthor);
-  serialization::writeString(f, bookFilePath);
+  bool ok = serialization::tryWritePod(f, VERSION) && serialization::tryWritePod(f, count) &&
+            serialization::tryWriteString(f, bookTitle) && serialization::tryWriteString(f, bookAuthor) &&
+            serialization::tryWriteString(f, bookFilePath);
 
   for (const auto& bm : bookmarks) {
-    serialization::writePod(f, bm.spineIndex);
-    serialization::writePod(f, bm.progress);
-    serialization::writePod(f, bm.timestamp);
-    f.write(reinterpret_cast<const uint8_t*>(bm.chapterTitle), sizeof(bm.chapterTitle));
-    serialization::writePod(f, bm.paragraphIndex);
-    f.write(reinterpret_cast<const uint8_t*>(bm.snippet), sizeof(bm.snippet));
+    ok = ok && serialization::tryWritePod(f, bm.spineIndex) && serialization::tryWritePod(f, bm.progress) &&
+         serialization::tryWritePod(f, bm.timestamp) &&
+         f.write(reinterpret_cast<const uint8_t*>(bm.chapterTitle), sizeof(bm.chapterTitle)) ==
+             sizeof(bm.chapterTitle) &&
+         serialization::tryWritePod(f, bm.paragraphIndex) &&
+         f.write(reinterpret_cast<const uint8_t*>(bm.snippet), sizeof(bm.snippet)) == sizeof(bm.snippet);
   }
 
-  f.close();
-  return true;
+  return finishAtomicWrite("BKS", f, ok, storeFilePath);
 }
 
 void BookmarkStore::deleteForFilePath(const std::string& filePath, const std::string& bookType) {
   const std::string currentPath = currentStoreFilePathForBook(filePath, bookType);
   const std::string legacyPath = legacyStoreFilePathForBook(filePath, bookType);
-  bool deletedAny = false;
 
-  if (Storage.exists(currentPath.c_str())) {
-    deletedAny = deleteBookmarkStorePath(currentPath, "canonical") || deletedAny;
-  }
-  if (legacyPath != currentPath && Storage.exists(legacyPath.c_str())) {
-    deletedAny = deleteBookmarkStorePath(legacyPath, "legacy") || deletedAny;
-  }
-
-  if (deletedAny) {
-  }
+  deleteBookmarkStorePath(currentPath, "canonical");
+  if (legacyPath != currentPath) deleteBookmarkStorePath(legacyPath, "legacy");
 }
 
 bool BookmarkStore::migrateForFilePath(const std::string& oldFilePath, const std::string& newFilePath,

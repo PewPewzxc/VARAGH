@@ -13,6 +13,7 @@
 
 #include "GlobalReadingStats.h"
 #include "ReadingStatsUtils.h"
+#include "util/AtomicFile.h"
 
 namespace {
 constexpr char LOG_TAG[] = "SBACK";
@@ -129,57 +130,6 @@ bool readStatsFile(std::array<uint8_t, GlobalReadingStats::CURRENT_FILE_SIZE>& b
   return true;
 }
 
-bool writeBackupFile(const char* path, const uint8_t* data, const size_t size) {
-  const std::string tmpPath = std::string(path) + ".tmp";
-  if (Storage.exists(tmpPath.c_str()) && !Storage.remove(tmpPath.c_str())) {
-    LOG_ERR(LOG_TAG, "Could not remove stale backup temp file: %s", tmpPath.c_str());
-    return false;
-  }
-
-  FsFile file;
-  if (!Storage.openFileForWrite(LOG_TAG, tmpPath.c_str(), file)) {
-    LOG_ERR(LOG_TAG, "Could not open backup temp file: %s", tmpPath.c_str());
-    return false;
-  }
-
-  const size_t written = file.write(data, size);
-  if (written != size) {
-    LOG_ERR(LOG_TAG, "Short write for backup temp file %s: %u/%u bytes", tmpPath.c_str(),
-            static_cast<unsigned>(written), static_cast<unsigned>(size));
-    file.close();
-    Storage.remove(tmpPath.c_str());
-    return false;
-  }
-
-  file.flush();
-  if (!file.sync()) {
-    LOG_ERR(LOG_TAG, "Failed to sync backup temp file: %s", tmpPath.c_str());
-    file.close();
-    Storage.remove(tmpPath.c_str());
-    return false;
-  }
-
-  if (!file.close()) {
-    LOG_ERR(LOG_TAG, "Failed to close backup temp file: %s", tmpPath.c_str());
-    Storage.remove(tmpPath.c_str());
-    return false;
-  }
-
-  if (Storage.exists(path) && !Storage.remove(path)) {
-    LOG_ERR(LOG_TAG, "Could not replace backup file: %s", path);
-    Storage.remove(tmpPath.c_str());
-    return false;
-  }
-
-  if (!Storage.rename(tmpPath.c_str(), path)) {
-    LOG_ERR(LOG_TAG, "Could not publish backup file: %s", path);
-    Storage.remove(tmpPath.c_str());
-    return false;
-  }
-
-  return true;
-}
-
 // Identical automatic-backup suppression adapted from Sichroteph/YACP commit
 // 20af8aee8d3e1d560456753b08d1f52e5488621f (MIT). The fixed 64-byte chunk
 // keeps the comparison well below the C3's local-stack budget.
@@ -237,7 +187,7 @@ bool backupGlobalStats(const bool manual, char* outFileName, const size_t outFil
     return true;
   }
 
-  if (!writeBackupFile(backupPath, data.data(), dataSize)) return false;
+  if (!writeFileAtomic(LOG_TAG, backupPath, data.data(), dataSize)) return false;
   pruneBackups(DEFAULT_BACKUP_KEEP_COUNT);
 
   if (outFileName != nullptr && outFileNameLen > 0) {

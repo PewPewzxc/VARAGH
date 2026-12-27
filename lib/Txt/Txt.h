@@ -4,6 +4,9 @@
 
 #include <memory>
 #include <string>
+#include <vector>
+
+#include "TxtLayout.h"
 
 class Txt {
   std::string filepath;
@@ -31,4 +34,7 @@ class Txt {
 
   // Read content from file
   [[nodiscard]] bool readContent(uint8_t* buffer, size_t offset, size_t length) const;
+
+  // Goes through the whole file for chapter headings (see TxtLayout::ChapterFinder), at most `maxCount` of them.
+  [[nodiscard]] std::vector<TxtLayout::Chapter> findChapters(size_t maxCount) const;
 };

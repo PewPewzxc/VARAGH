@@ -1,0 +1,4 @@
+add_executable(ImageZoomGeometryTest ImageZoomGeometryTest.cpp)
+target_include_directories(ImageZoomGeometryTest PRIVATE ${REPO_ROOT}/src/activities/reader)
+target_link_libraries(ImageZoomGeometryTest PRIVATE crosspoint_test_common GTest::gtest_main)
+gtest_discover_tests(ImageZoomGeometryTest)

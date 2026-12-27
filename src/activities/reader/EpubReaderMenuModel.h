@@ -37,6 +37,7 @@ enum class EpubReaderMenuAction : uint8_t {
   STATUS_BAR_SETTINGS,
   RESET_BOOK_READER_SETTINGS,
   PREVIOUS_PLACE,
+  ZOOM_PICTURE,
 };
 
 enum class ReaderDrawerTab : uint8_t { Font = 0, Layout = 1, More = 2, Location = 3, Settings = 4, Count };
@@ -154,6 +155,7 @@ enum class ReaderDrawerCatalogItem : uint8_t {
   NearbyPositionSync,
   SendNearbyBook,
   PreviousPlace,
+  ZoomPicture,
 };
 
 struct ReaderDrawerAvailability {
@@ -167,6 +169,7 @@ struct ReaderDrawerAvailability {
   bool globalStatsEnabled = true;
   bool bookStatsEnabled = true;
   bool hasPreviousPlace = false;
+  bool hasPicture = false;
 };
 
 struct ReaderDrawerTabCatalog {
@@ -204,6 +207,7 @@ constexpr ReaderDrawerCatalog makeReaderDrawerCatalog(const ReaderDrawerAvailabi
     more.add(ReaderDrawerCatalogItem::Lookup);
     more.add(ReaderDrawerCatalogItem::LookupHistory);
   }
+  if (available.hasPicture) more.add(ReaderDrawerCatalogItem::ZoomPicture);
   if (available.hasPreviousPlace) more.add(ReaderDrawerCatalogItem::PreviousPlace);
   more.add(ReaderDrawerCatalogItem::SelectChapter);
   more.add(ReaderDrawerCatalogItem::FindInBook);

@@ -7,22 +7,26 @@
 #include <I18n.h>
 #include <Memory.h>
 #include <Serialization.h>
+#include <TxtLayout.h>
 #include <Utf8.h>
 
 #include <algorithm>
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "EpubReaderPercentSelectionActivity.h"
 #include "GlobalActions.h"
 #include "MappedInputManager.h"
 #include "QuickActions.h"
 #include "ReaderUtils.h"
 #include "RecentBooksStore.h"
 #include "SdCardFontSystem.h"
+#include "XtcReaderChapterSelectionActivity.h"
+#include "XtcReaderMenuActivity.h"
 #include "activities/boot_sleep/SleepCoverAssets.h"
-#include "activities/home/FileBrowserActionActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/AtomicFile.h"
 
 namespace {
 constexpr size_t CHUNK_SIZE = 8 * 1024;  // 8KB chunk for reading
@@ -55,31 +59,13 @@ size_t parseAndWrapLines(const uint8_t* buffer, size_t chunkSize, size_t fileOff
         break;
       }
 
-      if (renderer.getTextWidth(fontId, line.c_str()) <= vw) {
-        outLines.push_back(line);
-        lineBytePos = displayLen;
-        line.clear();
-        break;
-      }
-      size_t breakPos = line.length();
-      while (breakPos > 0 && renderer.getTextWidth(fontId, line.substr(0, breakPos).c_str()) > vw) {
-        size_t spacePos = line.rfind(' ', breakPos - 1);
-        if (spacePos != std::string::npos && spacePos > 0) {
-          breakPos = spacePos;
-        } else {
-          breakPos--;
-          while (breakPos > 0 && (line[breakPos] & 0xC0) == 0x80) breakPos--;
-        }
-      }
-      if (breakPos == 0) {
-        breakPos = 1;
-        while (breakPos < line.length() && (line[breakPos] & 0xC0) == 0x80) breakPos++;
-      }
+      const size_t breakPos = TxtLayout::wrapPosition(
+          line, [&](const std::string& piece) { return renderer.getTextWidth(fontId, piece.c_str()) <= vw; });
       outLines.push_back(line.substr(0, breakPos));
       size_t skipChars = breakPos;
       if (breakPos < line.length() && line[breakPos] == ' ') skipChars++;
       lineBytePos += skipChars;
-      line = line.substr(skipChars);
+      line.erase(0, skipChars);
     } while (!line.empty() && static_cast<int>(outLines.size()) < linesPerPage);
 
     if (line.empty()) {
@@ -97,6 +83,57 @@ size_t parseAndWrapLines(const uint8_t* buffer, size_t chunkSize, size_t fileOff
 
 int getReaderLineHeight(const GfxRenderer& renderer, const int fontId) {
   return std::max(1, static_cast<int>(renderer.getLineHeight(fontId) * SETTINGS.getReaderLineCompression() + 0.5f));
+}
+
+struct PageLayout {
+  int fontId = 0;
+  int marginTop = 0;
+  int marginLeft = 0;
+  int width = 0;
+  int lineHeight = 1;
+  int linesPerPage = 1;
+};
+
+PageLayout currentPageLayout(const GfxRenderer& renderer) {
+  PageLayout layout;
+  int marginRight = 0;
+  int marginBottom = 0;
+  renderer.getOrientedViewableTRBL(&layout.marginTop, &marginRight, &marginBottom, &layout.marginLeft);
+  layout.marginLeft += SETTINGS.screenMarginHorizontal;
+  marginRight += SETTINGS.screenMarginHorizontal;
+  const int verticalMargin = SETTINGS.screenMarginVertical;
+  const int topStatusBarHeight = ReaderUtils::getTopStatusBarReservedHeight(renderer);
+  layout.marginTop += topStatusBarHeight > 0
+                          ? std::max(verticalMargin, topStatusBarHeight + ReaderUtils::TOP_STATUS_BAR_TEXT_PADDING)
+                          : verticalMargin;
+  marginBottom +=
+      std::max(verticalMargin, UITheme::getInstance().getStatusBarHeight() + ReaderUtils::STATUS_BAR_TEXT_PADDING);
+  layout.fontId = SETTINGS.getReaderFontId();
+  layout.width = renderer.getScreenWidth() - layout.marginLeft - marginRight;
+  layout.lineHeight = getReaderLineHeight(renderer, layout.fontId);
+  layout.linesPerPage =
+      std::max(1, (renderer.getScreenHeight() - layout.marginTop - marginBottom) / layout.lineHeight);
+  return layout;
+}
+
+// Justified text is left as it is: that would need wider word spaces.
+void drawLines(const GfxRenderer& renderer, const PageLayout& layout, const std::vector<std::string>& lines) {
+  int y = layout.marginTop;
+  for (const auto& line : lines) {
+    if (!line.empty()) {
+      const bool toRight = SETTINGS.paragraphAlignment == CrossPointSettings::RIGHT_ALIGN ||
+                           (SETTINGS.paragraphAlignment != CrossPointSettings::CENTER_ALIGN &&
+                            BidiUtils::startsWithRtl(line.c_str(), BidiUtils::RTL_PARAGRAPH_PROBE_DEPTH));
+      int x = layout.marginLeft;
+      if (toRight || SETTINGS.paragraphAlignment == CrossPointSettings::CENTER_ALIGN) {
+        const int spare =
+            layout.width - renderer.getTextAdvanceX(layout.fontId, line.c_str(), EpdFontFamily::REGULAR);
+        x += toRight ? spare : spare / 2;
+      }
+      renderer.drawText(layout.fontId, x, y, line.c_str(), ReaderUtils::readerForegroundBlack());
+    }
+    y += layout.lineHeight;
+  }
 }
 
 void drawToast(const GfxRenderer& renderer, const char* msg) {
@@ -173,23 +210,94 @@ void TxtReaderActivity::onExit() {
 
 void TxtReaderActivity::openReaderMenu() {
   if (!txt) return;
-  std::vector<FileBrowserActionActivity::MenuItem> items;
-  items.push_back({FileBrowserAction::SendNearby, StrId::STR_SEND_NEARBY_BOOK});
-  auto menu = makeUniqueNoThrow<FileBrowserActionActivity>(renderer, mappedInput, txt->getTitle(), std::move(items));
+  using Action = XtcReaderMenuActivity::MenuAction;
+  std::vector<XtcReaderMenuActivity::MenuItem> items{{Action::SELECT_CHAPTER, StrId::STR_SELECT_CHAPTER},
+                                                     {Action::GO_TO_PERCENT, StrId::STR_GO_TO_PERCENT},
+                                                     {Action::SEND_NEARBY_BOOK, StrId::STR_SEND_NEARBY_BOOK}};
+  if (mappedInput.hasTouchHardware()) items.push_back({Action::DISABLE_TOUCHSCREEN, StrId::STR_DISABLE_TOUCHSCREEN});
+  auto menu = makeUniqueNoThrow<XtcReaderMenuActivity>(renderer, mappedInput, txt->getTitle(), std::move(items));
   if (!menu) {
-    LOG_ERR("NBOOK", "OOM: TXT nearby transfer menu");
+    LOG_ERR("TRS", "OOM: TXT reader menu");
     return;
   }
   startActivityForResult(std::move(menu), [this](const ActivityResult& result) {
-    const auto* action = std::get_if<FileBrowserActionResult>(&result.data);
-    if (!result.isCancelled && action &&
-        static_cast<FileBrowserAction>(action->action) == FileBrowserAction::SendNearby) {
-      saveProgress(currentPage);
-      activityManager.goToNearbyBookSend(txt ? txt->getPath() : std::string{}, true);
-    } else {
+    const auto* choice = std::get_if<MenuResult>(&result.data);
+    if (result.isCancelled || !choice || !txt) {
       requestUpdate();
+      return;
+    }
+    switch (static_cast<Action>(choice->action)) {
+      case Action::SELECT_CHAPTER:
+        openChapterSelection();
+        break;
+      case Action::GO_TO_PERCENT:
+        openPercentSelection();
+        break;
+      case Action::SEND_NEARBY_BOOK:
+        saveProgress(currentPage);
+        activityManager.goToNearbyBookSend(txt->getPath(), true);
+        break;
+      default:
+        requestUpdate();
+        break;
     }
   });
+}
+
+void TxtReaderActivity::openChapterSelection() {
+  constexpr size_t MAX_CHAPTERS = 1000;  // 8 bytes each
+  {
+    RenderLock lock(*this);
+    if (!initialized) return;
+    GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
+  }
+  auto chapters = std::make_shared<std::vector<TxtLayout::Chapter>>(txt->findChapters(MAX_CHAPTERS));
+  const size_t count = chapters->size();
+  const size_t offset = pageOffsets.empty() ? 0 : pageOffsets[std::clamp(currentPage, 0, totalPages - 1)];
+  // The chapter that contains the start of this page, or that starts on it.
+  const auto next = std::find_if(chapters->begin(), chapters->end(), [&](const TxtLayout::Chapter& chapter) {
+    return chapter.offset > offset && pageForOffset(chapter.offset) > currentPage;
+  });
+  const size_t current = next == chapters->begin() ? 0 : static_cast<size_t>(next - chapters->begin()) - 1;
+  const auto loadChapters = [this, chapters](const size_t first, xtc::ChapterInfo* out, const size_t wanted) {
+    size_t loaded = 0;
+    for (; loaded < wanted && first + loaded < chapters->size(); loaded++) {
+      const TxtLayout::Chapter& chapter = (*chapters)[first + loaded];
+      xtc::ChapterInfo& info = out[loaded];
+      info = xtc::ChapterInfo{};
+      info.startPage = static_cast<uint16_t>(pageForOffset(chapter.offset));
+      const size_t length = std::min<size_t>(chapter.length, sizeof(info.name) - 1);
+      if (!txt->readContent(reinterpret_cast<uint8_t*>(info.name), chapter.offset, length)) break;
+      std::string name(info.name, length);
+      name.resize(utf8SafeTruncateBuffer(name.data(), static_cast<int>(length)));
+      if (chapter.offset == 0 && name.starts_with("\xEF\xBB\xBF")) name.erase(0, 3);
+      const size_t start = name.find_first_not_of(" \t");
+      const size_t end = name.find_last_not_of(" \t\r");
+      snprintf(info.name, sizeof(info.name), "%s",
+               start == std::string::npos ? "" : name.substr(start, end - start + 1).c_str());
+    }
+    return loaded;
+  };
+  startActivityForResult(
+      std::make_unique<XtcReaderChapterSelectionActivity>(renderer, mappedInput, loadChapters, count, current),
+      [this](const ActivityResult& result) {
+        const auto* target = std::get_if<PageResult>(&result.data);
+        if (!result.isCancelled && target) currentPage = static_cast<int>(target->page);
+        requestUpdate();
+      });
+}
+
+void TxtReaderActivity::openPercentSelection() {
+  startActivityForResult(
+      std::make_unique<EpubReaderPercentSelectionActivity>(renderer, mappedInput,
+                                                           (currentPage + 1) * 100.0f / std::max(1, totalPages)),
+      [this](const ActivityResult& result) {
+        const auto* target = std::get_if<PercentResult>(&result.data);
+        if (!result.isCancelled && target) {
+          currentPage = static_cast<int>(pageForPercent(target->percent, static_cast<uint32_t>(totalPages)));
+        }
+        requestUpdate();
+      });
 }
 
 bool TxtReaderActivity::handleFrontlightPanelResult(const FrontlightPanelResult& result) {
@@ -335,16 +443,7 @@ void TxtReaderActivity::loop() {
         return;
       }
 
-      SETTINGS.orientation = ReaderUtils::rotatedOrientation(SETTINGS.orientation, /*clockwise=*/prevLongPressed);
-      SETTINGS.saveToFile();
-      {
-        RenderLock lock(*this);
-        ReaderUtils::applyOrientation(renderer, SETTINGS.orientation);
-        pageOffsets.clear();
-        currentPageLines.clear();
-        initialized = false;
-      }
-      requestUpdate();
+      handleTwoFingerRotation(/*clockwise=*/prevLongPressed);
       return;
     }
   }
@@ -390,11 +489,25 @@ void TxtReaderActivity::rebuildTextLayout() {
   sdFontSystem.ensureLoaded(renderer);
   {
     RenderLock lock(*this);
-    pageOffsets.clear();
-    currentPageLines.clear();
-    initialized = false;
+    invalidateLayout();
   }
   requestUpdate();
+}
+
+// The page numbers change with the layout, the place in the text does not.
+void TxtReaderActivity::invalidateLayout() {
+  // Same page as after the last change: keep the exact place, or every change would slip back a little.
+  if (initialized && currentPage != resumedPage && currentPage < static_cast<int>(pageOffsets.size())) {
+    resumeOffset = pageOffsets[currentPage];
+  }
+  pageOffsets.clear();
+  currentPageLines.clear();
+  initialized = false;
+}
+
+int TxtReaderActivity::pageForOffset(const size_t offset) const {
+  const auto next = std::upper_bound(pageOffsets.begin(), pageOffsets.end(), offset);
+  return std::max(0, static_cast<int>(next - pageOffsets.begin()) - 1);
 }
 
 #if CROSSINK_APP_CAP_TOUCH
@@ -446,9 +559,7 @@ bool TxtReaderActivity::applyReaderOrientation(const uint8_t orientation) {
   {
     RenderLock lock(*this);
     ReaderUtils::applyOrientation(renderer, SETTINGS.orientation);
-    pageOffsets.clear();
-    currentPageLines.clear();
-    initialized = false;
+    invalidateLayout();
   }
   requestUpdate();
   return true;
@@ -656,38 +767,19 @@ void TxtReaderActivity::initializeReader() {
   cachedTopStatusBarHeight = ReaderUtils::getTopStatusBarReservedHeight(renderer);
   cachedBottomStatusBarHeight = UITheme::getInstance().getStatusBarHeight();
 
-  // Calculate viewport dimensions
-  renderer.getOrientedViewableTRBL(&cachedOrientedMarginTop, &cachedOrientedMarginRight, &cachedOrientedMarginBottom,
-                                   &cachedOrientedMarginLeft);
-  cachedOrientedMarginLeft += cachedHorizontalMargin;
-  cachedOrientedMarginRight += cachedHorizontalMargin;
-  const int topStatusBarReservedHeight = cachedTopStatusBarHeight;
-  if (topStatusBarReservedHeight > 0) {
-    cachedOrientedMarginTop += std::max(static_cast<int>(cachedVerticalMargin),
-                                        topStatusBarReservedHeight + ReaderUtils::TOP_STATUS_BAR_TEXT_PADDING);
-  } else {
-    cachedOrientedMarginTop += cachedVerticalMargin;
-  }
-  cachedOrientedMarginBottom += std::max(
-      cachedVerticalMargin, static_cast<uint8_t>(cachedBottomStatusBarHeight + ReaderUtils::STATUS_BAR_TEXT_PADDING));
-
-  viewportWidth = renderer.getScreenWidth() - cachedOrientedMarginLeft - cachedOrientedMarginRight;
-  const int viewportHeight = renderer.getScreenHeight() - cachedOrientedMarginTop - cachedOrientedMarginBottom;
-  const int lineHeight = getReaderLineHeight(renderer, cachedFontId);
-
-  linesPerPage = viewportHeight / lineHeight;
-  if (linesPerPage < 1) linesPerPage = 1;
+  const PageLayout layout = currentPageLayout(renderer);
+  viewportWidth = layout.width;
+  linesPerPage = layout.linesPerPage;
 
   // Try to load cached page index first
   if (!loadPageIndexCache()) {
     // Cache not found, build page index
     buildPageIndex();
-    // Save to cache for next time
-    savePageIndexCache();
   }
 
-  // Load saved progress
-  loadProgress();
+  if (!resumeOffset) resumeOffset = loadSavedOffset();
+  currentPage = pageForOffset(*resumeOffset);
+  resumedPage = currentPage;
 
   initialized = true;
 }
@@ -726,6 +818,8 @@ void TxtReaderActivity::buildPageIndex() {
   }
 
   totalPages = pageOffsets.size();
+  // After a read error the index is incomplete: show what there is, but do not keep it.
+  if (offset >= fileSize) savePageIndexCache();
 }
 
 bool TxtReaderActivity::loadPageAtOffset(size_t offset, std::vector<std::string>& outLines, size_t& nextOffset) {
@@ -778,29 +872,13 @@ void TxtReaderActivity::render(RenderLock&&) {
     return;
   }
 
-  bool relayout = false;
-  size_t readingOffset = 0;
   if (initialized && (cachedTopStatusBarHeight != ReaderUtils::getTopStatusBarReservedHeight(renderer) ||
                       cachedBottomStatusBarHeight != UITheme::getInstance().getStatusBarHeight())) {
-    if (currentPage >= 0 && currentPage < static_cast<int>(pageOffsets.size())) {
-      readingOffset = pageOffsets[currentPage];
-      relayout = true;
-    }
-    if (!flushQueuedProgress()) LOG_ERR("TRS", "Failed to save progress before status bar relayout");
-    initialized = false;
+    invalidateLayout();
   }
+  if (!initialized) initializeReader();
 
-  // Initialize reader if not done
-  if (!initialized) {
-    initializeReader();
-    if (relayout && !pageOffsets.empty()) {
-      const auto nextPage = std::upper_bound(pageOffsets.begin(), pageOffsets.end(), readingOffset);
-      currentPage = std::max(0, static_cast<int>(nextPage - pageOffsets.begin()) - 1);
-      if (!saveProgress(currentPage)) LOG_ERR("TRS", "Failed to save progress after status bar relayout");
-    }
-  }
-
-  if (pageOffsets.empty()) {
+  if (txt->getFileSize() == 0) {
     renderer.clearScreen(ReaderUtils::readerBackgroundColor());
     renderer.drawCenteredText(UI_12_FONT_ID, 300, tr(STR_EMPTY_FILE), ReaderUtils::readerForegroundBlack(),
                               EpdFontFamily::BOLD);
@@ -827,48 +905,8 @@ void TxtReaderActivity::render(RenderLock&&) {
 }
 
 void TxtReaderActivity::renderPage() {
-  const int lineHeight = getReaderLineHeight(renderer, cachedFontId);
-  const int contentWidth = viewportWidth;
-
-  // Render text lines with alignment
-  auto renderLines = [&]() {
-    int y = cachedOrientedMarginTop;
-    for (const auto& line : currentPageLines) {
-      if (!line.empty()) {
-        int x = cachedOrientedMarginLeft;
-        const bool lineIsRtl = BidiUtils::startsWithRtl(line.c_str(), BidiUtils::RTL_PARAGRAPH_PROBE_DEPTH);
-        uint8_t effectiveAlignment = cachedParagraphAlignment;
-        if (lineIsRtl && (effectiveAlignment == CrossPointSettings::LEFT_ALIGN ||
-                          effectiveAlignment == CrossPointSettings::JUSTIFIED)) {
-          effectiveAlignment = CrossPointSettings::RIGHT_ALIGN;
-        }
-        const int textWidth = renderer.getTextAdvanceX(cachedFontId, line.c_str(), EpdFontFamily::REGULAR);
-
-        // Apply text alignment
-        switch (effectiveAlignment) {
-          case CrossPointSettings::LEFT_ALIGN:
-          default:
-            // x already set to left margin
-            break;
-          case CrossPointSettings::CENTER_ALIGN: {
-            x = cachedOrientedMarginLeft + (contentWidth - textWidth) / 2;
-            break;
-          }
-          case CrossPointSettings::RIGHT_ALIGN: {
-            x = cachedOrientedMarginLeft + contentWidth - textWidth;
-            break;
-          }
-          case CrossPointSettings::JUSTIFIED:
-            // For plain text, justified is treated as left-aligned
-            // (true justification would require word spacing adjustments)
-            break;
-        }
-
-        renderer.drawText(cachedFontId, x, y, line.c_str(), ReaderUtils::readerForegroundBlack());
-      }
-      y += lineHeight;
-    }
-  };
+  const PageLayout layout = currentPageLayout(renderer);
+  const auto renderLines = [&]() { drawLines(renderer, layout, currentPageLines); };
 
   // Font prewarm: scan pass accumulates text, then prewarm, then real render
   auto* fcm = renderer.getFontCacheManager();
@@ -938,10 +976,6 @@ bool TxtReaderActivity::saveProgress(const int page) {
   if (!txt) {
     return false;
   }
-  HalFile f;
-  if (!Storage.openFileForWrite("TRS", txt->getCachePath() + "/progress.bin", f)) {
-    return false;
-  }
   // 6-byte format: page(2 bytes LE) + file offset(4 bytes LE)
   // The offset lets drawCurrentPageToBuffer render without requiring index.bin.
   const size_t offset = (page >= 0 && page < static_cast<int>(pageOffsets.size())) ? pageOffsets[page] : 0;
@@ -952,12 +986,7 @@ bool TxtReaderActivity::saveProgress(const int page) {
   data[3] = (offset >> 8) & 0xFF;
   data[4] = (offset >> 16) & 0xFF;
   data[5] = (offset >> 24) & 0xFF;
-  const bool written = f.write(data, sizeof(data)) == sizeof(data);
-  f.close();
-  if (!written) {
-    LOG_ERR("TRS", "Short write saving reader progress");
-    return false;
-  }
+  if (!writeFileAtomic("TRS", txt->getCachePath() + "/progress.bin", data, sizeof(data))) return false;
   progressSaveDebouncer.markPersisted(static_cast<uint32_t>(page));
   return true;
 }
@@ -974,21 +1003,16 @@ bool TxtReaderActivity::flushQueuedProgress() {
          saveProgress(static_cast<int>(progressSaveDebouncer.lastObservedPosition()));
 }
 
-void TxtReaderActivity::loadProgress() {
+size_t TxtReaderActivity::loadSavedOffset() const {
+  const std::string path = txt->getCachePath() + "/progress.bin";
+  recoverAtomicFile(path);
   HalFile f;
-  if (Storage.openFileForRead("TRS", txt->getCachePath() + "/progress.bin", f)) {
-    uint8_t data[4];
-    if (f.read(data, 4) == 4) {
-      currentPage = data[0] + (data[1] << 8);
-      if (currentPage >= totalPages) {
-        currentPage = totalPages - 1;
-      }
-      if (currentPage < 0) {
-        currentPage = 0;
-      }
-    }
-    f.close();
-  }
+  if (!Storage.exists(path.c_str()) || !Storage.openFileForRead("TRS", path, f)) return 0;
+  uint8_t data[6];
+  const int size = f.read(data, sizeof(data));
+  if (size == 6) return data[2] | (data[3] << 8) | (data[4] << 16) | (static_cast<uint32_t>(data[5]) << 24);
+  if (size < 4 || pageOffsets.empty()) return 0;
+  return pageOffsets[std::min<size_t>(data[0] | (data[1] << 8), pageOffsets.size() - 1)];  // older files: page only
 }
 
 bool TxtReaderActivity::loadPageIndexCache() {
@@ -1125,127 +1149,18 @@ bool TxtReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gfx
     return false;
   }
 
-  // Apply the reader orientation so margins match what the reader would produce
-  switch (SETTINGS.orientation) {
-    case CrossPointSettings::ORIENTATION::PORTRAIT:
-      renderer.setOrientation(GfxRenderer::Orientation::Portrait);
-      break;
-    case CrossPointSettings::ORIENTATION::LANDSCAPE_CW:
-      renderer.setOrientation(GfxRenderer::Orientation::LandscapeClockwise);
-      break;
-    case CrossPointSettings::ORIENTATION::INVERTED:
-      renderer.setOrientation(GfxRenderer::Orientation::PortraitInverted);
-      break;
-    case CrossPointSettings::ORIENTATION::LANDSCAPE_CCW:
-      renderer.setOrientation(GfxRenderer::Orientation::LandscapeCounterClockwise);
-      break;
-    default:
-      break;
-  }
+  // Same orientation and margins as the reader uses.
+  ReaderUtils::applyOrientation(renderer, SETTINGS.orientation);
+  const PageLayout layout = currentPageLayout(renderer);
 
-  // Compute layout values that match what initializeReader() produces
-  const int fontId = SETTINGS.getReaderFontId();
-  const uint8_t verticalMargin = SETTINGS.screenMarginVertical;
-  const uint8_t horizontalMargin = SETTINGS.screenMarginHorizontal;
-  const uint8_t paragraphAlignment = SETTINGS.paragraphAlignment;
-
-  int marginTop, marginRight, marginBottom, marginLeft;
-  renderer.getOrientedViewableTRBL(&marginTop, &marginRight, &marginBottom, &marginLeft);
-  marginLeft += horizontalMargin;
-  marginRight += horizontalMargin;
-  const int topStatusBarReservedHeight = ReaderUtils::getTopStatusBarReservedHeight(renderer);
-  if (topStatusBarReservedHeight > 0) {
-    marginTop += std::max(static_cast<int>(verticalMargin),
-                          topStatusBarReservedHeight + ReaderUtils::TOP_STATUS_BAR_TEXT_PADDING);
-  } else {
-    marginTop += verticalMargin;
-  }
-  marginBottom += std::max(verticalMargin, static_cast<uint8_t>(UITheme::getInstance().getStatusBarHeight() +
-                                                                ReaderUtils::STATUS_BAR_TEXT_PADDING));
-
-  const int vw = renderer.getScreenWidth() - marginLeft - marginRight;
-  const int vh = renderer.getScreenHeight() - marginTop - marginBottom;
-  const int lineHeight = getReaderLineHeight(renderer, fontId);
-  const int linesPerPage = std::max(1, vh / lineHeight);
-
-  // Step 1: Try to read the saved page and its file offset from progress.bin.
-  // The 6-byte format (written by saveProgress) stores: page(2) + offset(4).
-  // This lets us skip index.bin entirely, so the overlay works even when the
-  // page index cache is missing or stale (e.g. after a firmware update).
-  int savedPage = 0;
   size_t savedOffset = 0;
-  bool offsetKnown = false;
-  {
-    FsFile progFile;
-    if (Storage.openFileForRead("SLP", txt.getCachePath() + "/progress.bin", progFile)) {
-      uint8_t data[6] = {0};
-      const int n = progFile.read(data, 6);
-      progFile.close();
-      if (n >= 2) {
-        savedPage = (int)((uint32_t)data[0] | ((uint32_t)data[1] << 8));
-      }
-      if (n >= 6) {
-        const uint32_t off =
-            (uint32_t)data[2] | ((uint32_t)data[3] << 8) | ((uint32_t)data[4] << 16) | ((uint32_t)data[5] << 24);
-        if (off < txt.getFileSize()) {
-          savedOffset = off;
-          offsetKnown = true;
-        }
-      }
+  FsFile progFile;
+  if (Storage.openFileForRead("SLP", txt.getCachePath() + "/progress.bin", progFile)) {
+    uint8_t data[6] = {0};
+    if (progFile.read(data, 6) == 6) {
+      savedOffset = data[2] | (data[3] << 8) | (data[4] << 16) | (static_cast<uint32_t>(data[5]) << 24);
     }
-  }
-
-  // Step 2: If progress.bin didn't provide the offset, fall back to index.bin.
-  if (!offsetKnown) {
-    std::string cachePath = txt.getCachePath() + "/index.bin";
-    FsFile cacheFile;
-    if (Storage.openFileForRead("SLP", cachePath, cacheFile)) {
-      uint32_t magic;
-      serialization::readPod(cacheFile, magic);
-      uint8_t version;
-      serialization::readPod(cacheFile, version);
-      uint32_t cachedFileSize;
-      serialization::readPod(cacheFile, cachedFileSize);
-      int32_t cachedVw, cachedLpp, cachedFontId, cachedVerticalMargin, cachedHorizontalMargin;
-      serialization::readPod(cacheFile, cachedVw);
-      serialization::readPod(cacheFile, cachedLpp);
-      serialization::readPod(cacheFile, cachedFontId);
-      serialization::readPod(cacheFile, cachedVerticalMargin);
-      serialization::readPod(cacheFile, cachedHorizontalMargin);
-      uint8_t cachedAlignment;
-      serialization::readPod(cacheFile, cachedAlignment);
-      uint32_t numPages;
-      serialization::readPod(cacheFile, numPages);
-
-      if (magic == CACHE_MAGIC && version == CACHE_VERSION && cachedFileSize == txt.getFileSize() && cachedVw == vw &&
-          cachedLpp == linesPerPage && cachedFontId == fontId && cachedVerticalMargin == verticalMargin &&
-          cachedHorizontalMargin == horizontalMargin && cachedAlignment == paragraphAlignment && numPages > 0 &&
-          numPages <= MAX_CACHE_PAGES) {
-        if (savedPage < 0 || savedPage >= static_cast<int>(numPages)) savedPage = 0;
-        for (uint32_t i = 0; i < numPages; i++) {
-          uint32_t off;
-          serialization::readPod(cacheFile, off);
-          if (static_cast<int>(i) == savedPage) {
-            if (off < txt.getFileSize()) {
-              savedOffset = off;
-              offsetKnown = true;
-            } else {
-              LOG_DBG("SLP", "TXT: index.bin offset %u out of range (fileSize=%u), ignoring", off, txt.getFileSize());
-            }
-          }
-        }
-      } else {
-        LOG_DBG("SLP", "TXT: index cache invalid or stale");
-      }
-      cacheFile.close();
-    }
-
-    // Step 3: No valid cache at all; render from the start of the file as a last resort.
-    // This shows page 1 rather than a blank screen, which is always preferable.
-    if (!offsetKnown) {
-      LOG_DBG("SLP", "TXT: no valid cache, falling back to start of file");
-      savedOffset = 0;
-    }
+    progFile.close();
   }
 
   // Load the page lines from file
@@ -1267,31 +1182,15 @@ bool TxtReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gfx
   }
   buffer[chunkSize] = '\0';
 
-  parseAndWrapLines(buffer, chunkSize, offset, fileSize, linesPerPage, renderer, fontId, vw, pageLines);
+  parseAndWrapLines(buffer, chunkSize, offset, fileSize, layout.linesPerPage, renderer, layout.fontId, layout.width,
+                    pageLines);
   free(buffer);
 
   if (pageLines.empty()) return false;
 
   // Render lines to frame buffer (no displayBuffer call)
   renderer.clearScreen(ReaderUtils::readerBackgroundColor());
-  int y = marginTop;
-  for (const auto& line : pageLines) {
-    if (!line.empty()) {
-      int x = marginLeft;
-      switch (paragraphAlignment) {
-        case CrossPointSettings::CENTER_ALIGN:
-          x = marginLeft + (vw - renderer.getTextWidth(fontId, line.c_str())) / 2;
-          break;
-        case CrossPointSettings::RIGHT_ALIGN:
-          x = marginLeft + vw - renderer.getTextWidth(fontId, line.c_str());
-          break;
-        default:
-          break;
-      }
-      renderer.drawText(fontId, x, y, line.c_str(), ReaderUtils::readerForegroundBlack());
-    }
-    y += lineHeight;
-  }
+  drawLines(renderer, layout, pageLines);
   return true;
 }
 

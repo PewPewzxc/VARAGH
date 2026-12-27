@@ -5,17 +5,23 @@
 
 #include <array>
 #include <atomic>
-#include <memory>
+#include <functional>
 
 #include "activities/Activity.h"
 #include "util/ButtonNavigator.h"
 
+// Chapter list of the XTC and TXT readers. Rows are read when they are shown, so a long list needs no memory.
 class XtcReaderChapterSelectionActivity final : public Activity {
+ public:
+  // Fills up to `count` chapters from `first` on and returns how many it could read.
+  using ChapterLoader = std::function<size_t(size_t first, xtc::ChapterInfo* out, size_t count)>;
+
+ private:
   using UiApp = freeink::ui::FreeInkApp<20, 4>;
 
-  std::shared_ptr<Xtc> xtc;
+  ChapterLoader loadChapters;
+  int chapterCount = 0;
   ButtonNavigator buttonNavigator;
-  uint32_t currentPage = 0;
   int selectorIndex = 0;
   freeink::ui::GfxRendererTarget uiTarget;
   UiApp app;
@@ -32,11 +38,9 @@ class XtcReaderChapterSelectionActivity final : public Activity {
   void buildChapterScreen(UiApp::ScreenType& screen);
   void selectChapter();
 
-  int findChapterIndexForPage(uint32_t page) const;
-
  public:
   XtcReaderChapterSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
-                                    const std::shared_ptr<Xtc>& xtc, uint32_t currentPage);
+                                    ChapterLoader loadChapters, size_t chapterCount, size_t currentChapter);
   void onEnter() override;
   void onExit() override;
   void loop() override;

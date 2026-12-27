@@ -22,10 +22,19 @@ class XtcReaderMenuActivity final : public Activity {
     DELETE_CACHE,
     SEND_NEARBY_BOOK,
     DISABLE_TOUCHSCREEN,
+    GO_TO_PERCENT,
+  };
+
+  struct MenuItem {
+    MenuAction action;
+    StrId labelId;
   };
 
   XtcReaderMenuActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string title, bool hasChapters,
                         bool isBookCompleted, bool globalStatsEnabled, bool bookStatsEnabled);
+  // For the TXT reader, which has fewer rows.
+  XtcReaderMenuActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string title,
+                        std::vector<MenuItem> items);
 
   void onEnter() override;
   void onExit() override;
@@ -38,12 +47,7 @@ class XtcReaderMenuActivity final : public Activity {
  private:
   using UiHost = UiAppHost<9, 2>;
   using UiApp = UiHost::App;
-  static constexpr size_t kMaxMenuItems = 8;
-
-  struct MenuItem {
-    MenuAction action;
-    StrId labelId;
-  };
+  static constexpr size_t kMaxMenuItems = 9;
 
   static std::vector<MenuItem> buildMenuItems(bool hasChapters, bool isBookCompleted, bool hasTouch,
                                               bool globalStatsEnabled, bool bookStatsEnabled);
