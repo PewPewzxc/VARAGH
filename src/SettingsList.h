@@ -718,6 +718,8 @@ inline void forEachBaseSetting(const std::function<void(SettingInfo&)>& visit) {
     add(SettingInfo::Value16(StrId::STR_NIGHT_UNTIL, &CrossPointSettings::frontlightNightEnd,
                              {0, FrontlightSchedule::kMinutesPerDay - 1, 1}, "frontlightNightEnd",
                              StrId::STR_CAT_DISPLAY));
+    add(SettingInfo::Toggle(StrId::STR_DARK_AT_NIGHT, &CrossPointSettings::screenDarkAtNight, "screenDarkAtNight",
+                            StrId::STR_CAT_DISPLAY));
     {
       // Control Center buttons: the same choices for every slot.
       const std::vector<StrId> ccChoices = {
@@ -956,6 +958,10 @@ inline void forEachBaseSetting(const std::function<void(SettingInfo&)>& visit) {
     add(SettingInfo::Enum(StrId::STR_FILE_BROWSER_DISPLAY, &CrossPointSettings::fileBrowserDisplay,
                           {StrId::STR_FILE_BROWSER_DISPLAY_1_LINE, StrId::STR_FILE_BROWSER_DISPLAY_2_LINES},
                           "fileBrowserDisplay", StrId::STR_CAT_SYSTEM));
+    add(SettingInfo::Enum(StrId::STR_FILE_SORT, &CrossPointSettings::fileBrowserSort,
+                          {StrId::STR_SORT_NAME, StrId::STR_LIBRARY_DATE_ADDED, StrId::STR_SORT_SIZE,
+                           StrId::STR_SORT_TYPE},
+                          "fileBrowserSort", StrId::STR_CAT_SYSTEM));
     add(SettingInfo::Toggle(StrId::STR_REMOVE_READ_FROM_RECENTS, &CrossPointSettings::removeReadBooksFromRecents,
                             "removeReadBooksFromRecents", StrId::STR_CAT_SYSTEM));
     add(SettingInfo::Toggle(StrId::STR_MOVE_FINISHED_TO_READ, &CrossPointSettings::moveFinishedToReadFolder,
@@ -1291,61 +1297,6 @@ inline void addSettingByKey(std::vector<SettingInfo>& target, const std::vector<
 
 inline bool hasSettingByName(const std::vector<SettingInfo>& allSettings, StrId nameId);
 
-inline std::vector<SettingInfo> buildReaderSettingsParentList(const std::vector<SettingInfo>& allSettings) {
-  std::vector<SettingInfo> readerSettings;
-  readerSettings.reserve(18);
-  readerSettings.push_back(SettingInfo::Submenu(StrId::STR_READER_FONT_OPTIONS, SettingAction::ReaderFontOptions));
-  readerSettings.push_back(SettingInfo::Submenu(StrId::STR_READER_PAGE_LAYOUT, SettingAction::ReaderPageLayout));
-  readerSettings.push_back(SettingInfo::Action(StrId::STR_STATUS_BARS, SettingAction::CustomiseStatusBar));
-  addSettingByName(readerSettings, allSettings, StrId::STR_PUBLISHER_PAGE_NUMBERS);
-  addSettingByName(readerSettings, allSettings, StrId::STR_DISABLE_TOUCHSCREEN);
-  addSettingByName(readerSettings, allSettings, StrId::STR_EMBEDDED_STYLE);
-  addSettingByName(readerSettings, allSettings, StrId::STR_IMAGES);
-  addSettingByName(readerSettings, allSettings, StrId::STR_FOCUS_READING);
-  addSettingByName(readerSettings, allSettings, StrId::STR_GUIDE_READING);
-  // One page for the offline and online dictionaries of each reading language.
-  readerSettings.push_back(SettingInfo::Action(StrId::STR_DICTIONARIES, SettingAction::Dictionaries));
-  readerSettings.push_back(SettingInfo::Action(StrId::STR_WORD_LIST_FILE, SettingAction::SaveWordList));
-  addSettingByName(readerSettings, allSettings, StrId::STR_WORD_SELECT_HOLD);
-  addSettingByName(readerSettings, allSettings, StrId::STR_WORD_HOLD_ACTION);
-  addSettingByName(readerSettings, allSettings, StrId::STR_TAP_TO_LOOK_UP);
-  addSettingByName(readerSettings, allSettings, StrId::STR_LOOK_IN_OTHER_DICTS);
-  addSettingByName(readerSettings, allSettings, StrId::STR_FOOTNOTE_POPUP);
-
-  addSettingByName(readerSettings, allSettings, StrId::STR_INDEXING_METHOD);
-  return readerSettings;
-}
-
-inline std::vector<SettingInfo> buildBookReaderSettingsParentList(const std::vector<SettingInfo>& allSettings) {
-  auto settings = buildReaderSettingsParentList(allSettings);
-  settings.erase(
-      std::remove_if(settings.begin(), settings.end(),
-                     [](const SettingInfo& setting) { return setting.nameId == StrId::STR_DISABLE_TOUCHSCREEN; }),
-      settings.end());
-  return settings;
-}
-
-inline std::vector<SettingInfo> buildReaderFontSettingsList(const std::vector<SettingInfo>& allSettings) {
-  std::vector<SettingInfo> settings;
-  settings.reserve(13);
-  addSettingByName(settings, allSettings, StrId::STR_FONT_FAMILY);
-  addSettingByName(settings, allSettings, StrId::STR_FONT_SIZE);
-  addSettingByName(settings, allSettings, StrId::STR_DICTIONARY_FONT);
-  addSettingByName(settings, allSettings, StrId::STR_DICTIONARY_FONT_SIZE);
-  addSettingByName(settings, allSettings, StrId::STR_LINE_SPACING);
-  addSettingByName(settings, allSettings, StrId::STR_WORD_SPACING);
-  addSettingByName(settings, allSettings, StrId::STR_LETTER_SPACING);
-  addSettingByName(settings, allSettings, StrId::STR_TEXT_AA);
-#if (defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO) || \
-    (defined(FREEINK_DEVICE_X4CLASSIC) && FREEINK_DEVICE_X4CLASSIC)
-  addSettingByName(settings, allSettings, StrId::STR_SINGLE_REFRESH_TEXT);
-#endif
-  addSettingByName(settings, allSettings, StrId::STR_TEXT_DARKNESS);
-  settings.push_back(SettingInfo::Action(StrId::STR_DOWNLOAD_FONTS, SettingAction::DownloadFonts));
-  addSettingByName(settings, allSettings, StrId::STR_SD_FONT_SIZE_RANGE);
-  return settings;
-}
-
 inline std::vector<SettingInfo> buildReaderPageLayoutSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
   settings.reserve(7);
@@ -1358,14 +1309,6 @@ inline std::vector<SettingInfo> buildReaderPageLayoutSettingsList(const std::vec
 #endif
   addSettingByName(settings, allSettings, StrId::STR_EXTRA_SPACING);
   addSettingByName(settings, allSettings, StrId::STR_FORCE_PARAGRAPH_INDENTS);
-  return settings;
-}
-
-inline std::vector<SettingInfo> buildReaderScreenMarginSettingsList(const std::vector<SettingInfo>& allSettings) {
-  std::vector<SettingInfo> settings;
-  settings.reserve(2);
-  addSettingByName(settings, allSettings, StrId::STR_TOP_BOTTOM);
-  addSettingByName(settings, allSettings, StrId::STR_LEFT_RIGHT);
   return settings;
 }
 
@@ -1519,6 +1462,11 @@ inline std::vector<SettingInfo> buildGroupedDisplaySettingsList(const std::vecto
   addSettingByName(settings, allSettings, StrId::STR_UI_THEME);
   settings.push_back(SettingInfo::Submenu(StrId::STR_DESK_TILES, SettingAction::DisplayDeskTiles));
   addSettingByName(settings, allSettings, StrId::STR_NIGHT_MODE);
+  if (halClock.isAvailable() && !Frontlight.present()) {
+    addSettingByName(settings, allSettings, StrId::STR_DARK_AT_NIGHT);
+    addSettingByName(settings, allSettings, StrId::STR_NIGHT_FROM);
+    addSettingByName(settings, allSettings, StrId::STR_NIGHT_UNTIL);
+  }
   addSettingByName(settings, allSettings, StrId::STR_UI_SCALE);
   if (gpio.hasTouch()) addSettingByName(settings, allSettings, StrId::STR_ROW_HEIGHT);
   settings.push_back(SettingInfo::SectionHeader(StrId::STR_SEC_SCREEN));
@@ -1560,6 +1508,7 @@ inline std::vector<SettingInfo> buildDisplayFrontlightSettingsList(const std::ve
     addDisplaySetting(StrId::STR_START);
     addDisplaySetting(StrId::STR_END);
     addDisplaySetting(StrId::STR_NIGHT_LIGHT);
+    addDisplaySetting(StrId::STR_DARK_AT_NIGHT);
     addDisplaySetting(StrId::STR_NIGHT_FROM);
     addDisplaySetting(StrId::STR_NIGHT_UNTIL);
   }
@@ -1713,6 +1662,7 @@ inline std::vector<SettingInfo> buildSystemFilesCacheSettingsList(const std::vec
   addSettingByName(settings, allSettings, StrId::STR_SHOW_HIDDEN_FILES);
   addSettingByName(settings, allSettings, StrId::STR_HIDE_FILE_EXTENSION);
   addSettingByName(settings, allSettings, StrId::STR_FILE_BROWSER_DISPLAY);
+  addSettingByName(settings, allSettings, StrId::STR_FILE_SORT);
   addSettingByName(settings, allSettings, StrId::STR_LIBRARY_USE_METADATA);
   addSettingByName(settings, allSettings, StrId::STR_REMOVE_READ_FROM_RECENTS);
   addSettingByName(settings, allSettings, StrId::STR_MOVE_FINISHED_TO_READ);
@@ -1722,10 +1672,11 @@ inline std::vector<SettingInfo> buildSystemFilesCacheSettingsList(const std::vec
 
 inline std::vector<SettingInfo> buildFileBrowserSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
-  settings.reserve(3);
+  settings.reserve(4);
   addSettingByName(settings, allSettings, StrId::STR_SHOW_HIDDEN_FILES);
   addSettingByName(settings, allSettings, StrId::STR_HIDE_FILE_EXTENSION);
   addSettingByName(settings, allSettings, StrId::STR_FILE_BROWSER_DISPLAY);
+  addSettingByName(settings, allSettings, StrId::STR_FILE_SORT);
   return settings;
 }
 

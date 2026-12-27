@@ -18,15 +18,8 @@ class ControlsOptionsActivity final : public Activity {
   int selectedIndex = 0;
   int settingsCount = 0;
   std::vector<SettingInfo> settings;
-  std::vector<SettingInfo> powerSettings;
-  std::vector<SettingInfo> homeButtonSettings;
-  std::vector<SettingInfo> frontButtonSettings;
-  std::vector<SettingInfo> sideButtonSettings;
-  std::vector<SettingInfo> controlCenterSettings;
-  std::vector<SettingInfo> tapsGesturesSettings;
-  const std::vector<SettingInfo>* currentSettings = nullptr;
+  int parentIndex = 0;
   SettingAction activeSubmenu = SettingAction::None;
-  SettingAction parentSubmenu = SettingAction::None;
   OptionPopup optionPopup;
 
   using UiApp = freeink::ui::FreeInkApp<20, 4>;
@@ -37,11 +30,10 @@ class ControlsOptionsActivity final : public Activity {
   int visibleRows = 1;
   int topIndex = 0;
 
-  void rebuildSettingsList();
-  void setCurrentSettings();
-  StrId activeSubmenuTitleId() const;
-  void openSubmenu(SettingAction action);
-  void closeSubmenu();
+  static std::vector<SettingInfo> buildPage(SettingAction page);
+  void openPage(SettingAction page, int selected = 0);
+  void goBack();
+  StrId pageTitleId() const;
   void moveSelection(bool forward);
   bool currentSettingUsesOptionMenu(const SettingInfo& setting) const;
   void openEnumOptionPicker(const SettingInfo& setting);
@@ -56,7 +48,6 @@ class ControlsOptionsActivity final : public Activity {
         uiTarget(makeUiTarget(renderer)),
         app(uiTarget, uiTarget.deviceContext()) {}
   void onEnter() override;
-  void onExit() override;
   void loop() override;
   void render(RenderLock&&) override;
   bool allowPowerAsConfirmInReaderMode() const override { return true; }

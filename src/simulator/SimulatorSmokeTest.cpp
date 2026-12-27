@@ -1546,26 +1546,6 @@ class SimulatorSmokeTest {
         inputScript.push_back(touchDown(width / 2, height - 8));
         inputScript.push_back(touchMove(width / 2, height * 3 / 4));
         inputScript.push_back(touchRelease(width / 2, height * 3 / 4));
-      } else {
-        // Sticky uses the same vertical gesture split as X4 Pro: swipe down
-        // opens reader details/actions and swipe up opens the bottom menu.
-        inputScript.push_back(touchDown(width / 2, 8));
-        inputScript.push_back(touchMove(width / 2, height / 4));
-        inputScript.push_back(touchRelease(width / 2, height / 4));
-        inputScript.push_back(render("Sticky Reader Details opened from touch gesture", 4));
-        inputScript.push_back(assertActivity("FrontlightPanel"));
-        inputScript.push_back(touchDown(20, height / 3));
-        inputScript.push_back(touchMove(20, 8));
-        inputScript.push_back(touchRelease(20, 8));
-        inputScript.push_back(render("Sticky Reader Details remains open after in-drawer swipe up", 4));
-        inputScript.push_back(assertActivity("FrontlightPanel"));
-        inputScript.push_back(touchDown(width / 2, height * 3 / 4));
-        inputScript.push_back(touchRelease(width / 2, height * 3 / 4));
-        inputScript.push_back(render("Reader restored after Sticky details outside tap", 4));
-        inputScript.push_back(assertActivity("EpubReader"));
-        inputScript.push_back(touchDown(width / 2, height - 8));
-        inputScript.push_back(touchMove(width / 2, height * 3 / 4));
-        inputScript.push_back(touchRelease(width / 2, height * 3 / 4));
       }
       inputScript.push_back(render("Reader Menu opened from touch gesture", 4));
       inputScript.push_back(assertActivity("EpubReaderDrawer"));

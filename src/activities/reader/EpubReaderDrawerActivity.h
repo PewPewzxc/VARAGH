@@ -16,13 +16,21 @@
 
 #include "EpubReaderMenuModel.h"
 #include "PercentLanding.h"
-#include "ReaderOptionsActivity.h"
 #include "TouchReaderPreviewModel.h"
 #include "activities/Activity.h"
+#include "activities/settings/SettingsActivity.h"
+#include "components/OptionPopup.h"
 #include "util/ButtonNavigator.h"
 #if CROSSINK_SCALABLE_FONTS
 #include "TtfRenderProfileStore.h"
 #endif
+
+struct ReaderOptionsActivity {
+  using SaveSettingsCallback = void (*)(void* ctx);
+  using SaveGlobalSettingsCallback = void (*)(void* ctx);
+  using GlobalSettingsEditCallback = void (*)(void* ctx);
+  using DictionaryFontChangedCallback = void (*)(void* ctx, const char* familyName, uint8_t pointSize);
+};
 
 class EpubReaderDrawerActivity final : public Activity {
  public:

@@ -71,76 +71,47 @@ bool isTwoFingerSwipeSetting(const uint8_t CrossPointSettings::* const valuePtr)
 void ControlsOptionsActivity::onEnter() {
   Activity::onEnter();
 
-  activeSubmenu = SettingAction::None;
-  parentSubmenu = SettingAction::None;
-  rebuildSettingsList();
   uiReady = false;
-  visibleRows = 1;
-  topIndex = 0;
+  openPage(SettingAction::None);
   applySharedUiTheme(app, uiTarget);
   app.on(ACTION_ROW, &ControlsOptionsActivity::onRowEvent, this);
   app.setScreen(&ControlsOptionsActivity::optionsScreen, this);
   requestUpdate();
 }
 
-void ControlsOptionsActivity::onExit() { Activity::onExit(); }
-
-void ControlsOptionsActivity::rebuildSettingsList() {
-  settings.clear();
-  powerSettings.clear();
-  homeButtonSettings.clear();
-  frontButtonSettings.clear();
-  sideButtonSettings.clear();
-  controlCenterSettings.clear();
-  tapsGesturesSettings.clear();
-
+std::vector<SettingInfo> ControlsOptionsActivity::buildPage(const SettingAction page) {
   const auto allSettings = getSettingsList();
-  settings = buildControlsSettingsParentList(allSettings);
-  powerSettings = buildControlsPowerSettingsList(allSettings);
-  homeButtonSettings = buildControlsHomeButtonSettingsList(allSettings);
-  tapsGesturesSettings = buildControlsTapsGesturesSettingsList(allSettings);
-  controlCenterSettings = buildControlsControlCenterSettingsList(allSettings);
-#if CROSSINK_APP_CAP_TOUCH
-  if (!gpio.hasTouch()) {
-    frontButtonSettings = buildControlsFrontButtonSettingsList(allSettings);
-  }
-#else
-  frontButtonSettings = buildControlsFrontButtonSettingsList(allSettings);
-#endif
-  sideButtonSettings = buildControlsSideButtonSettingsList(allSettings);
-
-  setCurrentSettings();
-  selectedIndex = 0;
-}
-
-void ControlsOptionsActivity::setCurrentSettings() {
-  switch (activeSubmenu) {
+  switch (page) {
     case SettingAction::ControlsPowerButton:
-      currentSettings = &powerSettings;
-      break;
+      return buildControlsPowerSettingsList(allSettings);
     case SettingAction::ControlsHomeButton:
-      currentSettings = &homeButtonSettings;
-      break;
+      return buildControlsHomeButtonSettingsList(allSettings);
     case SettingAction::ControlsFrontButtons:
-      currentSettings = &frontButtonSettings;
-      break;
+      return buildControlsFrontButtonSettingsList(allSettings);
     case SettingAction::ControlsSideButtons:
-      currentSettings = &sideButtonSettings;
-      break;
+      return buildControlsSideButtonSettingsList(allSettings);
     case SettingAction::ControlsTapsGestures:
-      currentSettings = &tapsGesturesSettings;
-      break;
+      return buildControlsTapsGesturesSettingsList(allSettings);
     case SettingAction::ControlsControlCenter:
-      currentSettings = &controlCenterSettings;
-      break;
+      return buildControlsControlCenterSettingsList(allSettings);
     default:
-      currentSettings = &settings;
-      break;
+      return buildControlsSettingsParentList(allSettings);
   }
-  settingsCount = static_cast<int>(currentSettings->size());
 }
 
-StrId ControlsOptionsActivity::activeSubmenuTitleId() const {
+void ControlsOptionsActivity::openPage(const SettingAction page, const int selected) {
+  auto next = buildPage(page);
+  RenderLock lock;  // render() reads the list
+  settings = std::move(next);
+  if (activeSubmenu != page) topIndex = 0;
+  activeSubmenu = page;
+  settingsCount = static_cast<int>(settings.size());
+  selectedIndex = std::clamp(selected, 0, std::max(0, settingsCount - 1));
+  if (settingsCount > 0 && settings[selectedIndex].type == SettingType::SECTION_HEADER) moveSelection(true);
+  topIndex = followListSelection(selectedIndex, topIndex, visibleRows, settingsCount);
+}
+
+StrId ControlsOptionsActivity::pageTitleId() const {
   switch (activeSubmenu) {
     case SettingAction::ControlsPowerButton:
       return StrId::STR_POWER_BUTTON;
@@ -155,25 +126,18 @@ StrId ControlsOptionsActivity::activeSubmenuTitleId() const {
     case SettingAction::ControlsControlCenter:
       return StrId::STR_CC_CONTROL_CENTER;
     default:
-      return StrId::STR_NONE_OPT;
+      return StrId::STR_CAT_CONTROLS;
   }
 }
 
-void ControlsOptionsActivity::openSubmenu(SettingAction action) {
-  parentSubmenu = activeSubmenu;
-  activeSubmenu = action;
-  setCurrentSettings();
-  selectedIndex = 0;
-  topIndex = 0;
-  if (settingsCount > 0 && (*currentSettings)[selectedIndex].type == SettingType::SECTION_HEADER) moveSelection(true);
-}
-
-void ControlsOptionsActivity::closeSubmenu() {
-  activeSubmenu = parentSubmenu;
-  parentSubmenu = SettingAction::None;
-  setCurrentSettings();
-  selectedIndex = 0;
-  topIndex = 0;
+void ControlsOptionsActivity::goBack() {
+  if (activeSubmenu != SettingAction::None) {
+    openPage(SettingAction::None, parentIndex);
+    requestUpdate();
+    return;
+  }
+  SETTINGS.saveToFile();
+  finish();
 }
 
 void ControlsOptionsActivity::moveSelection(bool forward) {
@@ -182,7 +146,7 @@ void ControlsOptionsActivity::moveSelection(bool forward) {
   for (int i = 0; i < settingsCount; i++) {
     selectedIndex = forward ? ButtonNavigator::nextIndex(selectedIndex, settingsCount)
                             : ButtonNavigator::previousIndex(selectedIndex, settingsCount);
-    if ((*currentSettings)[selectedIndex].type != SettingType::SECTION_HEADER) {
+    if (settings[selectedIndex].type != SettingType::SECTION_HEADER) {
       topIndex = followListSelection(selectedIndex, topIndex, visibleRows, settingsCount);
       break;
     }
@@ -215,15 +179,17 @@ void ControlsOptionsActivity::openEnumOptionPicker(const SettingInfo& setting) {
                         : OptionPopup::Note{};
   optionPopup.show(
       setting.nameId, options, currentIndex,
-      [selectedSetting](int selectedIndex) {
+      [this, selectedSetting](const int option) {
         if (selectedSetting.valuePtr != nullptr) {
           SETTINGS.*(selectedSetting.valuePtr) =
-              enumRawValueForDisplayIndex(selectedSetting, static_cast<uint8_t>(selectedIndex));
+              enumRawValueForDisplayIndex(selectedSetting, static_cast<uint8_t>(option));
           if (isTwoFingerSwipeSetting(selectedSetting.valuePtr)) {
             CrossPointSettings::normalizeTwoFingerSwipeActions(SETTINGS, selectedSetting.valuePtr);
           }
           QuickActions::settingChanged(SETTINGS, selectedSetting.valuePtr);
           SETTINGS.saveToFile();
+          // Choosing Footnotes for the power button adds a row.
+          openPage(activeSubmenu, selectedIndex);
         }
       },
       note);
@@ -232,36 +198,14 @@ void ControlsOptionsActivity::openEnumOptionPicker(const SettingInfo& setting) {
 
 void ControlsOptionsActivity::toggleCurrentSetting() {
   if (selectedIndex < 0 || selectedIndex >= settingsCount) return;
-  const auto& setting = (*currentSettings)[selectedIndex];
+  const auto& setting = settings[selectedIndex];
 
   if (setting.type == SettingType::TOGGLE && setting.valuePtr != nullptr) {
     const bool cur = SETTINGS.*(setting.valuePtr);
     SETTINGS.*(setting.valuePtr) = !cur;
     SETTINGS.saveToFile();
-  } else if (setting.type == SettingType::ENUM && setting.valuePtr != nullptr) {
-    if (currentSettingUsesOptionMenu(setting)) {
-      openEnumOptionPicker(setting);
-      return;
-    }
-    const uint8_t cur = SETTINGS.*(setting.valuePtr);
-    const uint8_t currentIndex = enumDisplayIndexForRawValue(setting, cur);
-    const size_t optionCount = settingEnumOptionCount(setting);
-    if (optionCount == 0) return;
-    const uint8_t nextIndex = (currentIndex + 1) % static_cast<uint8_t>(optionCount);
-    SETTINGS.*(setting.valuePtr) = enumRawValueForDisplayIndex(setting, nextIndex);
-    if (isTwoFingerSwipeSetting(setting.valuePtr)) {
-      CrossPointSettings::normalizeTwoFingerSwipeActions(SETTINGS, setting.valuePtr);
-    }
-    QuickActions::settingChanged(SETTINGS, setting.valuePtr);
-    SETTINGS.saveToFile();
-  } else if (setting.type == SettingType::VALUE && setting.valuePtr != nullptr) {
-    const int8_t cur = SETTINGS.*(setting.valuePtr);
-    if (cur + setting.valueRange.step > setting.valueRange.max) {
-      SETTINGS.*(setting.valuePtr) = setting.valueRange.min;
-    } else {
-      SETTINGS.*(setting.valuePtr) = cur + setting.valueRange.step;
-    }
-    SETTINGS.saveToFile();
+  } else if (currentSettingUsesOptionMenu(setting)) {
+    openEnumOptionPicker(setting);
   } else if (setting.type == SettingType::ACTION) {
     if (setting.action == SettingAction::QuickActions) {
       startActivityForResult(std::make_unique<QuickActionsActivity>(renderer, mappedInput),
@@ -279,21 +223,15 @@ void ControlsOptionsActivity::toggleCurrentSetting() {
       return;
     }
   } else if (setting.type == SettingType::SUBMENU) {
-    openSubmenu(setting.action);
-    return;
+    parentIndex = selectedIndex;
+    openPage(setting.action);
   }
 }
 
 void ControlsOptionsActivity::loop() {
   if (optionPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
   if (TouchHeaderBackButton::wasTapped(mappedInput, renderer)) {
-    if (activeSubmenu != SettingAction::None) {
-      closeSubmenu();
-      requestUpdate();
-      return;
-    }
-    SETTINGS.saveToFile();
-    finish();
+    goBack();
     return;
   }
   if (mappedInput.wasHomeGesture()) {
@@ -338,16 +276,7 @@ void ControlsOptionsActivity::loop() {
     return;
   }
 
-  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
-    if (activeSubmenu != SettingAction::None) {
-      closeSubmenu();
-      requestUpdate();
-      return;
-    }
-    SETTINGS.saveToFile();
-    finish();
-    return;
-  }
+  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) goBack();
 }
 
 void ControlsOptionsActivity::optionsScreen(UiApp::ScreenType& screen, void* user) {
@@ -357,7 +286,7 @@ void ControlsOptionsActivity::optionsScreen(UiApp::ScreenType& screen, void* use
 void ControlsOptionsActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
   auto* self = static_cast<ControlsOptionsActivity*>(user);
   if (self->optionPopup.isActive() || event.value < 0 || event.value >= self->settingsCount) return;
-  if ((*self->currentSettings)[event.value].type == SettingType::SECTION_HEADER) return;
+  if (self->settings[event.value].type == SettingType::SECTION_HEADER) return;
   self->selectedIndex = event.value;
   self->app.clearTapFlash();
   self->toggleCurrentSetting();
@@ -372,27 +301,13 @@ void ControlsOptionsActivity::buildOptionsScreen(UiApp::ScreenType& screen) {
       static_cast<int16_t>(renderer.getScreenHeight() - safe.y - safe.height), static_cast<int16_t>(safe.x)});
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
 
-  const StrId submenuTitleId = activeSubmenuTitleId();
-  if (submenuTitleId != StrId::STR_NONE_OPT) {
-    fui::TextStyle titleStyle = screen.theme().smallText;
-    titleStyle.bold = true;
-    titleStyle.maxLines = 1;
-    const int16_t titleHeight = screen.target().lineHeight(titleStyle.font);
-    fui::Rect titleRect = screen.takeTop(titleHeight, static_cast<int16_t>(metrics.verticalSpacing));
-    const int16_t sidePadding = static_cast<int16_t>(metrics.contentSidePadding);
-    titleRect.x = static_cast<int16_t>(titleRect.x + sidePadding);
-    titleRect.width = static_cast<int16_t>(titleRect.width > sidePadding * 2 ? titleRect.width - sidePadding * 2 : 0);
-    screen.target().text(titleRect, I18N.get(submenuTitleId), titleStyle);
-  }
-
-  const auto& currentSettingsList = *currentSettings;
   const std::string leftUpLabel = sideButtonGroupLabel(true);
   const std::string rightDownLabel = sideButtonGroupLabel(false);
-  std::vector<std::string> values(currentSettingsList.size());
+  std::vector<std::string> values(settings.size());
   std::vector<fui::ListItem> items;
-  items.reserve(currentSettingsList.size());
-  for (size_t i = 0; i < currentSettingsList.size(); ++i) {
-    const auto& setting = currentSettingsList[i];
+  items.reserve(settings.size());
+  for (size_t i = 0; i < settings.size(); ++i) {
+    const auto& setting = settings[i];
     if (settingShowsNavigationCaret(setting)) {
       values[i] = ">";
     } else if (setting.type == SettingType::TOGGLE && setting.valuePtr != nullptr) {
@@ -400,8 +315,6 @@ void ControlsOptionsActivity::buildOptionsScreen(UiApp::ScreenType& screen) {
     } else if (setting.type == SettingType::ENUM && setting.valuePtr != nullptr) {
       const uint8_t displayValue = enumDisplayIndexForRawValue(setting, SETTINGS.*(setting.valuePtr));
       values[i] = sideButtonOptionLabel(setting, displayValue < settingEnumOptionCount(setting) ? displayValue : 0);
-    } else if (setting.type == SettingType::VALUE && setting.valuePtr != nullptr) {
-      values[i] = std::to_string(SETTINGS.*(setting.valuePtr));
     }
 
     const bool isSectionHeader = setting.type == SettingType::SECTION_HEADER;
@@ -460,9 +373,9 @@ void ControlsOptionsActivity::render(RenderLock&&) {
   header.x = safe.x;
   header.width = safe.width;
   if (mappedInput.hasTouchHardware()) {
-    TouchHeaderBackButton::draw(renderer, uiTarget, header, tr(STR_CAT_CONTROLS), true);
+    TouchHeaderBackButton::draw(renderer, uiTarget, header, I18N.get(pageTitleId()), true);
   } else {
-    GUI.drawHeader(renderer, header, tr(STR_CAT_CONTROLS), nullptr, true);
+    GUI.drawHeader(renderer, header, I18N.get(pageTitleId()), nullptr, true);
   }
 
   uiReady = false;
@@ -470,9 +383,9 @@ void ControlsOptionsActivity::render(RenderLock&&) {
   uiReady = true;
 
   const bool currentIsAction = selectedIndex >= 0 && selectedIndex < settingsCount &&
-                               ((*currentSettings)[selectedIndex].type == SettingType::ACTION ||
-                                (*currentSettings)[selectedIndex].type == SettingType::SUBMENU ||
-                                currentSettingUsesOptionMenu((*currentSettings)[selectedIndex]));
+                               (settings[selectedIndex].type == SettingType::ACTION ||
+                                settings[selectedIndex].type == SettingType::SUBMENU ||
+                                currentSettingUsesOptionMenu(settings[selectedIndex]));
   const auto labels =
       mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), currentIsAction ? tr(STR_SELECT) : tr(STR_TOGGLE),
                             tr(STR_DIR_UP), tr(STR_DIR_DOWN));
