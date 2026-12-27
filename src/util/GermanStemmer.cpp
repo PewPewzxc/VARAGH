@@ -15,9 +15,12 @@ constexpr unsigned char UPPER_AE = 0x84, UPPER_OE = 0x96, UPPER_UE = 0x9C;
 
 // Separable verb prefixes that put "ge"/"zu" inside the word:
 // "aufgemacht" -> "aufmachen", "anzurufen" -> "anrufen".
-constexpr const char* SEPARABLE_PREFIXES[] = {"zurück", "zusammen", "weiter", "nach", "fest", "fort", "heim", "vorbei",
-                                              "weg",    "auf",      "aus",    "bei",  "ein",  "mit",  "vor",  "her",
-                                              "hin",    "los",      "ab",     "an",   "zu"};
+constexpr const char* SEPARABLE_PREFIXES[] = {
+    "zurück", "zusammen", "zurecht",  "weiter", "wieder", "entgegen", "nach",   "nieder", "fest",  "fort",   "heim",
+    "vorbei", "vorüber",  "voraus",   "voran",  "weg",    "auf",      "aus",    "bei",    "ein",   "mit",    "vor",
+    "herauf", "heraus",   "herunter", "herum",  "heran",  "herein",   "hervor", "herbei", "herab", "her",    "hinauf",
+    "hinaus", "hinunter", "hinein",   "hinzu",  "hinweg", "hin",      "empor",  "teil",   "statt", "durch",  "über",
+    "unter",  "um",       "dar",      "frei",   "hoch",   "los",      "ab",     "an",     "zu"};
 
 bool endsWith(const std::string& s, const char* suffix) {
   const size_t n = strlen(suffix);
@@ -127,6 +130,14 @@ std::vector<std::string> variants(const std::string& word) {
   out.add(w);
   out.add(capitalizeUmlautInitial(w));
 
+  // Separable verbs: "aufgemacht" -> "aufmachen", "anzurufen" -> "anrufen".
+  for (const char* prefix : SEPARABLE_PREFIXES) {
+    if (!startsWith(w, prefix)) continue;
+    const std::string rest = w.substr(strlen(prefix));
+    addParticiple(out, rest, prefix);
+    if (startsWith(rest, "zu") && endsWith(rest, "en") && rest.size() > 5) out.add(prefix + rest.substr(2));
+  }
+
   // Umlaut plural with no ending change: "Mütter" -> "Mutter", "Äpfel" -> "Apfel".
   out.add(removeLastUmlaut(w));
 
@@ -172,14 +183,6 @@ std::vector<std::string> variants(const std::string& word) {
       addParticiple(out, strip(w, strlen(suffix)));
       break;
     }
-  }
-
-  // Separable verbs: "aufgemacht" -> "aufmachen", "anzurufen" -> "anrufen".
-  for (const char* prefix : SEPARABLE_PREFIXES) {
-    if (!startsWith(w, prefix)) continue;
-    const std::string rest = w.substr(strlen(prefix));
-    addParticiple(out, rest, prefix);
-    if (startsWith(rest, "zu") && endsWith(rest, "en") && rest.size() > 5) out.add(prefix + rest.substr(2));
   }
 
   return out.take();

@@ -27,7 +27,7 @@ Dictionary discovery is implemented by `DictionaryRegistry`. It checks `/.dictio
 3. Fall back to the device-generated `.qidx` sampled index.
 4. Fall back to scanning `.idx` from the beginning if the sidecar cannot be read or written.
 
-`Dictionary::resolveAltForm` uses `.syn.oft.cspt`, then `.syn.oft`, then a full `.syn` scan. `Dictionary::findSimilar` uses `.idx.oft` when available and otherwise uses `.qidx` to scan a bounded neighborhood. If neither index accelerator is usable, spelling suggestions are skipped so a large dictionary cannot block the reader UI; direct lookup still works with the uncompressed `.dict` and `.idx` files.
+The list of word forms (`.syn`) is searched the same way: `.syn.oft.cspt`, `.syn.oft`, then the device-generated `.syn.qidx`. `Dictionary::findSimilar` scans a bounded neighborhood found through any of these indexes. Without one, spelling suggestions are skipped so a large dictionary cannot block the reader UI; direct lookup still works. A prepared index that does not fit its list (damaged, or left over from another version) is ignored.
 
 `.qidx` uses a 20-byte little-endian header containing `QIDX`, format version, sample interval, sample count, and source `.idx` size, followed by the byte offset of every 256th `.idx` entry. It is written through a temporary file and installed only after the complete scan succeeds. A size mismatch or invalid header causes it to be rebuilt.
 

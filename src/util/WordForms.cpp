@@ -471,7 +471,7 @@ void addPersianVerbs(PersianList& list, const std::u32string& w) {
   }
   if (endsWith32(w, U"د") || endsWith32(w, U"ت")) list.add(w + U"ن", 3);
   // Participle and perfect: "رفته", "رفته‌ام" -> "رفتن".
-  for (const std::u32string ending : {U"ه‌ام", U"ه‌ای", U"ه‌اید", U"ه‌اند", U"ه‌ایم", U"ه"}) {
+  for (const std::u32string ending : {U"ه‌ام", U"ه‌ای", U"ه‌اید", U"ه‌اند", U"ه‌ایم", U"ه‌است", U"ه"}) {
     if (!endsWith32(w, ending)) continue;
     const std::u32string stem = w.substr(0, w.size() - ending.size());
     if (endsWith32(stem, U"د") || endsWith32(stem, U"ت")) list.add(stem + U"ن", 4 + static_cast<int>(ending.size()));
@@ -497,6 +497,14 @@ bool isArabicScript(const std::string& word) {
     if ((cp >= 0x0600 && cp <= 0x06FF) || (cp >= 0xFB50 && cp <= 0xFEFF)) return true;
   }
   return false;
+}
+
+std::vector<std::string> persianSpellings(const std::string& word) {
+  std::u32string w = normalizePersian(decode(word));
+  std::vector<std::string> out{encode(w)};
+  std::replace(w.begin(), w.end(), ZWNJ, U' ');
+  out.push_back(encode(w));
+  return out;
 }
 
 std::vector<std::string> persian(const std::string& word) {

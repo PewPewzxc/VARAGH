@@ -20,14 +20,13 @@ class MappedInputManager;
 
 // Shared controller for dictionary lookup flow used by DictionaryWordSelectActivity
 // and DictionaryDefinitionActivity.  Owns the background lookup task, the
-// stems/alt-form fallback chain, and all overlay rendering (looking-up popup,
-// alt-form prompt, not-found popup).  The calling activity delegates input and
+// fallback chain, and all overlay rendering (looking-up popup, not-found screen).  The calling activity delegates input and
 // render to this class whenever isActive() returns true.
 class DictionaryLookupController {
   friend class DictionaryLookupWorker;
 
  public:
-  enum class LookupState { Idle, LookingUp, AltFormPrompt, NotFound, ReadError };
+  enum class LookupState { Idle, LookingUp, NotFound, ReadError };
   enum class LookupEvent {
     None,
     FoundDefinition,
@@ -86,7 +85,7 @@ class DictionaryLookupController {
   // running shared-worker request before this controller is destroyed.
   void onExit();
 
-  // True when the controller owns input/render (LookingUp, AltFormPrompt, NotFound, ReadError).
+  // True when the controller owns input/render (LookingUp, NotFound, ReadError).
   bool isActive() const { return state != LookupState::Idle; }
 
   // Process input for the current state.  Returns an event the activity must handle.
@@ -113,7 +112,8 @@ class DictionaryLookupController {
   bool hasFailureFeedback() const { return state == LookupState::NotFound || state == LookupState::ReadError; }
   const char* getFailureMessage() const;
   bool dismissFailureForDictionarySwitch();
-  bool requiresBackgroundRedrawAfterOverlay() const { return state == LookupState::AltFormPrompt; }
+  // No overlay needs it any more; kept while DictionaryDefinitionActivity still asks.
+  bool requiresBackgroundRedrawAfterOverlay() const { return false; }
   bool consumeFullScreenChildDisturbance() {
     const bool disturbed = fullScreenChildWasShown_;
     fullScreenChildWasShown_ = false;
@@ -144,15 +144,13 @@ class DictionaryLookupController {
  private:
   bool onlineFallback_ = false;
 #if CROSSINK_APP_CAP_TOUCH
-  using AltFormUiApp = freeink::ui::FreeInkApp<3, 1>;
-  static constexpr freeink::ui::ActionId ACTION_ALT_FORM_NO = 1;
-  static constexpr freeink::ui::ActionId ACTION_ALT_FORM_YES = 2;
+  using NotFoundUiApp = freeink::ui::FreeInkApp<3, 1>;
   static constexpr freeink::ui::ActionId ACTION_CREATE_CLIPPING = 3;
   static constexpr freeink::ui::ActionId ACTION_SWITCH_DICTIONARY = 4;
   static constexpr freeink::ui::ActionId ACTION_ADD_TO = 5;
 
-  static void altFormPromptScreen(AltFormUiApp::ScreenType& screen, void* user);
-  void buildAltFormPromptScreen(AltFormUiApp::ScreenType& screen);
+  static void notFoundScreen(NotFoundUiApp::ScreenType& screen, void* user);
+  void buildNotFoundScreen(NotFoundUiApp::ScreenType& screen);
 #endif
 
   GfxRenderer& renderer;
@@ -161,9 +159,9 @@ class DictionaryLookupController {
   const std::string& cachePath;
 
 #if CROSSINK_APP_CAP_TOUCH
-  freeink::ui::GfxRendererTarget altFormUiTarget;
-  AltFormUiApp altFormUiApp;
-  bool altFormUiReady = false;
+  freeink::ui::GfxRendererTarget notFoundUiTarget;
+  NotFoundUiApp notFoundUiApp;
+  bool notFoundUiReady = false;
 #endif
 
   LookupState state = LookupState::Idle;
@@ -174,7 +172,6 @@ class DictionaryLookupController {
   bool lookupToastEnabled_ = true;
   bool fullScreenChildWasShown_ = false;
   bool allowCreateClipping_ = false;
-  bool shouldOfferAltForms_ = true;
   std::string preparedQuickIndexPath;
 
   std::string lookupWord;
@@ -186,14 +183,11 @@ class DictionaryLookupController {
   DictLocation foundLocation;
   // Base paths of the installed dictionaries, filled when the chosen one may be followed by the others.
   std::vector<std::string> otherDictionaries_;
-  std::string altFormWord;
 
-  // CLEANUP: on Auto-only commit, delete only this line (threshold/cache/method below drive Auto mode — keep)
-  static constexpr uint32_t AUTO_POPUP_CSPT_ENTRY_THRESHOLD = 50000;
-  uint32_t csptEntryCountCached = UINT32_MAX;  // sentinel: not yet read
-  bool shouldShowPopup();
+  static constexpr unsigned long LOOKUP_POPUP_DELAY_MS = 600;
+  unsigned long lookupStartedMs_ = 0;
+  bool popupPending_ = false;
 
-  std::atomic<int> lookupProgress = 0;
   std::atomic<bool> lookupDone = false;
   std::atomic<bool> lookupCancelled = false;
   std::atomic<bool> lookupCancelRequested = false;
@@ -203,6 +197,5 @@ class DictionaryLookupController {
   void handleLookupFailed();
   void showReadError();
   void showMemoryErrorAndReset();
-  static void progressCallback(void* ctx, int percent);
   static bool cancelCallback(void* ctx);
 };

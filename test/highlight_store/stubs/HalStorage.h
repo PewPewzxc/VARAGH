@@ -81,6 +81,11 @@ class HalFile {
   }
   bool seekSet(size_t offset) { return file_ && std::fseek(file_, static_cast<long>(offset), SEEK_SET) == 0; }
   int read(void* data, size_t length) { return file_ ? static_cast<int>(std::fread(data, 1, length, file_)) : -1; }
+  int read() {
+    unsigned char c;
+    return read(&c, 1) == 1 ? c : -1;
+  }
+  int available() { return file_ ? static_cast<int>(static_cast<long>(fileSize()) - std::ftell(file_)) : 0; }
   size_t write(const void* data, size_t length) { return file_ ? std::fwrite(data, 1, length, file_) : 0; }
   size_t write(uint8_t b) { return write(&b, 1); }
 };
@@ -121,6 +126,12 @@ class TestStorage {
   bool openFileForRead(const char*, const char* path, HalFile& file) {
     file = HalFile(testRoot + path, "rb");
     return static_cast<bool>(file) && !file.isDirectory();
+  }
+  bool openFileForRead(const char* tag, const std::string& path, HalFile& file) {
+    return openFileForRead(tag, path.c_str(), file);
+  }
+  bool openFileForWrite(const char* tag, const std::string& path, HalFile& file) {
+    return openFileForWrite(tag, path.c_str(), file);
   }
   bool openFileForWrite(const char*, const char* path, HalFile& file) {
     file = HalFile(testRoot + path, "wb");

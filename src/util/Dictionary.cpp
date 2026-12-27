@@ -8,14 +8,13 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <memory>
+#include <string_view>
+#include <utility>
 
 #include "GermanStemmer.h"
-#include "TextPool.h"
 #include "OnlineDictionaryText.h"
 #include "WordForms.h"
-
-// Static member definitions
-char Dictionary::wordBuf[256] = "";
 
 namespace {
 constexpr char DICT_BIN[] = "dictionary.bin";
@@ -34,14 +33,25 @@ bool languageCode(const char* lang, char out[3]) {
 std::string readSmallFile(const char* path) {
   HalFile f;
   if (!Storage.openFileForRead("DICT", path, f)) return "";
-  const int sz = static_cast<int>(f.fileSize());
-  std::string result(sz > 0 ? sz : 0, '\0');
-  const int n = sz > 0 ? f.read(&result[0], sz) : 0;
-  f.close();
+  // These files hold one path; a damaged directory entry must not ask for gigabytes.
+  std::string result(std::min<size_t>(f.fileSize(), 1024), '\0');
+  const int n = f.read(result.data(), result.size());
   result.resize(n > 0 ? static_cast<size_t>(n) : 0);
   return result;
 }
+
+bool writeSmallFile(const char* path, const char* text) {
+  HalFile f;
+  if (!Storage.openFileForWrite("DICT", path, f)) {
+    LOG_ERR("DICT", "Could not write %s", path);
+    return false;
+  }
+  const size_t length = text ? strlen(text) : 0;
+  return length == 0 || f.write(text, length) == length;
+}
+
 constexpr char GLOBAL_DICT_DIR[] = "/.crosspoint";
+constexpr char GLOBAL_DICT_FILE[] = "/.crosspoint/dictionary.bin";
 
 bool isTextDefinitionType(char type) {
   switch (type) {
@@ -71,77 +81,475 @@ uint32_t readBigEndian32(const uint8_t* data) {
 }
 
 uint32_t readTextFieldSize(HalFile& file, uint32_t offset, uint32_t maxSize) {
-  file.seekSet(offset);
+  if (!file.seekSet(offset)) return 0;
+  char chunk[128];
   uint32_t size = 0;
   while (size < maxSize) {
-    const int b = file.read();
-    if (b < 0 || b == 0) break;
-    size++;
+    const int n = file.read(chunk, std::min<uint32_t>(sizeof(chunk), maxSize - size));
+    if (n <= 0) break;
+    if (const void* end = memchr(chunk, 0, static_cast<size_t>(n))) {
+      return size + static_cast<uint32_t>(static_cast<const char*>(end) - chunk);
+    }
+    size += static_cast<uint32_t>(n);
   }
   return size;
 }
 
 bool skipResourceField(HalFile& file, uint32_t* pos, uint32_t end) {
-  if (*pos + 4 > end) return false;
-  file.seekSet(*pos);
   uint8_t sizeBuf[4];
-  if (file.read(sizeBuf, 4) != 4) return false;
+  if (end - *pos < 4 || !file.seekSet(*pos) || file.read(sizeBuf, 4) != 4) return false;
   const uint32_t size = readBigEndian32(sizeBuf);
   if (size > end - *pos - 4) return false;
   *pos += 4 + size;
   return true;
 }
-}  // namespace
+// ---------------------------------------------------------------------------
+// Word lists
+// ---------------------------------------------------------------------------
 
-// OFT file constants (StarDict Cache format, verified against real files).
-// Header: 30-byte text + 8-byte fixed magic = 38 bytes total.
-// Each entry: LE uint32 = byte offset of word (K+1)*32 in the source file.
-static constexpr uint32_t OFT_HEADER_SIZE = 38;
-static constexpr uint32_t OFT_STRIDE = 32;  // words per page
+// StarDict lists are sorted without regard to ASCII case.
+int compareFolded(const char* a, const char* b, size_t length = SIZE_MAX) {
+  for (; length > 0; ++a, ++b, --length) {
+    const int diff = std::tolower(static_cast<unsigned char>(*a)) - std::tolower(static_cast<unsigned char>(*b));
+    if (diff != 0 || *a == '\0') return diff;
+  }
+  return 0;
+}
 
-// .idx.oft.cspt file constants (CrossPoint optimized index).
-// Header: 12 bytes = magic(4) + version(1) + prefixLen(1) + stride(2) + entryCount(4).
-// Each entry: prefixLen bytes (null-padded headword) + 4-byte LE idx offset = 20 bytes.
-static constexpr uint8_t CSPT_MAGIC[4] = {'C', 'S', 'P', 'T'};
-static constexpr uint8_t CSPT_VERSION = 1;
-static constexpr uint8_t CSPT_PREFIX_LEN = 16;
-static constexpr uint16_t CSPT_STRIDE = 16;
-static constexpr uint32_t CSPT_HEADER_SIZE = 12;
-static constexpr uint32_t CSPT_ENTRY_SIZE = CSPT_PREFIX_LEN + 4;  // 20 bytes
+// One sorted StarDict list (.idx: headword + offset + size, .syn: word form + entry number) and the
+// samples beside it, which say where every n-th entry starts. Samples come from, best first:
+//   .oft.cspt  every 16th entry with its first letters (made on a computer)
+//   .oft       every 32nd entry; entry 0 is left out and the file size closes the list (computer)
+//   .qidx      every 256th entry (made by the reader when there is nothing better)
+// About 1.4 KB, so it lives on the heap for the time of one lookup.
+class WordList {
+ public:
+  // The entry read last.
+  char word[256] = "";
+  uint8_t suffix[12] = {};
 
-// Device-generated sampled index. The sidecar stores the byte offset of every
-// 256th .idx entry, allowing lookup to binary-search a tiny file before scanning
-// one bounded window from the original index.
-static constexpr uint32_t QIDX_MAGIC = 0x58444951;  // "QIDX" little-endian
-static constexpr uint32_t QIDX_VERSION = 1;
-static constexpr uint32_t QIDX_SAMPLE_INTERVAL = 256;
-static constexpr uint32_t QIDX_HEADER_SIZE = 5 * sizeof(uint32_t);
+  bool open(const std::string& path, const uint8_t suffixBytes) {
+    path_ = path;
+    suffixBytes_ = suffixBytes;
+    if (!Storage.openFileForRead("DICT", path, file_)) return false;
+    size_ = static_cast<uint32_t>(file_.fileSize());
+    // The prepared files are only ever made for 32-bit offsets.
+    sampleKind_ = suffixBytes == 12 ? QUICK : CSPT;
+    openSamples();
+    return true;
+  }
 
-struct QidxHeader {
-  uint32_t sampleCount = 0;
-  bool valid = false;
+  uint32_t size() const { return size_; }
+  uint32_t position() const { return position_; }
+  bool atEnd() const { return position_ >= size_; }
+  void seek(const uint32_t position) { position_ = position; }
+
+  // Reads the entry at position(). False on a card error or an entry cut off by the end of the file.
+  bool next() {
+    size_t length = 0;
+    for (bool ended = false; !ended;) {
+      if (!fill()) return false;
+      const char* from = window_ + (position_ - windowStart_);
+      const size_t available = windowStart_ + windowLength_ - position_;
+      const void* end = memchr(from, 0, available);
+      const size_t part = end ? static_cast<const char*>(end) - from : available;
+      const size_t kept = std::min(part, sizeof(word) - 1 - length);
+      memcpy(word + length, from, kept);
+      length += kept;
+      ended = end != nullptr;
+      position_ += static_cast<uint32_t>(part) + (ended ? 1 : 0);
+    }
+    word[length] = '\0';
+    for (uint8_t i = 0; i < suffixBytes_; ++i) {
+      if (!fill()) return false;
+      suffix[i] = static_cast<uint8_t>(window_[position_++ - windowStart_]);
+    }
+    return true;
+  }
+
+  bool hasSamples() const { return sampleCount_ > 0; }
+  uint32_t sampleCount() const { return sampleCount_; }
+  uint32_t stride() const { return stride_; }
+
+  bool sampleStart(const uint32_t sample, uint32_t* offset) {
+    if (sampleKind_ == OFT && sample == 0) {
+      *offset = 0;
+      return true;
+    }
+    const uint32_t index = sampleKind_ == OFT ? sample - 1 : sample;
+    return samples_.seekSet(samplesStart_ + index * (prefixBytes_ + 4) + prefixBytes_) &&
+           samples_.read(offset, 4) == 4 && *offset < size_;
+  }
+
+  // The last sample that sorts before `target`, so a scan from there meets every spelling of it.
+  bool lastSampleBefore(const char* target, uint32_t* sample) {
+    uint32_t low = 0;
+    uint32_t high = sampleCount_ - 1;
+    while (low < high) {
+      const uint32_t middle = low + (high - low + 1) / 2;
+      int order = 0;
+      if (!compareSample(middle, target, &order)) return false;
+      if (order < 0) {
+        low = middle;
+      } else {
+        high = middle - 1;
+      }
+    }
+    *sample = low;
+    return true;
+  }
+
+  // Puts position() where a scan for `target` starts. *end: the scan reads at least up to there, so a
+  // list that is not perfectly sorted still answers.
+  void seekNear(const char* target, uint32_t* end) {
+    while (hasSamples()) {
+      uint32_t sample = 0;
+      uint32_t start = 0;
+      *end = size_;
+      if (lastSampleBefore(target, &sample) && sampleStart(sample, &start) &&
+          (sample + 1 == sampleCount_ || sampleStart(sample + 1, end))) {
+        seek(start);
+        return;
+      }
+      LOG_ERR("DICT", "Damaged index beside %s", path_.c_str());
+      ++sampleKind_;
+      openSamples();
+    }
+    seek(0);
+    *end = 0;
+  }
+
+  bool seekOrdinal(const uint32_t ordinal, const DictLookupCallbacks& cbs) {
+    uint32_t skip = ordinal;
+    uint32_t start = 0;
+    if (hasSamples()) {
+      const uint32_t sample = std::min(ordinal / stride_, sampleCount_ - 1);
+      if (sampleStart(sample, &start)) {
+        skip = ordinal - sample * stride_;
+      } else {
+        start = 0;
+      }
+    }
+    seek(start);
+    for (; skip > 0; --skip) {
+      if (atEnd() || !next() || (cbs.shouldCancel && cbs.shouldCancel(cbs.ctx))) return false;
+    }
+    return !atEnd();
+  }
+
+  bool buildSamples(const DictLookupCallbacks& cbs) {
+    const std::string temporaryPath = path_ + ".qidx.tmp";
+    const std::string finalPath = quickPath();
+    HalFile out;
+    if (!Storage.openFileForWrite("DICT", temporaryPath, out)) return false;
+    uint32_t header[5] = {};
+    bool ok = out.write(header, sizeof(header)) == sizeof(header);
+    uint32_t entries = 0;
+    uint32_t samples = 0;
+    for (seek(0); ok && !atEnd(); ++entries) {
+      if (entries % QUICK_STRIDE == 0) {
+        if (cbs.shouldCancel && cbs.shouldCancel(cbs.ctx)) {
+          ok = false;
+          break;
+        }
+        const uint32_t offset = position_;
+        ok = out.write(&offset, sizeof(offset)) == sizeof(offset);
+        ++samples;
+      }
+      // The cut-off last entry of a half-copied file is left out; the rest stays usable.
+      if (ok && !next()) ok = atEnd();
+    }
+    if (ok) {
+      const uint32_t finished[5] = {QUICK_MAGIC, QUICK_VERSION, QUICK_STRIDE, samples, size_};
+      ok = samples > 0 && out.seekSet(0) && out.write(finished, sizeof(finished)) == sizeof(finished);
+    }
+    out.close();
+    if (ok) {
+      if (Storage.exists(finalPath.c_str())) Storage.remove(finalPath.c_str());
+      ok = Storage.rename(temporaryPath.c_str(), finalPath.c_str());
+    }
+    if (!ok) Storage.remove(temporaryPath.c_str());
+    LOG_INF("DICT", "Quick index of %lu entries: %s", static_cast<unsigned long>(entries), ok ? "ready" : "failed");
+    return ok;
+  }
+
+ private:
+  enum : uint8_t { CSPT, OFT, QUICK, NONE };
+  static constexpr uint32_t OFT_HEADER_BYTES = 38;
+  static constexpr uint32_t CSPT_HEADER_BYTES = 12;
+  static constexpr uint32_t QUICK_MAGIC = 0x58444951U;  // QIDX, little-endian
+  static constexpr uint32_t QUICK_VERSION = 1;
+  static constexpr uint32_t QUICK_STRIDE = 256;
+  static constexpr uint32_t SECTOR = 512;
+
+  // <name>.qidx for the headwords (the name used since 1.0.0), <name>.syn.qidx for the word forms.
+  std::string quickPath() const {
+    return (path_.ends_with(".idx") ? path_.substr(0, path_.size() - 4) : path_) + ".qidx";
+  }
+
+  // The best samples from sampleKind_ on; sampleCount_ stays 0 when there are none.
+  void openSamples() {
+    for (sampleCount_ = 0; sampleKind_ < NONE; ++sampleKind_) {
+      samples_ = HalFile();
+      const std::string path = sampleKind_ == CSPT ? path_ + ".oft.cspt" : sampleKind_ == OFT ? path_ + ".oft" : quickPath();
+      if (!Storage.openFileForRead("DICT", path, samples_)) continue;
+      const uint32_t fileSize = static_cast<uint32_t>(samples_.fileSize());
+      uint32_t count = 0;
+      prefixBytes_ = 0;
+      if (sampleKind_ == OFT) {
+        samplesStart_ = OFT_HEADER_BYTES;
+        stride_ = 32;
+        // The closing file size is not a sample, the unwritten entry 0 is.
+        count = fileSize > OFT_HEADER_BYTES ? (fileSize - OFT_HEADER_BYTES) / 4 : 0;
+        uint32_t closing = 0;
+        if (count == 0 || !samples_.seekSet(fileSize - 4) || samples_.read(&closing, 4) != 4) continue;
+        if (closing < size_) ++count;  // written by a tool that leaves the file size out
+      } else if (sampleKind_ == CSPT) {
+        uint8_t header[CSPT_HEADER_BYTES];
+        if (samples_.read(header, sizeof(header)) != sizeof(header)) continue;
+        if (memcmp(header, "CSPT\x01", 5) != 0 || header[5] == 0 || header[5] > MAX_PREFIX) continue;
+        uint16_t stride = 0;
+        memcpy(&stride, header + 6, sizeof(stride));
+        memcpy(&count, header + 8, sizeof(count));
+        samplesStart_ = CSPT_HEADER_BYTES;
+        prefixBytes_ = header[5];
+        stride_ = stride;
+      } else {
+        uint32_t header[5];
+        if (samples_.read(header, sizeof(header)) != sizeof(header)) continue;
+        if (header[0] != QUICK_MAGIC || header[1] != QUICK_VERSION || header[4] != size_) continue;
+        samplesStart_ = sizeof(header);
+        stride_ = header[2];
+        count = header[3];
+      }
+      if (stride_ == 0 || samplesStart_ + static_cast<uint64_t>(sampleKind_ == OFT ? count - 1 : count) *
+                                              (prefixBytes_ + 4) > fileSize) {
+        continue;
+      }
+      uint32_t last = 0;
+      if (count == 0 || !sampleStart(count - 1, &last)) continue;
+      // Made for another (shorter) list: the words after its last sample would never be found.
+      if (sampleKind_ != QUICK && size_ - last > stride_ * (sizeof(word) + sizeof(suffix))) continue;
+      sampleCount_ = count;
+      return;
+    }
+    samples_ = HalFile();
+  }
+
+  bool compareSample(const uint32_t sample, const char* target, int* order) {
+    uint32_t start = 0;
+    if (prefixBytes_ > 0) {
+      char prefix[MAX_PREFIX];
+      if (!samples_.seekSet(samplesStart_ + sample * (prefixBytes_ + 4)) ||
+          samples_.read(prefix, prefixBytes_) != prefixBytes_) {
+        return false;
+      }
+      *order = compareFolded(prefix, target, prefixBytes_);
+      // Long words share their first letters ("Arbeitsunfähig..."): only the list itself tells them apart.
+      if (*order != 0 || prefix[prefixBytes_ - 1] == '\0') return true;
+    }
+    if (!sampleStart(sample, &start)) return false;
+    seek(start);
+    if (!next()) return false;
+    *order = compareFolded(word, target);
+    return true;
+  }
+
+  // Makes the window hold position().
+  bool fill() {
+    if (position_ >= windowStart_ && position_ - windowStart_ < windowLength_) return true;
+    if (atEnd()) return false;
+    windowStart_ = position_ - position_ % SECTOR;
+    windowLength_ = 0;
+    if (!file_.seekSet(windowStart_)) return false;
+    const int read = file_.read(window_, std::min<uint32_t>(sizeof(window_), size_ - windowStart_));
+    if (read > 0) windowLength_ = static_cast<uint32_t>(read);
+    return position_ - windowStart_ < windowLength_;
+  }
+
+  static constexpr uint8_t MAX_PREFIX = 128;
+
+  std::string path_;
+  HalFile file_;
+  HalFile samples_;
+  uint32_t size_ = 0;
+  uint32_t position_ = 0;
+  uint32_t samplesStart_ = 0;
+  uint32_t sampleCount_ = 0;
+  uint32_t stride_ = 0;
+  uint8_t prefixBytes_ = 0;
+  uint8_t suffixBytes_ = 8;
+  uint8_t sampleKind_ = NONE;
+  uint32_t windowStart_ = 0;
+  uint32_t windowLength_ = 0;
+  char window_[2 * SECTOR];
 };
 
-static QidxHeader readQidxHeader(HalFile& qidx, uint32_t idxFileSize) {
-  QidxHeader result;
-  uint32_t raw[5];
-  if (!qidx.seekSet(0) || qidx.read(raw, sizeof(raw)) != static_cast<int>(sizeof(raw))) return result;
-  if (raw[0] != QIDX_MAGIC || raw[1] != QIDX_VERSION || raw[2] != QIDX_SAMPLE_INTERVAL || raw[3] == 0 ||
-      raw[4] != idxFileSize) {
+// One dictionary opened for the probes of one lookup.
+struct LookupSession {
+  std::string folderPath;
+  WordList idx;
+  std::unique_ptr<WordList> syn;  // empty when the dictionary has no list of word forms
+  uint8_t suffixBytes = 8;
+  // Headwords are German, so stem with German rules instead of English ones.
+  bool germanSource = false;
+};
+
+// Null: no dictionary chosen (*readError false), or its index cannot be opened (*readError true).
+std::unique_ptr<LookupSession> openLookupSession(const char* cachePath, const bool wordForms, bool* readError) {
+  const std::string folderPath = Dictionary::readDictPath(cachePath);
+  *readError = !folderPath.empty();
+  if (folderPath.empty()) return nullptr;
+
+  auto session = makeUniqueNoThrow<LookupSession>();
+  if (!session) {
+    LOG_ERR("DICT", "OOM: lookup session");
+    return nullptr;
+  }
+  session->folderPath = folderPath;
+  const DictInfo info = Dictionary::readInfo(folderPath.c_str());
+  session->suffixBytes = idxEntrySuffixBytes(info);
+  session->germanSource = GermanStemmer::isGermanSource(info.lang, info.bookname, folderPath.c_str());
+  const DictPaths paths(session->folderPath);
+  if (!session->idx.open(paths.idx(), session->suffixBytes)) {
+    LOG_ERR("DICT", "Failed to open index %s", paths.idx().c_str());
+    return nullptr;
+  }
+  if (wordForms && Storage.exists(paths.syn().c_str())) {
+    session->syn = makeUniqueNoThrow<WordList>();
+    if (session->syn && !session->syn->open(paths.syn(), 4)) session->syn.reset();
+  }
+  *readError = false;
+  return session;
+}
+
+// Finds `word`; an entry with the same capitals wins over one that only differs in them.
+struct ListMatch {
+  std::string word;
+  uint8_t suffix[12] = {};
+  bool found = false;
+  bool exactCase = false;
+  bool readError = false;
+};
+
+ListMatch findInList(WordList& list, const std::string& word, const DictLookupCallbacks& cbs) {
+  ListMatch match;
+  uint32_t end = 0;
+  list.seekNear(word.c_str(), &end);
+  while (!list.atEnd()) {
+    if (cbs.shouldCancel && cbs.shouldCancel(cbs.ctx)) break;
+    if (!list.next()) {
+      LOG_ERR("DICT", "Damaged or unreadable word list");
+      match.readError = !match.found;
+      break;
+    }
+    const int order = compareFolded(list.word, word.c_str());
+    if (order > 0 && list.position() >= end) break;
+    if (order != 0) continue;
+    const bool exactCase = word == list.word;
+    if (match.found && !exactCase) continue;
+    match.word = list.word;
+    memcpy(match.suffix, list.suffix, sizeof(match.suffix));
+    match.found = true;
+    match.exactCase = exactCase;
+    if (exactCase) break;
+  }
+  return match;
+}
+
+DictLocation entryLocation(const LookupSession& session, const char* headword, const uint8_t* suffix) {
+  DictLocation result;
+  const bool wide = session.suffixBytes == 12;
+  if (wide && readBigEndian32(suffix) != 0) {
+    LOG_ERR("DICT", "64-bit dictionary offset exceeds supported range");
     return result;
   }
-  if (raw[3] > (UINT32_MAX - QIDX_HEADER_SIZE) / sizeof(uint32_t)) return result;
-  const uint32_t requiredSize = QIDX_HEADER_SIZE + raw[3] * sizeof(uint32_t);
-  if (qidx.fileSize() < requiredSize) return result;
-  result.sampleCount = raw[3];
-  result.valid = true;
+  result.headword = headword;
+  result.offset = readBigEndian32(suffix + (wide ? 4 : 0));
+  result.size = readBigEndian32(suffix + (wide ? 8 : 4));
+  result.found = true;
   return result;
 }
 
-static bool readQidxOffset(HalFile& qidx, uint32_t sampleIndex, uint32_t* offset) {
-  return qidx.seekSet(QIDX_HEADER_SIZE + sampleIndex * sizeof(uint32_t)) &&
-         qidx.read(offset, sizeof(*offset)) == static_cast<int>(sizeof(*offset));
+DictLocation locateHeadword(LookupSession& session, const std::string& word, const DictLookupCallbacks& cbs) {
+  const ListMatch match = findInList(session.idx, word, cbs);
+  DictLocation result;
+  if (match.found) result = entryLocation(session, match.word.c_str(), match.suffix);
+  result.exactCase = match.exactCase;
+  result.readError = match.readError;
+  return result;
 }
+
+// The word itself, or the entry the dictionary's own list of word forms names for it: "nodes" is
+// "node" and "ging" is "gehen". That list also wins over a headword with other capitals: "cats" is
+// "cat", not the abbreviation "CATS", and "kamen" is "kommen", not the town "Kamen".
+DictLocation locateWordOrForm(LookupSession& session, const std::string& word, const DictLookupCallbacks& cbs) {
+  DictLocation result = locateHeadword(session, word, cbs);
+  if ((result.found && result.exactCase) || result.readError || !session.syn) return result;
+  const ListMatch form = findInList(*session.syn, word, cbs);
+  if (!form.found || !session.idx.seekOrdinal(readBigEndian32(form.suffix), cbs) || !session.idx.next()) return result;
+  if (word == session.idx.word) return result;
+  DictLocation named = entryLocation(session, session.idx.word, session.idx.suffix);
+  if (!named.found) return result;
+  named.matchedAltForm = true;
+  return named;
+}
+
+// Other ways the same word is written, tried before any guess about its base form.
+std::vector<std::string> spellings(const std::string& word, const bool germanSource) {
+  std::vector<std::string> out;
+  const auto add = [&](std::string text) {
+    if (!text.empty() && text != word && std::find(out.begin(), out.end(), text) == out.end()) {
+      out.push_back(std::move(text));
+    }
+  };
+  // "don’t" -> "don't": headwords use the ASCII apostrophe.
+  std::string plain = word;
+  for (const char* mark : {"\xE2\x80\x99", "\xE2\x80\x98", "\xCA\xBC"}) {
+    for (size_t at = 0; (at = plain.find(mark, at)) != std::string::npos;) plain.replace(at, strlen(mark), 1, '\'');
+  }
+  add(plain);
+  const bool ascii = std::none_of(word.begin(), word.end(), [](const unsigned char c) { return c >= 0x80; });
+  // The lists fold A-Z only: "École" or "Привет" at the start of a sentence needs its lowercase form.
+  // The German stemmer has its own rule for this.
+  if (!ascii && !germanSource) add(utf8ToLower(plain));
+
+  const size_t apostrophe = plain.find('\'');
+  if (apostrophe != std::string::npos) {
+    // "dog's" -> "dog"
+    if (plain.ends_with("'s") || plain.ends_with("'")) add(plain.substr(0, plain.rfind('\'')));
+    // French and Italian join a short word to the next one: "l'été" -> "été", "qu'il" -> "il".
+    const std::string joined = utf8ToLower(plain.substr(0, apostrophe));
+    for (const char* elided : {"l", "d", "j", "m", "n", "s", "t", "c", "qu", "jusqu", "lorsqu", "puisqu", "quoiqu",
+                               "un", "all", "dell", "nell", "sull", "dall", "dev"}) {
+      if (joined != elided) continue;
+      add(plain.substr(apostrophe + 1));
+      if (!ascii && !germanSource) add(utf8ToLower(plain.substr(apostrophe + 1)));
+    }
+  }
+  // "Geschwin-digkeit": a word split across lines with a hyphen typed into the book text.
+  std::string joined = plain;
+  joined.erase(std::remove(joined.begin(), joined.end(), '-'), joined.end());
+  add(std::move(joined));
+  if (germanSource) {
+    // Books from before 1996: "mußte" -> "musste".
+    std::string reformed = plain;
+    for (size_t at = 0; (at = reformed.find("ß", at)) != std::string::npos;) reformed.replace(at, strlen("ß"), "ss");
+    add(std::move(reformed));
+  }
+  if (WordForms::isArabicScript(word)) {
+    for (std::string& spelling : WordForms::persianSpellings(word)) add(std::move(spelling));
+  }
+  return out;
+}
+
+std::vector<std::string> baseForms(const std::string& word, const bool germanSource) {
+  if (germanSource) return GermanStemmer::variants(word);
+  if (WordForms::isArabicScript(word)) return WordForms::persian(word);
+  return WordForms::english(word);
+}
+
+}  // namespace
 
 // ---------------------------------------------------------------------------
 // Path management
@@ -153,50 +561,20 @@ std::string Dictionary::readDictPath(const char* cachePath) {
 }
 
 std::string Dictionary::readConfiguredDictPath(const char* cachePath) {
-  char binPath[128];
-
-  // Try per-book dictionary.bin first when cachePath is provided.
+  // The book's own choice (an empty file means "Use Global"), then the dictionary of the book's language.
+  // A dictionary that is no longer on the card gives way to the next choice.
+  const auto usable = [](const std::string& path) {
+    return !path.empty() && Storage.exists(DictPaths(path).idx().c_str());
+  };
   if (cachePath && cachePath[0] != '\0') {
-    snprintf(binPath, sizeof(binPath), "%s/%s", cachePath, DICT_BIN);
-    HalFile f;
-    if (Storage.openFileForRead("DICT", binPath, f)) {
-      const int sz = static_cast<int>(f.fileSize());
-      if (sz > 0) {
-        std::string result(sz, '\0');
-        const int n = f.read(&result[0], sz);
-        f.close();
-        if (n > 0) {
-          result.resize(static_cast<size_t>(n));
-          return result;
-        }
-      } else {
-        f.close();
-      }
-    }
-    // Per-book file absent or empty ("Use Global") — fall through to global.
+    std::string own = readSmallFile((std::string(cachePath) + "/" + DICT_BIN).c_str());
+    if (usable(own)) return own;
   }
-
-  // The dictionary chosen for the book's language.
   if (bookLanguage[0] != '\0') {
     std::string byLanguage = readLanguageDictPath(bookLanguage);
-    if (!byLanguage.empty()) return byLanguage;
+    if (usable(byLanguage)) return byLanguage;
   }
-
-  // Read global dictionary.bin.
-  snprintf(binPath, sizeof(binPath), "%s/%s", GLOBAL_DICT_DIR, DICT_BIN);
-  HalFile f;
-  if (!Storage.openFileForRead("DICT", binPath, f)) return "";
-  const int sz = static_cast<int>(f.fileSize());
-  if (sz <= 0) {
-    f.close();
-    return "";
-  }
-  std::string result(sz, '\0');
-  const int n = f.read(&result[0], sz);
-  f.close();
-  if (n <= 0) return "";
-  result.resize(static_cast<size_t>(n));
-  return result;
+  return readSmallFile(GLOBAL_DICT_FILE);
 }
 
 std::string Dictionary::readLanguageDictPath(const char* lang) {
@@ -216,13 +594,7 @@ void Dictionary::saveLanguageDictPath(const char* lang, const char* folderPath) 
     if (Storage.exists(binPath)) Storage.remove(binPath);
     return;
   }
-  HalFile f;
-  if (!Storage.openFileForWrite("DICT", binPath, f)) {
-    LOG_ERR("DICT", "Could not write %s", binPath);
-    return;
-  }
-  f.write(reinterpret_cast<const uint8_t*>(folderPath), strlen(folderPath));
-  f.close();
+  writeSmallFile(binPath, folderPath);
 }
 
 void Dictionary::setBookLanguage(const char* lang) {
@@ -241,45 +613,16 @@ void Dictionary::clearLookupDictPathOverride() {
 
 bool Dictionary::hasLookupDictPathOverride() { return lookupDictPathOverrideActive; }
 
-void Dictionary::saveGlobalDictPath(const char* folderPath) {
-  char binPath[128];
-  snprintf(binPath, sizeof(binPath), "%s/%s", GLOBAL_DICT_DIR, DICT_BIN);
-  HalFile f;
-  if (!Storage.openFileForWrite("DICT", binPath, f)) {
-    LOG_ERR("DICT", "Could not write global dictionary path");
-    return;
-  }
-  if (folderPath && folderPath[0] != '\0') {
-    f.write(reinterpret_cast<const uint8_t*>(folderPath), strlen(folderPath));
-  }
-  f.close();
-}
+void Dictionary::saveGlobalDictPath(const char* folderPath) { writeSmallFile(GLOBAL_DICT_FILE, folderPath); }
 
-bool Dictionary::hasGlobalDictPathFile() {
-  char binPath[128];
-  snprintf(binPath, sizeof(binPath), "%s/%s", GLOBAL_DICT_DIR, DICT_BIN);
-  return Storage.exists(binPath);
-}
+bool Dictionary::hasGlobalDictPathFile() { return Storage.exists(GLOBAL_DICT_FILE); }
 
 void Dictionary::rememberSelectedDictPath(const char* folderPath, const char* cachePath) {
   if (!folderPath || folderPath[0] == '\0') return;
-
   if (cachePath && cachePath[0] != '\0') {
-    char binPath[128];
-    snprintf(binPath, sizeof(binPath), "%s/%s", cachePath, DICT_BIN);
-    HalFile f;
-    bool bookHasOwnDictionary = false;
-    if (Storage.openFileForRead("DICT", binPath, f)) {
-      bookHasOwnDictionary = f.fileSize() > 0;  // empty file means "Use Global"
-      f.close();
-    }
-    if (bookHasOwnDictionary) {
-      if (!Storage.openFileForWrite("DICT", binPath, f)) {
-        LOG_ERR("DICT", "Could not save per-book dictionary path");
-        return;
-      }
-      f.write(reinterpret_cast<const uint8_t*>(folderPath), strlen(folderPath));
-      f.close();
+    const std::string own = std::string(cachePath) + "/" + DICT_BIN;
+    if (!readSmallFile(own.c_str()).empty()) {  // empty file means "Use Global"
+      writeSmallFile(own.c_str(), folderPath);
       return;
     }
   }
@@ -298,23 +641,15 @@ bool Dictionary::exists(const char* cachePath) {
   return Storage.exists(dp.dict().c_str());
 }
 
-bool Dictionary::hasAltForms(const char* cachePath) {
-  std::string folderPath = readDictPath(cachePath);
-  if (folderPath.empty()) return false;
-  return Storage.exists(DictPaths(folderPath).syn().c_str());
-}
-
 bool Dictionary::isValidDictionary() {
-  std::string folderPath = readDictPath(nullptr);
+  // The global choice itself, not the one that applies to the open book.
+  const std::string folderPath = readSmallFile(GLOBAL_DICT_FILE);
   if (folderPath.empty()) return false;
-  DictPaths dp(folderPath);
-  const bool idxExists = Storage.exists(dp.idx().c_str());
-  const bool valid = idxExists && Storage.exists(dp.dict().c_str());
-  if (!valid) {
-    LOG_DBG("DICT", "Stored dictionary path no longer valid, resetting");
-    saveGlobalDictPath("");
-  }
-  return valid;
+  const DictPaths dp(folderPath);
+  if (Storage.exists(dp.idx().c_str()) && Storage.exists(dp.dict().c_str())) return true;
+  LOG_DBG("DICT", "Stored dictionary path no longer valid, resetting");
+  saveGlobalDictPath("");
+  return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -325,11 +660,8 @@ DictInfo Dictionary::readInfo(const char* folderPath) {
   DictInfo info;
   if (folderPath == nullptr || folderPath[0] == '\0') return info;
 
-  std::string folder(folderPath);
-  std::string ifoPath = DictPaths(folder).ifo();
-
   HalFile file;
-  if (!Storage.openFileForRead("DICT", ifoPath.c_str(), file)) return info;
+  if (!Storage.openFileForRead("DICT", (std::string(folderPath) + ".ifo").c_str(), file)) return info;
 
   // Validate header line byte by byte — no line buffer needed.
   static constexpr const char HEADER[] = "StarDict's dict ifo file";
@@ -356,7 +688,6 @@ DictInfo Dictionary::readInfo(const char* folderPath) {
   size_t valCap = 0;
   size_t valWritten = 0;
   bool isNumField = false;
-  uint32_t* valNum = nullptr;
   uint32_t numAccum = 0;
 
   while (file.available()) {
@@ -376,7 +707,6 @@ DictInfo Dictionary::readInfo(const char* folderPath) {
         valCap = 0;
         valWritten = 0;
         isNumField = false;
-        valNum = nullptr;
         numAccum = 0;
         if (strcmp(keyBuf, "bookname") == 0) {
           valDst = info.bookname;
@@ -384,31 +714,11 @@ DictInfo Dictionary::readInfo(const char* folderPath) {
         } else if (strcmp(keyBuf, "sametypesequence") == 0) {
           valDst = info.sametypesequence;
           valCap = sizeof(info.sametypesequence) - 1;
-        } else if (strcmp(keyBuf, "website") == 0) {
-          valDst = info.website;
-          valCap = sizeof(info.website) - 1;
-        } else if (strcmp(keyBuf, "date") == 0) {
-          valDst = info.date;
-          valCap = sizeof(info.date) - 1;
-        } else if (strcmp(keyBuf, "description") == 0) {
-          valDst = info.description;
-          valCap = sizeof(info.description) - 1;
         } else if (strcmp(keyBuf, "lang") == 0) {
           valDst = info.lang;
           valCap = sizeof(info.lang) - 1;
-        } else if (strcmp(keyBuf, "wordcount") == 0) {
-          isNumField = true;
-          valNum = &info.wordcount;
-        } else if (strcmp(keyBuf, "idxfilesize") == 0) {
-          isNumField = true;
-          valNum = &info.idxfilesize;
         } else if (strcmp(keyBuf, "idxoffsetbits") == 0) {
           isNumField = true;
-          valNum = &info.idxoffsetbits;
-        } else if (strcmp(keyBuf, "synwordcount") == 0) {
-          isNumField = true;
-          valNum = &info.altFormCount;
-          info.hasAltForms = true;
         }
         readingVal = true;
       } else if (keyLen < static_cast<int>(sizeof(keyBuf) - 1)) {
@@ -417,7 +727,7 @@ DictInfo Dictionary::readInfo(const char* folderPath) {
     } else {
       if (c == '\n') {
         if (valDst) valDst[valWritten] = '\0';
-        if (isNumField && valNum) *valNum = numAccum;
+        if (isNumField) info.idxoffsetbits = numAccum;
         readingVal = false;
         keyLen = 0;
       } else if (isNumField) {
@@ -428,11 +738,8 @@ DictInfo Dictionary::readInfo(const char* folderPath) {
     }
   }
 
-  file.close();
-
-  DictPaths dp(folder);
-  const bool dictExists = Storage.exists(dp.dict().c_str());
-  info.isCompressed = !dictExists && Storage.exists(dp.dictDz().c_str());
+  // The last line of a hand-made file often has no line end.
+  if (readingVal && isNumField) info.idxoffsetbits = numAccum;
   if (info.idxoffsetbits != 64) info.idxoffsetbits = 32;
 
   info.valid = true;
@@ -446,335 +753,6 @@ DictInfo Dictionary::readInfo(const char* folderPath) {
 std::string Dictionary::cleanWord(const std::string& word) { return utf8CleanLookupWord(word); }
 
 // ---------------------------------------------------------------------------
-// Low-level file reading helpers
-// ---------------------------------------------------------------------------
-
-int Dictionary::readWordInto(HalFile& file, char* buf, size_t bufSize) {
-  size_t i = 0;
-  while (i < bufSize - 1) {
-    int ch = file.read();
-    if (ch < 0) return -1;  // EOF or I/O error
-    if (ch == 0) {
-      buf[i] = '\0';
-      return static_cast<int>(i);
-    }
-    buf[i++] = static_cast<char>(ch);
-  }
-  // Word too long for buffer — consume remaining bytes to stay in sync
-  buf[bufSize - 1] = '\0';
-  int ch;
-  do {
-    ch = file.read();
-  } while (ch > 0);
-  return static_cast<int>(bufSize - 1);
-}
-
-// ---------------------------------------------------------------------------
-// OFT binary search helper
-// ---------------------------------------------------------------------------
-
-// Case-insensitive strcmp for ASCII — used in findPageBounds() because StarDict
-// dictionaries (including wiktionary-derived ones) are sorted case-insensitively.
-// Using plain strcmp would cause the binary search to land on the wrong page for
-// any word whose alphabetic neighbourhood contains mixed-case page boundaries.
-static int cistrcmp(const char* a, const char* b) {
-  while (*a && *b) {
-    int diff = std::tolower(static_cast<unsigned char>(*a)) - std::tolower(static_cast<unsigned char>(*b));
-    if (diff != 0) return diff;
-    a++;
-    b++;
-  }
-  return std::tolower(static_cast<unsigned char>(*a)) - std::tolower(static_cast<unsigned char>(*b));
-}
-
-// CLEANUP: on Auto-only commit, delete only this line (readCsptEntryCount below stays)
-uint32_t Dictionary::readCsptEntryCount(const char* cachePath) {
-  std::string folderPath = readDictPath(cachePath);
-  if (folderPath.empty()) return 0;
-  HalFile cspt;
-  if (!Storage.openFileForRead("DICT", DictPaths(folderPath).idxOftCspt().c_str(), cspt)) return 0;
-  uint8_t hdr[CSPT_HEADER_SIZE];
-  cspt.seekSet(0);
-  const bool read_ok = (cspt.read(hdr, CSPT_HEADER_SIZE) == static_cast<int>(CSPT_HEADER_SIZE));
-  cspt.close();
-  if (!read_ok) return 0;
-  if (memcmp(hdr, CSPT_MAGIC, 4) != 0 || hdr[4] != CSPT_VERSION) return 0;
-  uint32_t entryCount;
-  memcpy(&entryCount, hdr + 8, 4);  // LE, matches binarySearchCspt
-  return entryCount;
-}
-
-bool Dictionary::buildQuickIndex(HalFile& idx, uint32_t idxFileSize, uint8_t suffixBytes, const char* qidxPath,
-                                 const DictLookupCallbacks& cbs) {
-  constexpr size_t SCAN_BUFFER_SIZE = 1024;
-  // The lookup task stack is only 4KB and this is a cold, fallible operation, so
-  // use one transient 1KB heap buffer instead of retaining DRAM or growing vectors.
-  auto buffer = makeUniqueNoThrow<uint8_t[]>(SCAN_BUFFER_SIZE);
-  if (!buffer) {
-    LOG_ERR("DICT", "OOM: %u byte quick-index buffer", static_cast<unsigned>(SCAN_BUFFER_SIZE));
-    return false;
-  }
-
-  const std::string tmpPath = std::string(qidxPath) + ".tmp";
-  HalFile out;
-  if (!Storage.openFileForWrite("DICT", tmpPath, out)) return false;
-
-  const uint32_t placeholder[5] = {};
-  uint32_t sampleCount = 1;
-  const uint32_t firstOffset = 0;
-  bool ok = out.write(placeholder, sizeof(placeholder)) == static_cast<int>(sizeof(placeholder)) &&
-            out.write(&firstOffset, sizeof(firstOffset)) == static_cast<int>(sizeof(firstOffset)) && idx.seekSet(0);
-  uint32_t entryCount = 0;
-  uint32_t position = 0;
-  uint8_t suffixLeft = 0;
-
-  while (ok && position < idxFileSize) {
-    if (cbs.shouldCancel && cbs.shouldCancel(cbs.ctx)) {
-      ok = false;
-      break;
-    }
-    const size_t wanted = std::min<size_t>(SCAN_BUFFER_SIZE, idxFileSize - position);
-    const int bytesRead = idx.read(buffer.get(), wanted);
-    if (bytesRead <= 0) {
-      LOG_ERR("DICT", "Quick-index read failed at %lu", static_cast<unsigned long>(position));
-      ok = false;
-      break;
-    }
-    for (int i = 0; ok && i < bytesRead; i++) {
-      if (suffixLeft == 0) {
-        if (buffer[i] == 0) suffixLeft = suffixBytes;
-      } else if (--suffixLeft == 0) {
-        entryCount++;
-        const uint32_t nextEntryOffset = position + static_cast<uint32_t>(i) + 1;
-        if (entryCount % QIDX_SAMPLE_INTERVAL == 0 && nextEntryOffset < idxFileSize) {
-          ok = out.write(&nextEntryOffset, sizeof(nextEntryOffset)) == static_cast<int>(sizeof(nextEntryOffset));
-          if (ok) sampleCount++;
-        }
-      }
-    }
-    position += static_cast<uint32_t>(bytesRead);
-    if (cbs.onProgress && idxFileSize > 0) {
-      cbs.onProgress(cbs.ctx, static_cast<int>((static_cast<uint64_t>(position) * 65) / idxFileSize));
-    }
-  }
-
-  if (ok && suffixLeft != 0) {
-    LOG_ERR("DICT", "Quick-index scan found a truncated .idx entry");
-    ok = false;
-  }
-  if (ok) {
-    const uint32_t header[5] = {QIDX_MAGIC, QIDX_VERSION, QIDX_SAMPLE_INTERVAL, sampleCount, idxFileSize};
-    ok = out.seekSet(0) && out.write(header, sizeof(header)) == static_cast<int>(sizeof(header));
-  }
-  out.close();
-
-  if (!ok) {
-    Storage.remove(tmpPath.c_str());
-    return false;
-  }
-
-  if (Storage.exists(qidxPath) && !Storage.remove(qidxPath)) {
-    LOG_ERR("DICT", "Could not replace stale quick index %s", qidxPath);
-    Storage.remove(tmpPath.c_str());
-    return false;
-  }
-  if (!Storage.rename(tmpPath.c_str(), qidxPath)) {
-    LOG_ERR("DICT", "Could not install quick index %s", qidxPath);
-    Storage.remove(tmpPath.c_str());
-    return false;
-  }
-
-  LOG_INF("DICT", "Indexed %lu entries into %lu quick samples", static_cast<unsigned long>(entryCount),
-          static_cast<unsigned long>(sampleCount));
-  return true;
-}
-
-bool Dictionary::prepareQuickIndex(const DictLookupCallbacks& cbs, const char* cachePath) {
-  const std::string folderPath = readDictPath(cachePath);
-  if (folderPath.empty()) return false;
-  const DictPaths paths(folderPath);
-
-  // Desktop-generated accelerators are denser and remain the preferred path.
-  if (Storage.exists(paths.idxOftCspt().c_str()) || Storage.exists(paths.idxOft().c_str())) return true;
-
-  HalFile idx;
-  if (!Storage.openFileForRead("DICT", paths.idx().c_str(), idx)) return false;
-  const uint32_t idxFileSize = static_cast<uint32_t>(idx.fileSize());
-
-  HalFile qidx;
-  if (Storage.openFileForRead("DICT", paths.quickIdx().c_str(), qidx)) {
-    const bool valid = readQidxHeader(qidx, idxFileSize).valid;
-    qidx.close();
-    if (valid) {
-      idx.close();
-      return true;
-    }
-  }
-
-  const uint8_t suffixBytes = idxEntrySuffixBytes(readInfo(folderPath.c_str()));
-  const bool built = buildQuickIndex(idx, idxFileSize, suffixBytes, paths.quickIdx().c_str(), cbs);
-  idx.close();
-  return built;
-}
-
-bool Dictionary::binarySearchCspt(HalFile& cspt, const char* target, uint32_t idxFileSize, uint32_t* startByte,
-                                  uint32_t* endByte, bool startBeforeCaseMatches) {
-  // Read and validate header (12 bytes).
-  uint8_t hdr[CSPT_HEADER_SIZE];
-  cspt.seekSet(0);
-  if (cspt.read(hdr, CSPT_HEADER_SIZE) != static_cast<int>(CSPT_HEADER_SIZE)) return false;
-  if (memcmp(hdr, CSPT_MAGIC, 4) != 0 || hdr[4] != CSPT_VERSION) return false;
-
-  const uint8_t prefixLen = hdr[5];
-  uint16_t stride;
-  memcpy(&stride, hdr + 6, 2);  // LE
-  uint32_t entryCount;
-  memcpy(&entryCount, hdr + 8, 4);  // LE
-
-  if (entryCount == 0 || prefixLen == 0 || prefixLen > 128) {
-    *startByte = 0;
-    *endByte = idxFileSize;
-    return true;
-  }
-
-  const uint32_t entrySize = prefixLen + 4;
-
-  // Binary search for the last usable sample. Exact-case lookup starts before
-  // the first case-insensitive match so every capitalization variant is scanned.
-  uint32_t lo = 0, hi = entryCount - 1;
-  uint8_t entry[128 + 4];  // prefixLen capped at 128 above
-
-  while (lo < hi) {
-    uint32_t mid = lo + (hi - lo + 1) / 2;
-    cspt.seekSet(CSPT_HEADER_SIZE + mid * entrySize);
-    if (cspt.read(entry, entrySize) != static_cast<int>(entrySize)) return false;
-
-    // Null-terminate prefix for cistrcmp (prefix is already null-padded if shorter).
-    entry[prefixLen] = '\0';
-    const int cmp = cistrcmp(reinterpret_cast<const char*>(entry), target);
-    if (cmp > 0 || (startBeforeCaseMatches && cmp == 0)) {
-      hi = mid - 1;
-    } else {
-      lo = mid;
-    }
-  }
-
-  // Read the matched entry to get idxOffset.
-  cspt.seekSet(CSPT_HEADER_SIZE + lo * entrySize);
-  if (cspt.read(entry, entrySize) != static_cast<int>(entrySize)) return false;
-
-  uint32_t idxOffset;
-  memcpy(&idxOffset, entry + prefixLen, 4);  // LE
-  *startByte = idxOffset;
-
-  // End bound: read next entry's idxOffset, or use idxFileSize for last entry.
-  if (lo + 1 < entryCount) {
-    cspt.seekSet(CSPT_HEADER_SIZE + (lo + 1) * entrySize);
-    if (cspt.read(entry, entrySize) != static_cast<int>(entrySize)) return false;
-    memcpy(endByte, entry + prefixLen, 4);  // LE
-  } else {
-    *endByte = idxFileSize;
-  }
-
-  return true;
-}
-
-bool Dictionary::binarySearchQuickIndex(HalFile& qidx, HalFile& idx, const uint32_t sampleCount, const char* target,
-                                        const uint32_t idxFileSize, uint32_t* startByte, uint32_t* endByte,
-                                        uint32_t* matchedSample) {
-  if (sampleCount == 0) return false;
-  uint32_t lo = 0;
-  uint32_t hi = sampleCount - 1;
-  while (lo < hi) {
-    const uint32_t mid = lo + (hi - lo + 1) / 2;
-    uint32_t offset = 0;
-    if (!readQidxOffset(qidx, mid, &offset) || offset >= idxFileSize || !idx.seekSet(offset) ||
-        readWordInto(idx, wordBuf, sizeof(wordBuf)) < 0) {
-      return false;
-    }
-    if (cistrcmp(wordBuf, target) < 0) {
-      lo = mid;
-    } else {
-      hi = mid - 1;
-    }
-  }
-
-  if (!readQidxOffset(qidx, lo, startByte) || *startByte >= idxFileSize) return false;
-  if (lo + 1 < sampleCount) {
-    if (!readQidxOffset(qidx, lo + 1, endByte) || *endByte <= *startByte || *endByte > idxFileSize) return false;
-  } else {
-    *endByte = idxFileSize;
-  }
-  if (matchedSample) *matchedSample = lo;
-  return true;
-}
-
-bool Dictionary::resolveScanBounds(const char* csptPath, const char* oftPath, HalFile& src, uint32_t srcFileSize,
-                                   const char* target, uint32_t* startByte, uint32_t* endByte,
-                                   bool startBeforeCaseMatches) {
-  // Try .cspt first (CrossPoint optimized index), fall back to .oft.
-  bool boundsResolved = false;
-  HalFile cspt;
-  if (Storage.openFileForRead("DICT", csptPath, cspt)) {
-    boundsResolved = binarySearchCspt(cspt, target, srcFileSize, startByte, endByte, startBeforeCaseMatches);
-    cspt.close();
-  }
-  if (!boundsResolved) {
-    HalFile oft;
-    if (Storage.openFileForRead("DICT", oftPath, oft)) {
-      findPageBounds(oft, src, srcFileSize, target, startByte, endByte, startBeforeCaseMatches);
-      boundsResolved = true;
-      oft.close();
-    }
-  }
-  return boundsResolved;
-}
-
-void Dictionary::findPageBounds(HalFile& oft, HalFile& src, uint32_t srcFileSize, const char* target,
-                                uint32_t* startByte, uint32_t* endByte, bool startBeforeCaseMatches) {
-  const uint32_t oftFileSize = static_cast<uint32_t>(oft.fileSize());
-  const uint32_t numEntries = (oftFileSize > OFT_HEADER_SIZE) ? (oftFileSize - OFT_HEADER_SIZE) / 4 : 0;
-  const uint32_t numPages = numEntries + 1;  // page 0 is implicit (starts at byte 0 in src)
-
-  if (numEntries == 0) {
-    // No OFT entries — entire source file is one page
-    *startByte = 0;
-    *endByte = srcFileSize;
-    return;
-  }
-
-  // Returns the byte offset in src where page K begins.
-  // Page 0 always starts at 0; page K>0 is stored in OFT entry K-1 (LE uint32).
-  auto pageStart = [&](uint32_t k) -> uint32_t {
-    if (k == 0) return 0;
-    oft.seekSet(OFT_HEADER_SIZE + (k - 1) * 4);
-    uint8_t raw[4];
-    if (oft.read(raw, 4) != 4) return srcFileSize;
-    uint32_t val;
-    memcpy(&val, raw, 4);  // little-endian on ESP32-C3
-    return val;
-  };
-
-  // Binary search: find the last page whose first word <= target
-  uint32_t lo = 0, hi = numPages - 1;
-  while (lo < hi) {
-    uint32_t mid = lo + (hi - lo + 1) / 2;
-    uint32_t midStart = pageStart(mid);
-    src.seekSet(midStart);
-    int len = readWordInto(src, wordBuf, sizeof(wordBuf));
-    const int cmp = len < 0 ? 1 : cistrcmp(wordBuf, target);
-    if (cmp > 0 || (startBeforeCaseMatches && cmp == 0)) {
-      hi = mid - 1;
-    } else {
-      lo = mid;
-    }
-  }
-
-  *startByte = pageStart(lo);
-  *endByte = (lo + 1 < numPages) ? pageStart(lo + 1) : srcFileSize;
-}
-
-// ---------------------------------------------------------------------------
 // Reading helpers
 // ---------------------------------------------------------------------------
 
@@ -783,21 +761,12 @@ std::string Dictionary::readLocatedDefinition(const DictLocation& location, cons
   const DictInfo info = readInfo(location.folderPath.c_str());
   const DictDefinitionSlice slice = resolveDefinitionSlice(location, info);
   if (!slice.found) return "";
-  return readDefinition(slice.folderPath, slice.offset, std::min(slice.size, maxBytes));
-}
-
-std::string Dictionary::readDefinition(const std::string& folderPath, uint32_t offset, uint32_t size) {
   HalFile dict;
-  if (!Storage.openFileForRead("DICT", DictPaths(folderPath).dict().c_str(), dict)) return "";
-
-  dict.seekSet(offset);
-
+  if (!Storage.openFileForRead("DICT", DictPaths(slice.folderPath).dict().c_str(), dict)) return "";
+  const uint32_t size = std::min(slice.size, maxBytes);
   std::string def(size, '\0');
-  int bytesRead = dict.read(reinterpret_cast<uint8_t*>(&def[0]), size);
-  dict.close();
-
-  if (bytesRead < 0) return "";
-  if (static_cast<uint32_t>(bytesRead) < size) def.resize(bytesRead);
+  const int bytesRead = dict.seekSet(slice.offset) ? dict.read(def.data(), size) : 0;
+  def.resize(bytesRead > 0 ? static_cast<size_t>(bytesRead) : 0);
   return def;
 }
 
@@ -806,11 +775,12 @@ DictDefinitionSlice Dictionary::resolveDefinitionSlice(const DictLocation& locat
   slice.folderPath = location.folderPath;
   if (!location.found || location.folderPath.empty() || location.size == 0) return slice;
 
-  const uint32_t entryEnd = location.offset + location.size;
-  if (entryEnd < location.offset) return slice;
-
   HalFile dict;
   if (!Storage.openFileForRead("DICT", DictPaths(location.folderPath).dict().c_str(), dict)) return slice;
+  // A half-copied .dict ends before the entry does.
+  const uint32_t dictSize = static_cast<uint32_t>(dict.fileSize());
+  if (location.offset >= dictSize) return slice;
+  const uint32_t entryEnd = location.offset + std::min(location.size, dictSize - location.offset);
 
   auto setSlice = [&](uint32_t offset, uint32_t size, char type) {
     slice.offset = offset;
@@ -828,7 +798,6 @@ DictDefinitionSlice Dictionary::resolveDefinitionSlice(const DictLocation& locat
         uint32_t size = readTextFieldSize(dict, pos, entryEnd - pos);
         if (size == 0 && pos < entryEnd) size = entryEnd - pos;
         setSlice(pos, size, type);
-        dict.close();
         return slice;
       }
       if ((type == 'W' || type == 'P') && skipResourceField(dict, &pos, entryEnd)) continue;
@@ -846,7 +815,6 @@ DictDefinitionSlice Dictionary::resolveDefinitionSlice(const DictLocation& locat
       if (isTextDefinitionType(type)) {
         const uint32_t size = readTextFieldSize(dict, pos, entryEnd - pos);
         setSlice(pos, size, type);
-        dict.close();
         return slice;
       }
       if ((type == 'W' || type == 'P') && skipResourceField(dict, &pos, entryEnd)) continue;
@@ -856,183 +824,32 @@ DictDefinitionSlice Dictionary::resolveDefinitionSlice(const DictLocation& locat
 
   // Fallback for dictionaries without usable .ifo metadata: preserve the old
   // behavior and render the raw range as plain text.
-  setSlice(location.offset, location.size, 'm');
-  dict.close();
+  setSlice(location.offset, entryEnd - location.offset, 'm');
   return slice;
 }
 
 // ---------------------------------------------------------------------------
-// Locate (index search only — no definition read, zero RAM growth)
+// Lookup
 // ---------------------------------------------------------------------------
 
-bool Dictionary::openLookupSession(LookupSession& session, const char* cachePath) {
-  session.folderPath = readDictPath(cachePath);
-  if (session.folderPath.empty()) return false;
-
-  const DictPaths paths(session.folderPath);
-  const DictInfo info = readInfo(session.folderPath.c_str());
-  session.suffixBytes = idxEntrySuffixBytes(info);
-  session.germanSource = GermanStemmer::isGermanSource(info.lang, info.bookname, session.folderPath.c_str());
-  const std::string idxPath = paths.idx();
-  if (!Storage.openFileForRead("DICT", idxPath.c_str(), session.idx)) {
-    LOG_ERR("DICT", "Failed to open index %s", idxPath.c_str());
-    return false;
-  }
-  session.idxFileSize = static_cast<uint32_t>(session.idx.fileSize());
-
-  if (session.suffixBytes == 8) {
-    const std::string csptPath = paths.idxOftCspt();
-    if (Storage.openFileForRead("DICT", csptPath.c_str(), session.accelerator)) {
-      uint8_t header[CSPT_HEADER_SIZE];
-      const bool headerRead = session.accelerator.seekSet(0) &&
-                              session.accelerator.read(header, sizeof(header)) == static_cast<int>(sizeof(header));
-      uint32_t entryCount = 0;
-      if (headerRead) memcpy(&entryCount, header + 8, sizeof(entryCount));
-      const uint8_t prefixLen = headerRead ? header[5] : 0;
-      const uint64_t requiredSize = static_cast<uint64_t>(CSPT_HEADER_SIZE) +
-                                    static_cast<uint64_t>(entryCount) * (static_cast<uint32_t>(prefixLen) + 4U);
-      if (headerRead && memcmp(header, CSPT_MAGIC, sizeof(CSPT_MAGIC)) == 0 && header[4] == CSPT_VERSION &&
-          prefixLen > 0 && prefixLen <= 128 && requiredSize <= session.accelerator.fileSize()) {
-        session.acceleratorKind = LookupAccelerator::Cspt;
-        return true;
-      }
-      session.accelerator.close();
-    }
-
-    const std::string oftPath = paths.idxOft();
-    if (Storage.openFileForRead("DICT", oftPath.c_str(), session.accelerator)) {
-      session.acceleratorKind = LookupAccelerator::Oft;
-      return true;
-    }
-  }
-
-  const std::string qidxPath = paths.quickIdx();
-  if (Storage.openFileForRead("DICT", qidxPath.c_str(), session.accelerator)) {
-    const QidxHeader header = readQidxHeader(session.accelerator, session.idxFileSize);
-    if (header.valid && header.sampleCount > 0) {
-      session.qidxSampleCount = header.sampleCount;
-      session.acceleratorKind = LookupAccelerator::QuickIndex;
-    } else {
-      session.accelerator.close();
-    }
-  }
-  return true;
-}
-
-void Dictionary::closeLookupSession(LookupSession& session) {
-  session.accelerator.close();
-  session.idx.close();
-}
-
-DictLocation Dictionary::locateInSession(LookupSession& session, const std::string& word,
-                                         const DictLookupCallbacks& cbs) {
-  DictLocation result;
-  uint32_t startByte = 0;
-  uint32_t endByte = session.idxFileSize;
-
-  switch (session.acceleratorKind) {
-    case LookupAccelerator::Cspt:
-      if (!binarySearchCspt(session.accelerator, word.c_str(), session.idxFileSize, &startByte, &endByte, true)) {
-        // A structurally valid but unreadable .cspt should degrade to .oft for
-        // this and later probes, matching the single-locate fallback order.
-        session.accelerator.close();
-        const std::string oftPath = DictPaths(session.folderPath).idxOft();
-        if (Storage.openFileForRead("DICT", oftPath.c_str(), session.accelerator)) {
-          session.acceleratorKind = LookupAccelerator::Oft;
-          findPageBounds(session.accelerator, session.idx, session.idxFileSize, word.c_str(), &startByte, &endByte,
-                         true);
-        } else {
-          session.acceleratorKind = LookupAccelerator::None;
-        }
-      }
-      break;
-    case LookupAccelerator::Oft:
-      findPageBounds(session.accelerator, session.idx, session.idxFileSize, word.c_str(), &startByte, &endByte, true);
-      break;
-    case LookupAccelerator::QuickIndex:
-      if (!binarySearchQuickIndex(session.accelerator, session.idx, session.qidxSampleCount, word.c_str(),
-                                  session.idxFileSize, &startByte, &endByte)) {
-        session.accelerator.close();
-        session.acceleratorKind = LookupAccelerator::None;
-        startByte = 0;
-        endByte = session.idxFileSize;
-      }
-      break;
-    case LookupAccelerator::None:
-      break;
-  }
-
-  if (cbs.onProgress) cbs.onProgress(cbs.ctx, 70);
-
-  if (!session.idx.seekSet(startByte)) {
-    LOG_ERR("DICT", "Failed to seek index %s", session.folderPath.c_str());
-    result.readError = true;
-    return result;
-  }
-
-  // The start bound deliberately precedes any case-equivalent samples. Scan
-  // until lexical order passes the target so a match exactly on the next
-  // accelerator boundary is included too.
-  while (static_cast<uint32_t>(session.idx.position()) < session.idxFileSize) {
-    if (cbs.shouldCancel && cbs.shouldCancel(cbs.ctx)) {
-      return result;
-    }
-
-    int len = readWordInto(session.idx, wordBuf, sizeof(wordBuf));
-    if (len < 0) {
-      // The loop already guards normal EOF with position() < fileSize(), so a
-      // failed read here means a truncated or unreadable index.
-      LOG_ERR("DICT", "Failed reading index entry from %s", session.folderPath.c_str());
-      result.readError = true;
-      break;
-    }
-
-    uint8_t suffix[12];
-    if (session.idx.read(suffix, session.suffixBytes) != session.suffixBytes) {
-      LOG_ERR("DICT", "Truncated index entry in %s", session.folderPath.c_str());
-      result.readError = true;
-      break;
-    }
-
-    int cmp = cistrcmp(wordBuf, word.c_str());
-    if (cmp == 0) {
-      if (session.suffixBytes == 12 && readBigEndian32(suffix) != 0) {
-        LOG_ERR("DICT", "64-bit dictionary offset exceeds supported range");
-        return result;
-      }
-      const uint8_t sizeOffset = session.suffixBytes == 12 ? 8 : 4;
-      const bool exactCase = strcmp(wordBuf, word.c_str()) == 0;
-      if (!result.found || exactCase) {
-        result.exactCase = exactCase;
-        result.headword.assign(wordBuf, static_cast<size_t>(len));
-        result.offset = session.suffixBytes == 12 ? readBigEndian32(suffix + 4) : readBigEndian32(suffix);
-        result.size = readBigEndian32(suffix + sizeOffset);
-        result.found = true;
-      }
-      if (exactCase) {
-        if (cbs.onProgress) cbs.onProgress(cbs.ctx, 100);
-        return result;
-      }
-      continue;
-    }
-
-    if (cmp > 0) break;
-  }
-
-  if (cbs.onProgress) cbs.onProgress(cbs.ctx, 100);
-  return result;
+bool Dictionary::prepareQuickIndex(const DictLookupCallbacks& cbs, const char* cachePath) {
+  bool readError = false;
+  const auto session = openLookupSession(cachePath, true, &readError);
+  if (!session) return false;
+  const bool idxReady = session->idx.hasSamples() || session->idx.buildSamples(cbs);
+  const bool synReady = !session->syn || session->syn->hasSamples() || session->syn->buildSamples(cbs);
+  return idxReady && synReady;
 }
 
 DictLocation Dictionary::locate(const std::string& word, const DictLookupCallbacks& cbs, const char* cachePath) {
-  LookupSession session;
-  if (!openLookupSession(session, cachePath)) {
-    DictLocation result;
-    result.readError = !session.folderPath.empty();
-    return result;
+  bool readError = false;
+  DictLocation result;
+  if (const auto session = openLookupSession(cachePath, false, &readError)) {
+    result = locateHeadword(*session, word, cbs);
+    result.folderPath = session->folderPath;
+  } else {
+    result.readError = readError;
   }
-  DictLocation result = locateInSession(session, word, cbs);
-  result.folderPath = session.folderPath;
-  closeLookupSession(session);
   return result;
 }
 
@@ -1042,7 +859,8 @@ DictLocation Dictionary::locateWithStemVariants(const std::string& word, bool* m
   // (a word chosen by hand with Switch Dictionary keeps its own override).
   if (!lookupDictPathOverrideActive && WordForms::isArabicScript(word)) {
     const std::string persian = readLanguageDictPath("fa");
-    if (!persian.empty() && persian != readConfiguredDictPath(cachePath)) {
+    if (!persian.empty() && persian != readConfiguredDictPath(cachePath) &&
+        Storage.exists(DictPaths(persian).idx().c_str())) {
       setLookupDictPathOverride(persian.c_str());
       DictLocation result = locateWithStemVariants(word, matchedStem, cbs, cachePath);
       clearLookupDictPathOverride();
@@ -1050,387 +868,106 @@ DictLocation Dictionary::locateWithStemVariants(const std::string& word, bool* m
     }
   }
   if (matchedStem) *matchedStem = false;
-  LookupSession session;
-  if (!openLookupSession(session, cachePath)) {
+  bool readError = false;
+  const auto session = openLookupSession(cachePath, true, &readError);
+  if (!session) {
     DictLocation result;
-    result.readError = !session.folderPath.empty();
+    result.readError = readError;
     return result;
   }
 
-  DictLocation result = locateInSession(session, word, cbs);
-  const auto cancelled = [&cbs]() { return cbs.shouldCancel && cbs.shouldCancel(cbs.ctx); };
-  // The dictionary's own list of word forms knows "nodes" is "node" and "ging"
-  // is "gehen", so it is asked before any guessed base form. It also wins over
-  // an entry that matches only with other capitals: "cats" is "cat", not the
-  // abbreviation "CATS", and "kamen" is "kommen", not the town "Kamen".
-  const bool onlyOtherCase = result.found && !result.exactCase;
-  if ((!result.found || onlyOtherCase) && !result.readError && !cancelled() &&
-      Storage.exists(DictPaths(session.folderPath).syn().c_str())) {
-    result.altFormsTried = true;
-    const std::string canonical = resolveAltForm(word, cachePath);
-    if (!canonical.empty() && canonical != word) {
-      DictLocation alt = locateInSession(session, canonical, cbs);
-      if (alt.found || (alt.readError && !onlyOtherCase)) {
-        alt.altFormsTried = true;
-        alt.matchedAltForm = alt.found;
-        result = std::move(alt);
+  const auto finished = [&cbs](const DictLocation& at) {
+    return at.found || at.readError || (cbs.shouldCancel && cbs.shouldCancel(cbs.ctx));
+  };
+  DictLocation result = locateWordOrForm(*session, word, cbs);
+  if (!finished(result)) {
+    std::vector<std::string> tried = spellings(word, session->germanSource);
+    for (const std::string& spelling : tried) {
+      result = locateWordOrForm(*session, spelling, cbs);
+      if (finished(result)) break;
+    }
+    tried.insert(tried.begin(), word);
+    const size_t spellingCount = tried.size();
+    for (size_t i = 0; i < spellingCount && !finished(result); ++i) {
+      for (std::string& form : baseForms(tried[i], session->germanSource)) {
+        if (std::find(tried.begin(), tried.end(), form) != tried.end()) continue;
+        result = locateHeadword(*session, form, cbs);
+        if (finished(result)) break;
+        tried.push_back(std::move(form));
       }
     }
+    if (matchedStem) *matchedStem = result.found;
   }
-  if (!result.found && !result.readError && !cancelled()) {
-    const auto stemsOf = [&session](const std::string& w) {
-      if (session.germanSource) return GermanStemmer::variants(w);
-      if (WordForms::isArabicScript(w)) return WordForms::persian(w);
-      return getStemVariants(w);
-    };
-
-    // Spelling repairs tried before stemming:
-    //  - "don’t" -> "don't": headwords use the ASCII apostrophe.
-    //  - "Geschwin-digkeit" -> "Geschwindigkeit": a word split across lines
-    //    with a hyphen typed into the book text (common in converted PDFs).
-    std::string repaired = word;
-    for (size_t pos = 0; (pos = repaired.find("\xE2\x80\x99", pos)) != std::string::npos;) {
-      repaired.replace(pos, 3, 1, '\'');
-    }
-    repaired.erase(std::remove(repaired.begin(), repaired.end(), '-'), repaired.end());
-
-    std::vector<std::string> stems;
-    // The index compare folds A-Z only: "École" or "Привет" at the start of a sentence
-    // needs its lowercase form. The German stemmer has its own rule for this.
-    const std::string lowered = session.germanSource ? word : utf8ToLower(word);
-    if (lowered != word) {
-      stems.push_back(lowered);
-      if (Storage.exists(DictPaths(session.folderPath).syn().c_str())) {
-        std::string canonical = resolveAltForm(lowered, cachePath);
-        if (!canonical.empty()) stems.push_back(std::move(canonical));
-      }
-      for (auto& stem : stemsOf(lowered)) stems.push_back(std::move(stem));
-    }
-    if (repaired != word && !repaired.empty()) stems.push_back(repaired);
-    for (auto& stem : stemsOf(word)) stems.push_back(std::move(stem));
-    if (repaired != word && !repaired.empty()) {
-      for (auto& stem : stemsOf(repaired)) stems.push_back(std::move(stem));
-    }
-    const bool altFormsTried = result.altFormsTried;
-    for (const auto& stem : stems) {
-      result = locateInSession(session, stem, cbs);
-      result.altFormsTried = altFormsTried;
-      if (result.found) {
-        if (matchedStem) *matchedStem = true;
-        break;
-      }
-      if (result.readError || cancelled()) break;
-    }
-  }
-
-  result.folderPath = session.folderPath;
-  closeLookupSession(session);
+  result.folderPath = session->folderPath;
   return result;
 }
 
 // ---------------------------------------------------------------------------
-// Lookup (convenience wrapper — locate + read into string)
+// Similar words
 // ---------------------------------------------------------------------------
 
-std::string Dictionary::lookup(const std::string& word, const DictLookupCallbacks& cbs, const char* cachePath) {
-  auto loc = locate(word, cbs, cachePath);
-  if (!loc.found) return "";
-  const DictInfo info = readInfo(loc.folderPath.c_str());
-  const DictDefinitionSlice slice = resolveDefinitionSlice(loc, info);
-  if (!slice.found) return "";
-  return readDefinition(slice.folderPath, slice.offset, slice.size);
-}
-
-// ---------------------------------------------------------------------------
-// Alternate-form lookup (.syn)
-// ---------------------------------------------------------------------------
-
-// Resolve the word at 0-based ordinal in .idx using .idx.oft for fast page seek.
-std::string Dictionary::wordAtOrdinal(const std::string& folderPath, uint32_t ordinal) {
-  DictPaths dp(folderPath);
-  const DictInfo info = readInfo(folderPath.c_str());
-  const uint8_t suffixBytes = idxEntrySuffixBytes(info);
-  HalFile idx;
-  if (!Storage.openFileForRead("DICT", dp.idx().c_str(), idx)) return "";
-
-  const uint32_t pageNum = ordinal / OFT_STRIDE;
-  const uint32_t withinPage = ordinal % OFT_STRIDE;
-  uint32_t pageStartByte = 0;
-  uint32_t entriesToSkip = ordinal;
-
-  if (suffixBytes == 8 && pageNum > 0) {
-    HalFile oft;
-    if (Storage.openFileForRead("DICT", dp.idxOft().c_str(), oft)) {
-      oft.seekSet(OFT_HEADER_SIZE + (pageNum - 1) * 4);
-      uint8_t raw[4];
-      if (oft.read(raw, 4) == 4) memcpy(&pageStartByte, raw, 4);  // LE uint32
-      oft.close();
-      entriesToSkip = withinPage;
-    }
-  }
-
-  idx.seekSet(pageStartByte);
-
-  // Skip entries to reach the target. With a usable .idx.oft this is at most
-  // 31 entries; otherwise fall back to a full ordinal scan.
-  for (uint32_t i = 0; i < entriesToSkip; i++) {
-    if (readWordInto(idx, wordBuf, sizeof(wordBuf)) < 0) {
-      idx.close();
-      return "";
-    }
-    uint8_t skip[12];
-    if (idx.read(skip, suffixBytes) != suffixBytes) {
-      idx.close();
-      return "";
-    }
-  }
-
-  int len = readWordInto(idx, wordBuf, sizeof(wordBuf));
-  idx.close();
-  if (len < 0) return "";
-  return std::string(wordBuf, static_cast<size_t>(len));
-}
-
-std::string Dictionary::resolveAltForm(const std::string& word, const char* cachePath) {
-  std::string folderPath = readDictPath(cachePath);
-  if (folderPath.empty()) return "";
-
-  DictPaths dp(folderPath);
-  if (!Storage.exists(dp.syn().c_str())) return "";
-
-  HalFile syn;
-  if (!Storage.openFileForRead("DICT", dp.syn().c_str(), syn)) return "";
-
-  const uint32_t synFileSize = static_cast<uint32_t>(syn.fileSize());
-  uint32_t startByte = 0;
-  uint32_t endByte = synFileSize;
-
-  resolveScanBounds(dp.synOftCspt().c_str(), dp.synOft().c_str(), syn, synFileSize, word.c_str(), &startByte, &endByte,
-                    true);
-
-  syn.seekSet(startByte);
-
-  bool fallbackFound = false;
-  uint32_t fallbackIdx = 0;
-  // As with .idx lookup, include a case-equivalent entry that begins exactly
-  // on the next accelerator boundary.
-  while (static_cast<uint32_t>(syn.position()) < synFileSize) {
-    int len = readWordInto(syn, wordBuf, sizeof(wordBuf));
-    if (len < 0) break;
-
-    uint8_t idxBuf[4];
-    if (syn.read(idxBuf, 4) != 4) break;
-
-    int cmp = cistrcmp(wordBuf, word.c_str());
-    if (cmp == 0) {
-      // Big-endian original word index in .idx
-      uint32_t originalIdx = (static_cast<uint32_t>(idxBuf[0]) << 24) | (static_cast<uint32_t>(idxBuf[1]) << 16) |
-                             (static_cast<uint32_t>(idxBuf[2]) << 8) | static_cast<uint32_t>(idxBuf[3]);
-      if (strcmp(wordBuf, word.c_str()) == 0) {
-        syn.close();
-        return wordAtOrdinal(folderPath, originalIdx);
-      }
-      if (!fallbackFound) {
-        fallbackFound = true;
-        fallbackIdx = originalIdx;
-      }
-      continue;
-    }
-
-    if (cmp > 0) break;
-  }
-
-  syn.close();
-  return fallbackFound ? wordAtOrdinal(folderPath, fallbackIdx) : "";
-}
-
-// ---------------------------------------------------------------------------
-// Stemming
-// ---------------------------------------------------------------------------
-
-std::vector<std::string> Dictionary::getStemVariants(const std::string& word) {
-  // English morphology only: non-ASCII words would get meaningless variants.
-  if (std::any_of(word.begin(), word.end(), [](const unsigned char c) { return c >= 0x80; })) return {};
-  return WordForms::english(word);
-}
-
-// ---------------------------------------------------------------------------
-// Fuzzy search (zero persistent RAM — uses findPageBounds for neighbourhood)
-// ---------------------------------------------------------------------------
-
-int Dictionary::editDistance(const std::string& a, const std::string& b, int maxDist, int* dp) {
-  int m = static_cast<int>(a.size());
-  int n = static_cast<int>(b.size());
+namespace {
+int editDistance(const std::string_view a, const std::string_view b, const int maxDist, int* dp) {
+  const int m = static_cast<int>(a.size());
+  const int n = static_cast<int>(b.size());
   if (std::abs(m - n) > maxDist) return maxDist + 1;
-
   for (int j = 0; j <= n; j++) dp[j] = j;
-
   for (int i = 1; i <= m; i++) {
     int prev = dp[0];
     dp[0] = i;
     int rowMin = dp[0];
     for (int j = 1; j <= n; j++) {
-      int temp = dp[j];
-      if (a[i - 1] == b[j - 1]) {
-        dp[j] = prev;
-      } else {
-        dp[j] = 1 + std::min({prev, dp[j], dp[j - 1]});
-      }
-      prev = temp;
-      if (dp[j] < rowMin) rowMin = dp[j];
+      const int above = dp[j];
+      dp[j] = a[i - 1] == b[j - 1] ? prev : 1 + std::min({prev, dp[j], dp[j - 1]});
+      prev = above;
+      rowMin = std::min(rowMin, dp[j]);
     }
     if (rowMin > maxDist) return maxDist + 1;
   }
   return dp[n];
 }
+}  // namespace
 
 std::vector<std::string> Dictionary::findSimilar(const std::string& word, int maxResults, const char* cachePath) {
-  std::string folderPath = readDictPath(cachePath);
-  if (folderPath.empty()) return {};
+  bool readError = false;
+  const auto session = openLookupSession(cachePath, false, &readError);
+  // This runs on the main task: without samples the whole list would have to be read, which takes
+  // minutes on a large dictionary and looks like a freeze.
+  if (!session || !session->idx.hasSamples()) return {};
+  WordList& idx = session->idx;
 
-  const DictInfo info = readInfo(folderPath.c_str());
-  const uint8_t suffixBytes = idxEntrySuffixBytes(info);
-  DictPaths dp(folderPath);
-  HalFile idx;
-  if (!Storage.openFileForRead("DICT", dp.idx().c_str(), idx)) return {};
+  // About 256 entries on each side of where the word would be.
+  uint32_t sample = 0;
+  uint32_t start = 0;
+  uint32_t end = idx.size();
+  if (!idx.lastSampleBefore(word.c_str(), &sample)) return {};
+  const uint32_t radius = std::max<uint32_t>(1, 256 / idx.stride());
+  if (!idx.sampleStart(sample > radius ? sample - radius : 0, &start)) return {};
+  if (sample + radius + 1 < idx.sampleCount() && !idx.sampleStart(sample + radius + 1, &end)) return {};
 
-  const uint32_t idxFileSize = static_cast<uint32_t>(idx.fileSize());
-  uint32_t centerStart = 0;
-  uint32_t centerEnd = idxFileSize;
-
-  HalFile oft;
-  const bool hasOft = suffixBytes == 8 && Storage.openFileForRead("DICT", dp.idxOft().c_str(), oft);
-  HalFile qidx;
-  QidxHeader qidxHeader;
-  uint32_t qidxSample = 0;
-  bool hasQidx = false;
-
-  if (hasOft) {
-    findPageBounds(oft, idx, idxFileSize, word.c_str(), &centerStart, &centerEnd);
-  } else if (Storage.openFileForRead("DICT", dp.quickIdx().c_str(), qidx)) {
-    qidxHeader = readQidxHeader(qidx, idxFileSize);
-    hasQidx = qidxHeader.valid && qidxHeader.sampleCount > 0 &&
-              binarySearchQuickIndex(qidx, idx, qidxHeader.sampleCount, word.c_str(), idxFileSize, &centerStart,
-                                     &centerEnd, &qidxSample);
-    if (!hasQidx) qidx.close();
-  }
-
-  if (!hasOft && !hasQidx) {
-    // Suggestion generation runs on the main activity task. A full .idx scan
-    // here blocks input for minutes on large dictionaries, making the device
-    // appear frozen. Direct lookup remains available without an accelerator.
-    LOG_DBG("DICT", "Skipping suggestions: no usable index accelerator");
-    idx.close();
-    return {};
-  }
-
-  // Extend the OFT scan window by ±7 pages around the found neighbourhood.
-  // A QIDX sample already spans 256 entries, so one adjacent sample on either
-  // side provides a similarly bounded fuzzy-search window.
-  const uint32_t pageSize = (centerEnd > centerStart) ? (centerEnd - centerStart) : 1;
-  static constexpr uint32_t PAGE_RADIUS = 7;
-  uint32_t scanStart = (centerStart > PAGE_RADIUS * pageSize) ? (centerStart - PAGE_RADIUS * pageSize) : 0;
-  uint32_t scanEnd = std::min(idxFileSize, centerEnd + PAGE_RADIUS * pageSize);
-
-  if (hasOft) {
-    // Snap scanStart back to the page boundary containing it. OFT entries are
-    // monotonically increasing byte offsets, so binary-search for the largest
-    // entry <= scanStart instead of walking (and seeking) every entry.
-    const uint32_t oftFileSize = static_cast<uint32_t>(oft.fileSize());
-    const uint32_t numEntries = (oftFileSize > OFT_HEADER_SIZE) ? (oftFileSize - OFT_HEADER_SIZE) / 4 : 0;
-
-    auto readEntry = [&oft](uint32_t i) -> uint32_t {
-      oft.seekSet(OFT_HEADER_SIZE + i * 4);
-      uint8_t raw[4];
-      if (oft.read(raw, 4) != 4) return 0;
-      uint32_t entryVal;
-      memcpy(&entryVal, raw, 4);
-      return entryVal;
-    };
-
-    uint32_t snappedStart = 0;
-    uint32_t lo = 0;
-    uint32_t hi = numEntries;  // search [lo, hi)
-    while (lo < hi) {
-      const uint32_t mid = lo + (hi - lo) / 2;
-      const uint32_t entryVal = readEntry(mid);
-      if (entryVal <= scanStart) {
-        snappedStart = entryVal;
-        lo = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
-    oft.close();
-
-    idx.seekSet(snappedStart);
-  } else {
-    uint32_t adjacentOffset = 0;
-    if (qidxSample > 0 && readQidxOffset(qidx, qidxSample - 1, &adjacentOffset) && adjacentOffset < centerStart) {
-      scanStart = adjacentOffset;
-    } else {
-      scanStart = centerStart;
-    }
-    if (qidxSample + 2 < qidxHeader.sampleCount) {
-      if (readQidxOffset(qidx, qidxSample + 2, &adjacentOffset) && adjacentOffset > centerEnd &&
-          adjacentOffset <= idxFileSize) {
-        scanEnd = adjacentOffset;
-      } else {
-        scanEnd = centerEnd;
-      }
-    } else {
-      scanEnd = idxFileSize;
-    }
-    qidx.close();
-    idx.seekSet(scanStart);
-  }
-
-  int maxDist = std::max(2, static_cast<int>(word.size()) / 3 + 1);
-  auto editDistanceScratch = makeUniqueNoThrow<int[]>(word.size() + 1);
-  if (!editDistanceScratch) {
+  const int maxDist = std::max(2, static_cast<int>(word.size()) / 3 + 1);
+  const auto scratch = makeUniqueNoThrow<int[]>(word.size() + 1);
+  if (!scratch) {
     LOG_ERR("DICT", "OOM: edit-distance scratch");
-    idx.close();
     return {};
   }
 
-  // Collect candidate words into one pooled buffer and sort lightweight
-  // {offset, distance} records — avoids a heap std::string per candidate.
-  std::string pool;
-  pool.reserve(256);
-  struct Candidate {
-    uint16_t offset;
-    uint16_t distance;
-  };
-  std::vector<Candidate> candidates;
-  candidates.reserve(static_cast<size_t>(maxResults) * 4);
-
-  while (static_cast<uint32_t>(idx.position()) < scanEnd) {
-    int len = readWordInto(idx, wordBuf, sizeof(wordBuf));
-    if (len < 0) break;
-
-    uint8_t skip[12];
-    if (idx.read(skip, suffixBytes) != suffixBytes) break;
-
-    if (len == 0) continue;
-    if (cistrcmp(wordBuf, word.c_str()) == 0) continue;
-
-    int dist = editDistance(wordBuf, word, maxDist, editDistanceScratch.get());
-    if (dist <= maxDist) {
-      if (pool.size() + static_cast<size_t>(len) + 1 > 0xFFFF) break;
-      const uint16_t offset = TextPool::append(pool, wordBuf, static_cast<size_t>(len));
-      candidates.push_back({offset, static_cast<uint16_t>(dist)});
-    }
+  // The closest words so far, best first.
+  std::vector<std::pair<int, std::string>> best;
+  best.reserve(static_cast<size_t>(maxResults) + 1);
+  for (idx.seek(start); idx.position() < end && idx.next();) {
+    if (idx.word[0] == '\0' || compareFolded(idx.word, word.c_str()) == 0) continue;
+    const int limit = static_cast<int>(best.size()) < maxResults ? maxDist : best.back().first - 1;
+    const int distance = editDistance(idx.word, word, limit, scratch.get());
+    if (distance > limit) continue;
+    const auto at = std::upper_bound(best.begin(), best.end(), distance,
+                                     [](const int d, const auto& other) { return d < other.first; });
+    best.emplace(at, distance, idx.word);
+    if (static_cast<int>(best.size()) > maxResults) best.pop_back();
   }
-
-  idx.close();
-
-  std::sort(candidates.begin(), candidates.end(),
-            [](const Candidate& a, const Candidate& b) { return a.distance < b.distance; });
 
   std::vector<std::string> results;
-  results.reserve(static_cast<size_t>(maxResults));
-  for (size_t i = 0; i < candidates.size() && static_cast<int>(results.size()) < maxResults; i++) {
-    results.emplace_back(pool.data() + candidates[i].offset);
-  }
+  results.reserve(best.size());
+  for (auto& [distance, similar] : best) results.push_back(std::move(similar));
   return results;
 }

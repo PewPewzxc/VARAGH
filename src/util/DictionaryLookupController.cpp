@@ -35,8 +35,8 @@ DictionaryLookupController::DictionaryLookupController(GfxRenderer& renderer, Ma
       allowCreateClipping_(allowCreateClipping)
 #if CROSSINK_APP_CAP_TOUCH
       ,
-      altFormUiTarget(makeUiTarget(renderer)),
-      altFormUiApp(altFormUiTarget, altFormUiTarget.deviceContext())
+      notFoundUiTarget(makeUiTarget(renderer)),
+      notFoundUiApp(notFoundUiTarget, notFoundUiTarget.deviceContext())
 #endif
 {
 }
@@ -74,7 +74,6 @@ void DictionaryLookupController::startLookup(const std::string& word, bool recor
   pendingPhraseFallback_.clear();
   foundWord.clear();
   foundLocation = DictLocation{};
-  lookupProgress = 0;
   lookupDone = false;
   lookupCancelled = false;
   lookupCancelRequested = false;
@@ -88,17 +87,9 @@ void DictionaryLookupController::startLookup(const std::string& word, bool recor
     for (const auto& entry : installed.getEntries()) otherDictionaries_.push_back(entry.basePath);
   }
   state = LookupState::LookingUp;
-  // CLEANUP: on Auto-only commit, delete only this line (gate below stays — it's the Auto check)
-  if (lookupToastEnabled_ && shouldShowPopup()) {
-    // Toast overlay: draw popup directly over whatever the user is currently viewing.
-    // RenderLock serializes against the render task — without it, a prior requestUpdate()
-    // (e.g. from navigation) may still be mid-refresh, and concurrent framebuffer / SPI
-    // access from two tasks crashes the e-ink driver.
-    RenderLock lock;
-    GUI.drawPopup(renderer, tr(STR_DICT_LOOKING_UP));  // refreshes the screen itself
-  } else if (!lookupToastEnabled_) {
-    owner.requestUpdate();
-  }
+  lookupStartedMs_ = millis();
+  popupPending_ = lookupToastEnabled_;
+  if (!lookupToastEnabled_) owner.requestUpdate();
   if (!DictionaryLookupWorker::instance().start(*this)) {
     showMemoryErrorAndReset();
   }
@@ -113,10 +104,10 @@ void DictionaryLookupController::setNotFound() {
   state = LookupState::NotFound;
 #if CROSSINK_APP_CAP_TOUCH
   if (mappedInput.hasTouch()) {
-    altFormUiReady = false;
-    applySharedUiTheme(altFormUiApp, altFormUiTarget);
+    notFoundUiReady = false;
+    applySharedUiTheme(notFoundUiApp, notFoundUiTarget);
     if (allowCreateClipping_) {
-      altFormUiApp.setScreen(&DictionaryLookupController::altFormPromptScreen, this);
+      notFoundUiApp.setScreen(&DictionaryLookupController::notFoundScreen, this);
     }
   }
 #endif
@@ -162,19 +153,6 @@ DictionaryLookupController::LookupEvent DictionaryLookupController::handleInput(
         return LookupEvent::None;
       }
 
-      // Try alt forms (unless the lookup already asked the .syn list itself)
-      if (shouldOfferAltForms_ && !foundLocation.altFormsTried && Dictionary::hasAltForms(cachePath.c_str())) {
-        altFormWord = lookupWord;
-        state = LookupState::AltFormPrompt;
-#if CROSSINK_APP_CAP_TOUCH
-        altFormUiReady = false;
-        applySharedUiTheme(altFormUiApp, altFormUiTarget);
-        altFormUiApp.setScreen(&DictionaryLookupController::altFormPromptScreen, this);
-#endif
-        owner.requestUpdate();
-        return LookupEvent::None;
-      }
-
       if (onlineFallback_ && !nextIsSuggestion && OnlineDictionary::readyInPlace(cachePath)) {
         return LookupEvent::TryOnline;
       }
@@ -182,6 +160,13 @@ DictionaryLookupController::LookupEvent DictionaryLookupController::handleInput(
       return LookupEvent::None;
     }
 
+    // Most lookups are done before a popup could be on the screen; only a slow one says so.
+    if (popupPending_ && millis() - lookupStartedMs_ > LOOKUP_POPUP_DELAY_MS) {
+      popupPending_ = false;
+      // The render task may still be refreshing the page: two tasks must not draw at once.
+      RenderLock lock;
+      GUI.drawPopup(renderer, tr(STR_DICT_LOOKING_UP));  // refreshes the screen itself
+    }
     // Task still running — check for cancel
     if (!lookupCancelRequested && mappedInput.wasReleased(MappedInputManager::Button::Back)) {
       lookupCancelRequested = true;
@@ -190,65 +175,13 @@ DictionaryLookupController::LookupEvent DictionaryLookupController::handleInput(
     return LookupEvent::None;
   }
 
-  if (state == LookupState::AltFormPrompt) {
-#if CROSSINK_APP_CAP_TOUCH
-    freeink::ui::ActionId touchAction = freeink::ui::NO_ACTION;
-    const bool headerTapped = TouchHeaderBackButton::wasTapped(mappedInput, renderer);
-    if (altFormUiReady && mappedInput.hasTouch()) {
-      const auto event = altFormUiApp.route(touchSnapshotFrom(mappedInput));
-      if (altFormUiApp.invalidated()) owner.requestUpdate();
-      touchAction = event.action;
-    }
-#endif
-    if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)
-#if CROSSINK_APP_CAP_TOUCH
-        || touchAction == ACTION_ALT_FORM_YES
-#endif
-    ) {
-      state = LookupState::Idle;
-      std::string canonical = Dictionary::resolveAltForm(altFormWord, cachePath.c_str());
-      if (!canonical.empty()) {
-        auto loc = Dictionary::locate(canonical, {}, cachePath.c_str());
-        if (loc.found) {
-          foundWord = std::move(loc.headword);
-          foundLocation = std::move(loc);
-          foundStatus = nextIsSuggestion ? FoundStatus::Suggestion : FoundStatus::AltForm;
-          nextIsSuggestion = false;
-          return LookupEvent::FoundDefinition;
-        }
-      }
-      handleLookupFailed();
-      return LookupEvent::None;
-    }
-    if (mappedInput.wasReleased(MappedInputManager::Button::Back)
-#if CROSSINK_APP_CAP_TOUCH
-        || headerTapped || touchAction == ACTION_ALT_FORM_NO
-#endif
-    ) {
-      state = LookupState::Idle;
-      nextIsSuggestion = false;
-      // Declining the optional alternate-form lookup completes this lookup.
-      // The word-selection activity treats this the same as dismissing a
-      // not-found result, so it returns to the reader instead of restoring
-      // the selected word underneath the prompt.
-      return LookupEvent::NotFoundDismissedBack;
-    }
-#if CROSSINK_APP_CAP_TOUCH
-    if (allowCreateClipping_ && touchAction == ACTION_CREATE_CLIPPING) {
-      state = LookupState::Idle;
-      return LookupEvent::CreateClipping;
-    }
-#endif
-    return LookupEvent::None;
-  }
-
   if (state == LookupState::NotFound || state == LookupState::ReadError) {
 #if CROSSINK_APP_CAP_TOUCH
     freeink::ui::ActionId touchAction = freeink::ui::NO_ACTION;
     const bool headerTapped = state == LookupState::NotFound && TouchHeaderBackButton::wasTapped(mappedInput, renderer);
-    if (state == LookupState::NotFound && altFormUiReady && mappedInput.hasTouch()) {
-      const auto event = altFormUiApp.route(touchSnapshotFrom(mappedInput));
-      if (altFormUiApp.invalidated()) owner.requestUpdate();
+    if (state == LookupState::NotFound && notFoundUiReady && mappedInput.hasTouch()) {
+      const auto event = notFoundUiApp.route(touchSnapshotFrom(mappedInput));
+      if (notFoundUiApp.invalidated()) owner.requestUpdate();
       touchAction = event.action;
     }
     if (state == LookupState::NotFound && allowCreateClipping_ && touchAction == ACTION_CREATE_CLIPPING) {
@@ -298,17 +231,16 @@ DictionaryLookupController::LookupEvent DictionaryLookupController::handleInput(
 }
 
 #if CROSSINK_APP_CAP_TOUCH
-void DictionaryLookupController::altFormPromptScreen(AltFormUiApp::ScreenType& screen, void* user) {
-  static_cast<DictionaryLookupController*>(user)->buildAltFormPromptScreen(screen);
+void DictionaryLookupController::notFoundScreen(NotFoundUiApp::ScreenType& screen, void* user) {
+  static_cast<DictionaryLookupController*>(user)->buildNotFoundScreen(screen);
 }
 
-void DictionaryLookupController::buildAltFormPromptScreen(AltFormUiApp::ScreenType& screen) {
+void DictionaryLookupController::buildNotFoundScreen(NotFoundUiApp::ScreenType& screen) {
   if (!mappedInput.hasTouch()) return;
 
   const auto& metrics = UITheme::getInstance().getMetrics();
   const auto& theme = screen.theme();
-  const bool isAltForm = state == LookupState::AltFormPrompt;
-  const uint8_t actionCount = isAltForm ? (allowCreateClipping_ ? 3 : 2) : (allowCreateClipping_ ? 2 : 0);
+  const uint8_t actionCount = allowCreateClipping_ ? 2 : 0;
   const int16_t actionHeight = std::max<int16_t>(theme.rowHeight, kDictionarySwitchTouchHeight);
   const int16_t actionGap = theme.spaceMd;
   const int16_t actionBandHeight =
@@ -337,11 +269,7 @@ void DictionaryLookupController::buildAltFormPromptScreen(AltFormUiApp::ScreenTy
     screen.button(button, freeink::ui::Rect{area.x, static_cast<int16_t>(area.y + index * (actionHeight + actionGap)),
                                             area.width, actionHeight});
   };
-  if (isAltForm) {
-    addButton(tr(STR_YES), ACTION_ALT_FORM_YES, false, 0);
-    addButton(tr(STR_NO), ACTION_ALT_FORM_NO, false, 1);
-    if (allowCreateClipping_) addButton(tr(STR_SAVE_CLIPPING), ACTION_CREATE_CLIPPING, true, 2);
-  } else if (allowCreateClipping_) {
+  if (allowCreateClipping_) {
     addButton(tr(STR_SWITCH_DICTIONARY), ACTION_SWITCH_DICTIONARY, false, 0);
     // Second row: [Highlight | Add to...], so the popup keeps its height.
     const int16_t rowY = static_cast<int16_t>(area.y + actionHeight + actionGap);
@@ -362,68 +290,10 @@ bool DictionaryLookupController::render() {
   const auto& metrics = UITheme::getInstance().getMetrics();
 
   if (state == LookupState::LookingUp) {
-    // Popup is drawn inline as a toast in startLookup(); nothing to do from the render task.
+    // A slow lookup draws its popup in handleInput(); nothing to do from the render task.
     // Returning false lets the activity's normal render run (e.g. on cancel, the page repaints
     // which naturally wipes the toast overlay).
     return false;
-  }
-
-  if (state == LookupState::AltFormPrompt) {
-    renderer.clearScreen();
-    const int pageWidth = renderer.getScreenWidth();
-    const Rect header{0, metrics.topPadding, pageWidth, TouchHeaderBackButton::height(metrics, mappedInput)};
-#if CROSSINK_APP_CAP_TOUCH
-    if (mappedInput.hasTouchHardware()) {
-      TouchHeaderBackButton::draw(renderer, altFormUiTarget, header, tr(STR_DICT_SEARCH_ALT_FORMS), true);
-    } else
-#endif
-    {
-      GUI.drawHeader(renderer, header, tr(STR_DICT_SEARCH_ALT_FORMS));
-    }
-    const int promptTop =
-        metrics.topPadding + TouchHeaderBackButton::height(metrics, mappedInput) + metrics.verticalSpacing;
-#if CROSSINK_APP_CAP_TOUCH
-    if (mappedInput.hasTouch()) {
-      const int actionRows = allowCreateClipping_ ? 3 : 2;
-      const auto& theme = altFormUiApp.theme();
-      const int actionHeight = std::max<int>(theme.rowHeight, kDictionarySwitchTouchHeight);
-      const int actionBandHeight = actionHeight * actionRows + theme.spaceMd * (actionRows - 1);
-      const int bottom =
-          renderer.getScreenHeight() - metrics.buttonHintsHeight - theme.spaceLg - actionBandHeight - theme.spaceLg;
-      freeink::ui::TextStyle phraseStyle = altFormUiApp.theme().bodyText;
-      phraseStyle.align = freeink::ui::TextAlign::Center;
-      phraseStyle.maxLines =
-          static_cast<uint8_t>(std::max(1, (bottom - promptTop) / renderer.getLineHeight(UI_10_FONT_ID)));
-      altFormUiTarget.text(
-          freeink::ui::Rect{static_cast<int16_t>(metrics.contentSidePadding), static_cast<int16_t>(promptTop),
-                            static_cast<int16_t>(std::max(1, pageWidth - metrics.contentSidePadding * 2)),
-                            static_cast<int16_t>(std::max(1, bottom - promptTop))},
-          altFormWord.c_str(), phraseStyle);
-    } else
-#endif
-    {
-      // Keep the original alternate-form baseline on button-only devices while
-      // giving multi-word phrases the same wrapped full-screen treatment.
-      const int y = promptTop + renderer.getLineHeight(UI_10_FONT_ID);
-      const int bottom = renderer.getScreenHeight() - metrics.buttonHintsHeight - metrics.verticalSpacing;
-      const Rect textArea{metrics.contentSidePadding, y, std::max(1, pageWidth - metrics.contentSidePadding * 2),
-                          std::max(1, bottom - y)};
-      const int maxLines = std::max(1, textArea.height / renderer.getLineHeight(UI_10_FONT_ID));
-      UITheme::drawCenteredWrappedText(renderer, textArea, UI_10_FONT_ID, y, altFormWord.c_str(), maxLines);
-    }
-#if CROSSINK_APP_CAP_TOUCH
-    if (mappedInput.hasTouch()) {
-      altFormUiReady = false;
-      altFormUiApp.render();
-      altFormUiReady = true;
-    } else
-#endif
-    {
-      const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_CONFIRM), "", "");
-      GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
-    }
-    renderer.displayBuffer(HalDisplay::FAST_REFRESH);
-    return true;
   }
 
   if (state == LookupState::NotFound) {
@@ -434,25 +304,25 @@ bool DictionaryLookupController::render() {
     dictionaryNotFoundTitle(title);
 #if CROSSINK_APP_CAP_TOUCH
     if (mappedInput.hasTouchHardware()) {
-      TouchHeaderBackButton::draw(renderer, altFormUiTarget, header, title, true);
+      TouchHeaderBackButton::draw(renderer, notFoundUiTarget, header, title, true);
       const int y = metrics.topPadding + TouchHeaderBackButton::height(metrics, mappedInput) + metrics.verticalSpacing;
-      const auto& theme = altFormUiApp.theme();
+      const auto& theme = notFoundUiApp.theme();
       const int actionHeight = std::max<int>(theme.rowHeight, kDictionarySwitchTouchHeight);
       const int actionBandHeight = allowCreateClipping_ ? actionHeight * 2 + theme.spaceMd : 0;
       const int bottom = renderer.getScreenHeight() - metrics.buttonHintsHeight - theme.spaceLg - actionBandHeight -
                          (allowCreateClipping_ ? theme.spaceLg : 0);
-      freeink::ui::TextStyle phraseStyle = altFormUiApp.theme().bodyText;
+      freeink::ui::TextStyle phraseStyle = notFoundUiApp.theme().bodyText;
       phraseStyle.align = freeink::ui::TextAlign::Center;
       phraseStyle.maxLines = static_cast<uint8_t>(std::max(1, (bottom - y) / renderer.getLineHeight(UI_10_FONT_ID)));
-      altFormUiTarget.text(
+      notFoundUiTarget.text(
           freeink::ui::Rect{static_cast<int16_t>(metrics.contentSidePadding), static_cast<int16_t>(y),
                             static_cast<int16_t>(std::max(1, pageWidth - metrics.contentSidePadding * 2)),
                             static_cast<int16_t>(std::max(1, bottom - y))},
           lookupWord.c_str(), phraseStyle);
       if (allowCreateClipping_) {
-        altFormUiReady = false;
-        altFormUiApp.render();
-        altFormUiReady = true;
+        notFoundUiReady = false;
+        notFoundUiApp.render();
+        notFoundUiReady = true;
       }
       const auto labels =
           mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_DONE), tr(STR_DICT_SWITCH), "");
@@ -537,7 +407,6 @@ bool DictionaryLookupController::handleConfirmLookup(const WordSelectNavigator& 
 }
 
 void DictionaryLookupController::lookupOrPopup(const std::string& rawWord, const size_t highlightedWordCount) {
-  shouldOfferAltForms_ = highlightedWordCount <= 3;
   // Several selected words are looked up as a phrase first ("ice cream"), each
   // word cleaned of its punctuation; the first word is the fallback.
   std::string phrase;
@@ -623,12 +492,6 @@ void DictionaryLookupController::showReadError() {
   owner.requestUpdate();
 }
 
-void DictionaryLookupController::progressCallback(void* ctx, int percent) {
-  auto* self = static_cast<DictionaryLookupController*>(ctx);
-  self->lookupProgress = percent;
-  // Intentionally no requestUpdate() here — popup is a single static frame.
-}
-
 bool DictionaryLookupController::cancelCallback(void* ctx) {
   return static_cast<DictionaryLookupController*>(ctx)->lookupCancelRequested;
 }
@@ -636,7 +499,6 @@ bool DictionaryLookupController::cancelCallback(void* ctx) {
 void DictionaryLookupController::runLookup() {
   DictLookupCallbacks cbs;
   cbs.ctx = this;
-  cbs.onProgress = &DictionaryLookupController::progressCallback;
   cbs.shouldCancel = &DictionaryLookupController::cancelCallback;
   const std::string dictionaryPath = Dictionary::readDictPath(cachePath.c_str());
   if (!dictionaryPath.empty() && dictionaryPath != preparedQuickIndexPath &&
@@ -678,11 +540,4 @@ void DictionaryLookupController::runLookup() {
   // Don't call requestUpdate(true) here - it triggers an unnecessary e-ink refresh
   // of the word select activity before transitioning to the definition activity.
   // The main loop polls lookupDone every ~10ms, so response time is still fast.
-}
-
-bool DictionaryLookupController::shouldShowPopup() {
-  if (csptEntryCountCached == UINT32_MAX) {
-    csptEntryCountCached = Dictionary::readCsptEntryCount(cachePath.c_str());
-  }
-  return csptEntryCountCached == 0 || csptEntryCountCached > AUTO_POPUP_CSPT_ENTRY_THRESHOLD;
 }

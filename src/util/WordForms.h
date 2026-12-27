@@ -27,6 +27,10 @@ std::vector<std::string> english(const std::string& word);
 // candidate when it differs from the word.
 std::vector<std::string> persian(const std::string& word);
 
+// Other spellings of a Persian word: the same normalized letters, and a space
+// for each half-space ("کتاب‌خانه" -> "کتاب خانه").
+std::vector<std::string> persianSpellings(const std::string& word);
+
 // True when the word holds Arabic-script letters.
 bool isArabicScript(const std::string& word);
 
