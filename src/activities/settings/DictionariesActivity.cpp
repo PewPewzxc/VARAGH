@@ -71,7 +71,10 @@ void DictionariesActivity::onExit() {
 }
 
 void DictionariesActivity::chooseOffline(const onlinedict::Lang lang, const std::string& path) {
-  offlinePaths[static_cast<uint8_t>(lang)] = path;
+  {
+    RenderLock lock;  // render() reads the name behind it
+    offlinePaths[static_cast<uint8_t>(lang)] = path;
+  }
   Dictionary::saveLanguageDictPath(onlinedict::code(lang), path.c_str());
   // Books in a language without its own choice use the general dictionary.
   if (!path.empty() && Dictionary::readConfiguredDictPath().empty()) Dictionary::saveGlobalDictPath(path.c_str());
@@ -213,6 +216,25 @@ void DictionariesActivity::openAddLanguage() {
   requestUpdate();
 }
 
+// Buttons: Select on the language row, for what touch does with "+" and with holding a language.
+void DictionariesActivity::openLanguageMenu() {
+  if (chosenLanguages().size() <= 1) {
+    openAddLanguage();
+    return;
+  }
+  const std::vector<std::string> options = {tr(STR_DICT_ADD_LANGUAGE),
+                                            std::string(tr(STR_DELETE)) + ": " + onlinedict::nativeName(current())};
+  popup.show(StrId::STR_LANGUAGE, options, 0, [this](const int index) {
+    if (index == 0) {
+      openAddLanguage();
+    } else {
+      confirmRemoveLanguage(selected);
+    }
+  });
+  popup.setActions();
+  requestUpdate();
+}
+
 void DictionariesActivity::removeLanguage(const int index) {
   const auto chosen = chosenLanguages();
   if (chosen.size() <= 1 || index >= static_cast<int>(chosen.size())) return;  // one language always stays
@@ -226,7 +248,7 @@ void DictionariesActivity::removeLanguage(const int index) {
 void DictionariesActivity::confirmRemoveLanguage(const int index) {
   const auto chosen = chosenLanguages();
   if (chosen.size() <= 1 || index >= static_cast<int>(chosen.size())) return;
-  startActivityForResult(std::make_unique<ConfirmationActivity>(renderer, mappedInput, tr(STR_CLEAR_BUTTON),
+  startActivityForResult(std::make_unique<ConfirmationActivity>(renderer, mappedInput, tr(STR_DELETE),
                                                                 onlinedict::nativeName(chosen[index]), true),
                          [this, index](const ActivityResult& result) {
                            if (!result.isCancelled) removeLanguage(index);
@@ -276,12 +298,14 @@ void DictionariesActivity::loop() {
     ++focusRow;
     requestUpdate();
   }
-  if (mappedInput.wasReleased(MappedInputManager::Button::Up) && focusRow > 0) {
+  if (mappedInput.wasReleased(MappedInputManager::Button::Up) && focusRow >= 0) {
     --focusRow;
     requestUpdate();
   }
-  if (focusRow >= 0 && mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
-    if (focusRow == KeepWifi) {
+  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+    if (focusRow < 0) {
+      openLanguageMenu();
+    } else if (focusRow == KeepWifi) {
       toggleWifi();
     } else {
       openPicker(static_cast<Row>(focusRow));

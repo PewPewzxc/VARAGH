@@ -39,6 +39,7 @@ class DictionariesActivity final : public Activity {
   void layout();
   void openPicker(Row row);
   void openAddLanguage();
+  void openLanguageMenu();
   void removeLanguage(int index);
   void confirmRemoveLanguage(int index);
   void toggleWifi();
@@ -48,7 +49,7 @@ class DictionariesActivity final : public Activity {
   std::string offlinePaths[onlinedict::kLangCount];
   void chooseOffline(onlinedict::Lang lang, const std::string& path);
   int selected = 0;
-  int focusRow = -1;  // the row Up/Down moved to; -1 = none (touch only)
+  int focusRow = -1;  // the row Up/Down moved to; -1 = the languages
   OptionPopup popup;
   std::vector<int> pickerValues;  // what each popup row stands for
   gameui::Box chipBoxes[onlinedict::kLangCount + 1];
