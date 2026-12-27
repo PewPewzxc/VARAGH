@@ -161,6 +161,7 @@ void TtfRenderOptionsActivity::onEnter() {
 void TtfRenderOptionsActivity::onExit() { Activity::onExit(); }
 
 void TtfRenderOptionsActivity::rebuildRows() {
+  RenderLock lock;  // render() walks this list
   rows_ = {Row::Hinting, Row::Raster};
   if (profile_.hinting == 1) rows_.push_back(Row::Interpreter);
   rows_.push_back(Row::Weight);

@@ -262,8 +262,8 @@ void FontSelectionActivity::selectDownloadedBitter() {
   {
     RenderLock lock;
     sdFontSystem.refreshIfDirty();
+    buildFontList();
   }
-  buildFontList();
   for (int i = 0; i < static_cast<int>(fonts_.size()); i++) {
     if (!fonts_[i].isBuiltin && fonts_[i].name == BITTER_SD_FAMILY) {
       selectFont(i);

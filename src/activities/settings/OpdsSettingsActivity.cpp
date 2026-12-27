@@ -8,6 +8,7 @@
 
 #include "MappedInputManager.h"
 #include "OpdsServerStore.h"
+#include "activities/util/ConfirmationActivity.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
@@ -208,13 +209,19 @@ void OpdsSettingsActivity::handleSelection() {
     requestUpdate();
   } else if (selectedIndex == 5 && !isNewServer) {
     // Delete flow is only available for existing servers.
-    if (!OPDS_STORE.removeServer(static_cast<size_t>(serverIndex))) {
-      LOG_ERR("OPS", "Failed to remove OPDS server at index %d", serverIndex);
-      showSaveError = true;
-      requestUpdate();
-      return;
-    }
-    finish();
+    startActivityForResult(
+        std::make_unique<ConfirmationActivity>(renderer, mappedInput, tr(STR_DELETE_SERVER),
+                                               editServer.name.empty() ? editServer.url : editServer.name),
+        [this](const ActivityResult& result) {
+          if (result.isCancelled) return;
+          if (!OPDS_STORE.removeServer(static_cast<size_t>(serverIndex))) {
+            LOG_ERR("OPS", "Failed to remove OPDS server at index %d", serverIndex);
+            showSaveError = true;
+            requestUpdate();
+            return;
+          }
+          finish();
+        });
   }
 }
 
