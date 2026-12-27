@@ -1,29 +1,15 @@
 #include "Bitmap.h"
 
-#include <Logging.h>
+#include <Memory.h>
 
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
-#include <new>
+#include <utility>
 
-// ============================================================================
-// IMAGE PROCESSING OPTIONS
-// ============================================================================
 // Dithering is applied when converting high-color BMPs to the display's native
 // 2-bit (4-level) grayscale. Images whose palette entries all map to native
 // gray levels (0, 85, 170, 255 ±21) are mapped directly without dithering.
-// For cover images, dithering is done in JpegToBmpConverter.cpp instead.
-constexpr bool USE_ATKINSON = true;  // Use Atkinson dithering instead of Floyd-Steinberg
-// ============================================================================
-
-Bitmap::~Bitmap() {
-  delete[] errorCurRow;
-  delete[] errorNextRow;
-
-  delete atkinsonDitherer;
-  delete fsDitherer;
-}
 
 uint16_t Bitmap::readLE16(HalFile& f) {
   const int c0 = f.read();
@@ -89,6 +75,9 @@ const char* Bitmap::errorToString(BmpReaderError err) {
 BmpReaderError Bitmap::parseHeaders() {
   if (!file) return BmpReaderError::FileInvalid;
   if (!file.seek(0)) return BmpReaderError::SeekStartFailed;
+  ditherer.reset();
+  sourceRowsRead = 0;
+  outputRowsRead = 0;
 
   // --- BMP FILE HEADER ---
   const uint16_t bfType = readLE16(file);
@@ -139,10 +128,12 @@ BmpReaderError Bitmap::parseHeaders() {
   rowBytes = (width * bpp + 31) / 32 * 4;
 
   for (int i = 0; i < 256; i++) paletteLum[i] = static_cast<uint8_t>(i);
-  if (colorsUsed > 0) {
+  if (bpp <= 8) {
+    // The palette follows the whole DIB header, which is longer than 40 bytes in files from GIMP and others.
+    if (!file.seek(14 + biSize)) return BmpReaderError::FileInvalid;
     for (uint32_t i = 0; i < colorsUsed; i++) {
       uint8_t rgb[4];
-      file.read(rgb, 4);  // Read B, G, R, Reserved in one go
+      if (file.read(rgb, 4) != 4) return BmpReaderError::FileInvalid;
       paletteLum[i] = (77u * rgb[2] + 150u * rgb[1] + 29u * rgb[0]) >> 8;
     }
   }
@@ -168,27 +159,11 @@ BmpReaderError Bitmap::parseHeaders() {
     }
   }
 
-  // Decide pixel processing strategy:
-  //  - Native palette → direct mapping, no processing needed
-  //  - High-color + dithering enabled → error-diffusion dithering (Atkinson or Floyd-Steinberg)
-  //  - High-color + dithering disabled → simple quantization (no error diffusion)
-  const bool highColor = !nativePalette;
-  if (highColor && dithering) {
-    if (USE_ATKINSON) {
-      atkinsonDitherer = new (std::nothrow) AtkinsonDitherer(width, imageLevels);
-      if (!atkinsonDitherer || !atkinsonDitherer->isValid()) {
-        delete atkinsonDitherer;
-        atkinsonDitherer = nullptr;
-        return BmpReaderError::OomRowBuffer;
-      }
-    } else {
-      fsDitherer = new (std::nothrow) FloydSteinbergDitherer(width, imageLevels);
-      if (!fsDitherer || !fsDitherer->isValid()) {
-        delete fsDitherer;
-        fsDitherer = nullptr;
-        LOG_ERR("BMP", "Failed to allocate Floyd-Steinberg ditherer");
-        return BmpReaderError::OomRowBuffer;
-      }
+  if (!nativePalette && dithering) {
+    ditherer = makeUniqueNoThrow<AtkinsonDitherer>(width, imageLevels);
+    if (!ditherer || !ditherer->isValid()) {
+      ditherer.reset();
+      return BmpReaderError::OomRowBuffer;
     }
   }
 
@@ -196,21 +171,17 @@ BmpReaderError Bitmap::parseHeaders() {
 }
 
 bool Bitmap::setDitheredOutputSize(const int targetWidth, const int targetHeight) {
-  if (!dithering || !atkinsonDitherer || targetWidth <= 0 || targetHeight <= 0 || targetWidth > width ||
+  if (!dithering || !ditherer || targetWidth <= 0 || targetHeight <= 0 || targetWidth > width ||
       targetHeight > height || (targetWidth == width && targetHeight == height)) {
     return false;
   }
 
   // The error buffers must use final-screen coordinates. Recreating this tiny
   // helper costs about 3 KiB for an X3-wide custom sleep image, not a full BMP.
-  auto* resizedDitherer = new (std::nothrow) AtkinsonDitherer(targetWidth, imageLevels);
-  if (!resizedDitherer || !resizedDitherer->isValid()) {
-    delete resizedDitherer;
-    return false;
-  }
+  auto resized = makeUniqueNoThrow<AtkinsonDitherer>(targetWidth, imageLevels);
+  if (!resized || !resized->isValid()) return false;
 
-  delete atkinsonDitherer;
-  atkinsonDitherer = resizedDitherer;
+  ditherer = std::move(resized);
   outputWidth = targetWidth;
   outputHeight = targetHeight;
   return true;
@@ -233,23 +204,14 @@ BmpReaderError Bitmap::readNextRow(uint8_t* data, uint8_t* rowBuffer) const {
   uint8_t* outPtr = data;
   uint8_t currentOutByte = 0;
   int bitShift = 6;
-  const int outputY = outputRowsRead;
 
   // Helper lambda to pack 2bpp color into the output stream
   auto packPixel = [&](const uint8_t lum, const int outputX) {
     uint8_t color;
-    if (atkinsonDitherer) {
-      color = atkinsonDitherer->processPixel(adjustPixel(lum), outputX);
-    } else if (fsDitherer) {
-      color = fsDitherer->processPixel(adjustPixel(lum), outputX);
+    if (ditherer) {
+      color = ditherer->processPixel(lum, outputX);
     } else {
-      if (nativePalette) {
-        // Palette matches native gray levels: direct mapping (still apply brightness/contrast/gamma)
-        color = static_cast<uint8_t>(adjustPixel(lum) >> 6);
-      } else {
-        // Non-native palette with dithering disabled: simple quantization
-        color = quantize(adjustPixel(lum), outputX, outputY);
-      }
+      color = nativePalette ? lum >> 6 : quantizeSimple(lum);
     }
     currentOutByte |= (color << bitShift);
     if (bitShift == 0) {
@@ -297,10 +259,7 @@ BmpReaderError Bitmap::readNextRow(uint8_t* data, uint8_t* rowBuffer) const {
     packPixel(lum, outputX);
   }
 
-  if (atkinsonDitherer)
-    atkinsonDitherer->nextRow();
-  else if (fsDitherer)
-    fsDitherer->nextRow();
+  if (ditherer) ditherer->nextRow();
 
   // Flush remaining bits if width is not a multiple of 4
   if (bitShift != 6) *outPtr = currentOutByte;
@@ -316,8 +275,7 @@ BmpReaderError Bitmap::rewindToData() const {
   }
 
   // Reset dithering when rewinding
-  if (fsDitherer) fsDitherer->reset();
-  if (atkinsonDitherer) atkinsonDitherer->reset();
+  if (ditherer) ditherer->reset();
   sourceRowsRead = 0;
   outputRowsRead = 0;
 

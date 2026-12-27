@@ -66,7 +66,6 @@ class Bitmap {
 
   explicit Bitmap(HalFile& file, bool dithering = false, bool imageLevels = false)
       : file(file), dithering(dithering), imageLevels(imageLevels) {}
-  ~Bitmap();
   BmpReaderError parseHeaders();
   BmpReaderError readNextRow(uint8_t* data, uint8_t* rowBuffer) const;
   BmpReaderError rewindToData() const;
@@ -101,11 +100,8 @@ class Bitmap {
   uint8_t paletteLum[256] = {};
 
   // Dithering state (mutable for const methods)
-  mutable int16_t* errorCurRow = nullptr;
-  mutable int16_t* errorNextRow = nullptr;
   mutable int sourceRowsRead = 0;
   mutable int outputRowsRead = 0;
 
-  mutable AtkinsonDitherer* atkinsonDitherer = nullptr;
-  mutable FloydSteinbergDitherer* fsDitherer = nullptr;
+  std::unique_ptr<AtkinsonDitherer> ditherer;
 };

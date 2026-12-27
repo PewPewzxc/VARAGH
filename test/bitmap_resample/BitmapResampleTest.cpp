@@ -125,3 +125,30 @@ TEST(BitmapResample, ResizingKeepsImageQuantizationSeparateFromTextOverlayLevels
     EXPECT_EQ(row, expected);
   }
 }
+
+// GIMP writes a 108 or 124 byte header; the palette starts after it, not after the usual 40 bytes.
+TEST(BitmapResample, PaletteIsReadAfterALongHeader) {
+  std::vector<uint8_t> bytes(14 + 124 + 8 + 4, 0);
+  bytes[0] = 'B';
+  bytes[1] = 'M';
+  writeLe32(bytes, 10, 14 + 124 + 8);
+  writeLe32(bytes, 14, 124);
+  writeLe32(bytes, 18, 8);
+  writeLe32(bytes, 22, 1);
+  writeLe16(bytes, 26, 1);
+  writeLe16(bytes, 28, 1);
+  writeLe32(bytes, 14 + 124, 0xffffff);  // index 0 is white, index 1 black
+  bytes[14 + 124 + 8] = 0x0f;
+  HalFile file(bytes);
+  Bitmap bitmap(file);
+  std::vector<uint8_t> row(2), scratch(4);
+  for (int pass = 0; pass < 2; ++pass) {  // parsing again starts over
+    ASSERT_EQ(bitmap.parseHeaders(), BmpReaderError::Ok);
+    ASSERT_EQ(bitmap.readNextRow(row.data(), scratch.data()), BmpReaderError::Ok);
+    EXPECT_EQ(row, (std::vector<uint8_t>{0xff, 0x00}));
+  }
+
+  bytes.resize(14 + 124 + 4);
+  HalFile cut(bytes);
+  EXPECT_NE(Bitmap(cut).parseHeaders(), BmpReaderError::Ok);
+}
