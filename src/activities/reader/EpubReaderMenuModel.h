@@ -51,60 +51,32 @@ constexpr ReaderDrawerTab adjacentReaderDrawerTab(const ReaderDrawerTab tab, con
 constexpr uint16_t READER_AUTO_PAGE_TURN_MIN_SECONDS = 5;
 constexpr uint16_t READER_AUTO_PAGE_TURN_MAX_SECONDS = 120;
 
+// The numbers travel through a restart (PendingOverlayResume): keep them.
 enum class ReaderDrawerPane : uint8_t {
   Root = 0,
-  ReaderFont,
-  FontFamily,
-  Spacing,
-  Margins,
-  Chapters,
-  Percent,
-  StablePage,
-  AutoPageTurn,
-  Dictionary,
-  DictionaryFont,
-  EnumOptions,
-  TtfRendering,
+  ReaderFont = 1,
+  Percent = 6,
+  StablePage = 7,
+  TtfRendering = 12,
 };
-
-enum class ReaderButtonSliderInput : uint8_t { Next, Previous, Confirm, Back };
-enum class ReaderButtonSliderAction : uint8_t { None, Increase, Decrease, LeavePane };
-
-struct ReaderButtonSliderState {
-  uint8_t focus = 0;
-  bool editing = false;
-};
-
-constexpr ReaderButtonSliderAction readerButtonSliderInput(ReaderButtonSliderState& state,
-                                                           const ReaderButtonSliderInput input) {
-  if (input == ReaderButtonSliderInput::Back) {
-    if (state.editing) {
-      state.editing = false;
-      return ReaderButtonSliderAction::None;
-    }
-    return ReaderButtonSliderAction::LeavePane;
-  }
-  if (input == ReaderButtonSliderInput::Confirm) {
-    state.editing = !state.editing;
-    return ReaderButtonSliderAction::None;
-  }
-  if (state.editing) {
-    return input == ReaderButtonSliderInput::Next ? ReaderButtonSliderAction::Increase
-                                                  : ReaderButtonSliderAction::Decrease;
-  }
-  state.focus = input == ReaderButtonSliderInput::Next ? 1 : 0;
-  return ReaderButtonSliderAction::None;
-}
 
 enum class ReaderDrawerCatalogItem : uint8_t {
+  HeaderText,
+  HeaderBook,
+  HeaderMargins,
+  HeaderGoTo,
+  HeaderReading,
+  HeaderShare,
+  HeaderFont,
   ReaderFont,
   TtfRendering,
-  DictionaryFont,
-  Spacing,
+  LineSpacing,
+  WordSpacing,
   TextAa,
   Focus,
   GuideDots,
-  Margins,
+  MarginVertical,
+  MarginHorizontal,
   Orientation,
   Alignment,
   Hyphenation,
@@ -137,8 +109,8 @@ enum class ReaderDrawerCatalogItem : uint8_t {
   DeleteCache,
   DeleteStats,
   AutoPageTurn,
-  FontFamily,
   FontSize,
+  FontChoice,  // one row per font, in the order of the font list
   DictionaryFontFamily,
   DictionaryFontSize,
   TtfHinting,
@@ -173,7 +145,7 @@ struct ReaderDrawerAvailability {
 };
 
 struct ReaderDrawerTabCatalog {
-  std::array<ReaderDrawerCatalogItem, 13> items{};
+  std::array<ReaderDrawerCatalogItem, 14> items{};
   uint8_t count = 0;
 
   constexpr void add(const ReaderDrawerCatalogItem item) { items[count++] = item; }
@@ -181,91 +153,87 @@ struct ReaderDrawerTabCatalog {
 
 using ReaderDrawerCatalog = std::array<ReaderDrawerTabCatalog, READER_DRAWER_TAB_COUNT>;
 
+constexpr bool isReaderDrawerHeader(const ReaderDrawerCatalogItem item) {
+  return item <= ReaderDrawerCatalogItem::HeaderFont;
+}
+
+// Order and names follow Settings > Reading and its Page Layout.
 constexpr ReaderDrawerCatalog makeReaderDrawerCatalog(const ReaderDrawerAvailability available) {
+  using Item = ReaderDrawerCatalogItem;
   ReaderDrawerCatalog catalog{};
   auto& font = catalog[static_cast<size_t>(ReaderDrawerTab::Font)];
-  font.add(ReaderDrawerCatalogItem::ReaderFont);
-  font.add(ReaderDrawerCatalogItem::DictionaryFont);
-  font.add(ReaderDrawerCatalogItem::Spacing);
-  font.add(ReaderDrawerCatalogItem::TextAa);
-  font.add(ReaderDrawerCatalogItem::Focus);
-  font.add(ReaderDrawerCatalogItem::GuideDots);
+  for (const Item item :
+       {Item::ReaderFont, Item::HeaderText, Item::DictionaryFontFamily, Item::DictionaryFontSize, Item::WordSpacing,
+        Item::TextAa, Item::HeaderBook, Item::PublisherPages, Item::EmbeddedStyle, Item::Images, Item::Focus,
+        Item::GuideDots, Item::IndexingMethod})
+    font.add(item);
 
   auto& layout = catalog[static_cast<size_t>(ReaderDrawerTab::Layout)];
-  layout.add(ReaderDrawerCatalogItem::Margins);
-  layout.add(ReaderDrawerCatalogItem::Orientation);
-  layout.add(ReaderDrawerCatalogItem::Alignment);
-  layout.add(ReaderDrawerCatalogItem::Images);
-  layout.add(ReaderDrawerCatalogItem::Hyphenation);
-  layout.add(ReaderDrawerCatalogItem::PublisherPages);
-  layout.add(ReaderDrawerCatalogItem::ExtraSpacing);
-  layout.add(ReaderDrawerCatalogItem::ForceIndents);
-  layout.add(ReaderDrawerCatalogItem::EmbeddedStyle);
+  for (const Item item : {Item::Orientation, Item::Alignment, Item::Hyphenation, Item::ExtraSpacing,
+                          Item::ForceIndents, Item::HeaderMargins, Item::MarginVertical, Item::MarginHorizontal})
+    layout.add(item);
 
   auto& more = catalog[static_cast<size_t>(ReaderDrawerTab::More)];
   if (available.hasDictionary) {
-    more.add(ReaderDrawerCatalogItem::Lookup);
-    more.add(ReaderDrawerCatalogItem::LookupHistory);
+    more.add(Item::Lookup);
+    more.add(Item::LookupHistory);
+    more.add(Item::HeaderGoTo);
   }
-  if (available.hasPicture) more.add(ReaderDrawerCatalogItem::ZoomPicture);
-  if (available.hasPreviousPlace) more.add(ReaderDrawerCatalogItem::PreviousPlace);
-  more.add(ReaderDrawerCatalogItem::SelectChapter);
-  more.add(ReaderDrawerCatalogItem::FindInBook);
-  more.add(ReaderDrawerCatalogItem::GoToPercent);
-  if (available.hasStablePageNumbers) more.add(ReaderDrawerCatalogItem::GoToStablePage);
-  more.add(ReaderDrawerCatalogItem::AutoPageTurn);
+  more.add(Item::SelectChapter);
+  more.add(Item::FindInBook);
+  more.add(Item::GoToPercent);
+  if (available.hasStablePageNumbers) more.add(Item::GoToStablePage);
+  if (available.hasFootnotes) more.add(Item::Footnotes);
+  if (available.hasPreviousPlace) more.add(Item::PreviousPlace);
+  more.add(Item::HeaderReading);
+  if (available.hasPicture) more.add(Item::ZoomPicture);
+  more.add(Item::AutoPageTurn);
   if (available.buttonDevice && available.globalStatsEnabled && available.bookStatsEnabled)
-    more.add(ReaderDrawerCatalogItem::ReadingStats);
-  if (available.hasFootnotes) more.add(ReaderDrawerCatalogItem::Footnotes);
+    more.add(Item::ReadingStats);
 
   auto& location = catalog[static_cast<size_t>(ReaderDrawerTab::Location)];
-  location.add(ReaderDrawerCatalogItem::BookmarkToggle);
+  location.add(Item::BookmarkToggle);
   if (available.hasBookmarks) {
-    location.add(ReaderDrawerCatalogItem::ViewBookmarks);
-    location.add(ReaderDrawerCatalogItem::DeleteBookmarks);
+    location.add(Item::ViewBookmarks);
+    location.add(Item::DeleteBookmarks);
   }
-  location.add(ReaderDrawerCatalogItem::SaveClipping);
-  if (available.hasClippings) location.add(ReaderDrawerCatalogItem::ViewClippings);
+  location.add(Item::SaveClipping);
+  if (available.hasClippings) location.add(Item::ViewClippings);
   if (available.buttonDevice) {
-    location.add(ReaderDrawerCatalogItem::SyncProgress);
-    location.add(ReaderDrawerCatalogItem::NearbyPositionSync);
-    location.add(ReaderDrawerCatalogItem::SendNearbyBook);
+    location.add(Item::HeaderShare);
+    location.add(Item::SyncProgress);
+    location.add(Item::NearbyPositionSync);
+    location.add(Item::SendNearbyBook);
   }
-  location.add(ReaderDrawerCatalogItem::Screenshot);
-  location.add(ReaderDrawerCatalogItem::DisplayQr);
+  location.add(Item::Screenshot);
+  location.add(Item::DisplayQr);
 
   auto& settings = catalog[static_cast<size_t>(ReaderDrawerTab::Settings)];
-  settings.add(ReaderDrawerCatalogItem::StatusBar);
-  settings.add(ReaderDrawerCatalogItem::Controls);
-  settings.add(ReaderDrawerCatalogItem::BookDictionary);
-  settings.add(ReaderDrawerCatalogItem::RenderMode);
-  settings.add(ReaderDrawerCatalogItem::IndexingMethod);
-  settings.add(ReaderDrawerCatalogItem::ToggleCompleted);
-  if (available.globalStatsEnabled) settings.add(ReaderDrawerCatalogItem::TrackBookStats);
-  if (available.showReadingPaceReset) settings.add(ReaderDrawerCatalogItem::ResetReadingPace);
-  settings.add(ReaderDrawerCatalogItem::DeleteCache);
-  if (available.globalStatsEnabled && available.bookStatsEnabled) settings.add(ReaderDrawerCatalogItem::DeleteStats);
-  settings.add(ReaderDrawerCatalogItem::ResetBookReaderSettings);
+  settings.add(Item::StatusBar);
+  settings.add(Item::Controls);
+  settings.add(Item::BookDictionary);
+  settings.add(Item::HeaderBook);
+  settings.add(Item::RenderMode);
+  settings.add(Item::ToggleCompleted);
+  if (available.globalStatsEnabled) settings.add(Item::TrackBookStats);
+  if (available.showReadingPaceReset) settings.add(Item::ResetReadingPace);
+  settings.add(Item::DeleteCache);
+  if (available.globalStatsEnabled && available.bookStatsEnabled) settings.add(Item::DeleteStats);
+  settings.add(Item::ResetBookReaderSettings);
   return catalog;
 }
 
-constexpr bool readerDrawerStepChangesSettings(const ReaderDrawerPane pane) {
-  return pane == ReaderDrawerPane::Spacing || pane == ReaderDrawerPane::Margins ||
-         pane == ReaderDrawerPane::AutoPageTurn;
+// Only pages with rows that change the sample text reserve space for it.
+constexpr bool readerDrawerShowsSamplePreview(const ReaderDrawerPane pane, const ReaderDrawerTab tab) {
+  return pane == ReaderDrawerPane::ReaderFont ||
+         (pane == ReaderDrawerPane::Root && (tab == ReaderDrawerTab::Font || tab == ReaderDrawerTab::Layout));
 }
 
-// Only settings with an existing live text preview reserve sample space.
-constexpr bool readerDrawerShowsSamplePreview(const ReaderDrawerPane pane, const ReaderDrawerTab tab,
-                                              const ReaderDrawerCatalogItem option) {
-  return (pane == ReaderDrawerPane::Root && tab == ReaderDrawerTab::Font) || pane == ReaderDrawerPane::ReaderFont ||
-         pane == ReaderDrawerPane::FontFamily || pane == ReaderDrawerPane::Spacing ||
-         pane == ReaderDrawerPane::Margins ||
-         (pane == ReaderDrawerPane::EnumOptions &&
-          (option == ReaderDrawerCatalogItem::FontSize || option == ReaderDrawerCatalogItem::Alignment));
-}
-
-constexpr bool readerDrawerSliderPreviewsText(const ReaderDrawerPane pane) {
-  return pane == ReaderDrawerPane::Spacing || pane == ReaderDrawerPane::Margins;
+// The next multiple of `step` in the direction of `delta`, kept in range.
+constexpr uint8_t readerDrawerStepValue(const int value, const int delta, const int step, const int minimum,
+                                        const int maximum) {
+  const int next = delta > 0 ? (value / step + 1) * step : ((value + step - 1) / step - 1) * step;
+  return static_cast<uint8_t>(next < minimum ? minimum : next > maximum ? maximum : next);
 }
 
 constexpr bool shouldRenderReaderDrawerAntiAliasing(const bool previewRendered, const bool textAntiAliasing,
@@ -273,12 +241,9 @@ constexpr bool shouldRenderReaderDrawerAntiAliasing(const bool previewRendered, 
   return previewRendered && textAntiAliasing && foregroundBlack;
 }
 
-// Panes with more vertical content than a single control row: Spacing/Margins place
-// two annotated sliders, and Percent/StablePage place a 4-row numeric keypad. Keep
-// their extra landscape height separate from the compact list panes.
+// The 4-row keypad needs more height in landscape than a list.
 constexpr bool readerDrawerNeedsTallLandscapeSheet(const ReaderDrawerPane pane) {
-  return readerDrawerSliderPreviewsText(pane) || pane == ReaderDrawerPane::Percent ||
-         pane == ReaderDrawerPane::StablePage;
+  return pane == ReaderDrawerPane::Percent || pane == ReaderDrawerPane::StablePage;
 }
 
 constexpr bool readerDrawerNeedsExternalBackdrop(const bool previewDirty, const bool previewModelValid,
@@ -291,13 +256,34 @@ constexpr bool isReaderDrawerRowFocused(const bool buttonFocusActive, const int1
   return buttonFocusActive && selectedIndex == rowIndex;
 }
 
-constexpr int16_t readerDrawerFocusedWindowIndex(const bool buttonFocusActive, const int16_t selectedIndex,
-                                                 const int16_t topIndex) {
-  return buttonFocusActive ? static_cast<int16_t>(selectedIndex - topIndex) : -1;
-}
+struct ReaderDrawerRowWindow {
+  int top = 0;
+  int count = 0;
+};
 
-constexpr int readerDrawerVisibleRows(const int16_t listHeight, const int16_t rowHeight, const int16_t rowGap) {
-  return rowHeight + rowGap > 0 ? (listHeight + rowGap) / (rowHeight + rowGap) : 1;
+// The rows on screen. Headings are lower than rows, so the page size depends on where it starts.
+// keepVisible: row that must be shown, or -1. heightOf(index) gives a row's height.
+template <class HeightOf>
+constexpr ReaderDrawerRowWindow readerDrawerRowWindow(const int count, const int available, const int gap, int top,
+                                                      const int keepVisible, const HeightOf& heightOf) {
+  const auto fitting = [&](const int first) {
+    int shown = 0;
+    int used = 0;
+    for (int i = first; i < count; ++i) {
+      used += heightOf(i) + (shown > 0 ? gap : 0);
+      if (used > available && shown > 0) break;
+      ++shown;
+    }
+    return shown;
+  };
+  if (top > count - 1) top = count - 1;
+  if (top < 0) top = 0;
+  while (top > 0 && top - 1 + fitting(top - 1) >= count) --top;  // no empty space below the last row
+  if (keepVisible >= 0 && keepVisible < count) {
+    if (keepVisible < top) top = keepVisible;
+    while (keepVisible >= top + fitting(top)) ++top;
+  }
+  return {top, fitting(top)};
 }
 
 constexpr int16_t readerDrawerListHeightForRows(const int rows, const int16_t rowHeight, const int16_t rowGap) {
@@ -311,7 +297,6 @@ struct ReaderDrawerState {
   int16_t selectedIndex = 0;
   std::array<int16_t, READER_DRAWER_TAB_COUNT> rootTopIndex{};
   int16_t paneTopIndex = 0;
-  int16_t pendingFontIndex = -1;
 };
 
 inline ReaderDrawerState initialReaderDrawerState(const bool hasTouchHardware) {

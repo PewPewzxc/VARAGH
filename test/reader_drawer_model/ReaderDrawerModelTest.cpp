@@ -1,5 +1,8 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <vector>
+
 #include "EpubReaderMenuModel.h"
 #include "FrontlightPanelModel.h"
 #include "PendingOverlayResume.h"
@@ -17,21 +20,6 @@ TEST(ReaderDrawerModel, ButtonTabsWrapAtBothEnds) {
   EXPECT_EQ(adjacentReaderDrawerTab(ReaderDrawerTab::Settings, true), ReaderDrawerTab::Font);
   EXPECT_EQ(adjacentReaderDrawerTab(ReaderDrawerTab::Font, false), ReaderDrawerTab::Settings);
   EXPECT_EQ(adjacentReaderDrawerTab(ReaderDrawerTab::More, true), ReaderDrawerTab::Location);
-}
-
-TEST(ReaderDrawerModel, ButtonSliderFocusEditAndBackAreExplicit) {
-  ReaderButtonSliderState state;
-  EXPECT_EQ(readerButtonSliderInput(state, ReaderButtonSliderInput::Next), ReaderButtonSliderAction::None);
-  EXPECT_EQ(state.focus, 1);
-  EXPECT_EQ(readerButtonSliderInput(state, ReaderButtonSliderInput::Confirm), ReaderButtonSliderAction::None);
-  EXPECT_TRUE(state.editing);
-  EXPECT_EQ(readerButtonSliderInput(state, ReaderButtonSliderInput::Next), ReaderButtonSliderAction::Increase);
-  EXPECT_EQ(readerButtonSliderInput(state, ReaderButtonSliderInput::Previous), ReaderButtonSliderAction::Decrease);
-  EXPECT_EQ(readerButtonSliderInput(state, ReaderButtonSliderInput::Back), ReaderButtonSliderAction::None);
-  EXPECT_FALSE(state.editing);
-  EXPECT_EQ(readerButtonSliderInput(state, ReaderButtonSliderInput::Previous), ReaderButtonSliderAction::None);
-  EXPECT_EQ(state.focus, 0);
-  EXPECT_EQ(readerButtonSliderInput(state, ReaderButtonSliderInput::Back), ReaderButtonSliderAction::LeavePane);
 }
 
 TEST(ReaderDrawerModel, FailedPreviewRestoresFontWithoutDiscardingOtherEdits) {
@@ -67,22 +55,20 @@ TEST(ReaderDrawerModel, TapSlidersSnapArbitraryValuesToTheNearestFive) {
   EXPECT_EQ(snapSliderTapValue(3, 0, 4, 1), 3);        // Word spacing levels stay numeric and exact
 }
 
-TEST(ReaderDrawerModel, DrawerStateRoundTripsWithoutLosingScrollOrFontPreview) {
+TEST(ReaderDrawerModel, DrawerStateRoundTripsWithoutLosingScroll) {
   ReaderDrawerState original;
   original.tab = ReaderDrawerTab::Location;
-  original.pane = ReaderDrawerPane::EnumOptions;
+  original.pane = ReaderDrawerPane::ReaderFont;
   original.selectedIndex = 17;
   original.rootTopIndex = {2, 4, 6, 8, 10};
   original.paneTopIndex = 13;
-  original.pendingFontIndex = 5;
 
   const ReaderDrawerState restored = original;
   EXPECT_EQ(restored.tab, ReaderDrawerTab::Location);
-  EXPECT_EQ(restored.pane, ReaderDrawerPane::EnumOptions);
+  EXPECT_EQ(restored.pane, ReaderDrawerPane::ReaderFont);
   EXPECT_EQ(restored.selectedIndex, 17);
   EXPECT_EQ(restored.rootTopIndex, (std::array<int16_t, READER_DRAWER_TAB_COUNT>{2, 4, 6, 8, 10}));
   EXPECT_EQ(restored.paneTopIndex, 13);
-  EXPECT_EQ(restored.pendingFontIndex, 5);
 }
 
 TEST(ReaderDrawerModel, ResumeRestoresScrollToTheActiveRootOrPane) {
@@ -95,113 +81,107 @@ TEST(ReaderDrawerModel, ResumeRestoresScrollToTheActiveRootOrPane) {
 
   ReaderDrawerState pane;
   pane.tab = ReaderDrawerTab::Location;
-  pane.pane = ReaderDrawerPane::EnumOptions;
+  pane.pane = ReaderDrawerPane::ReaderFont;
   restoreReaderDrawerScroll(pane, 11);
   EXPECT_EQ(pane.paneTopIndex, 11);
   EXPECT_EQ(pane.rootTopIndex[static_cast<size_t>(ReaderDrawerTab::Location)], 0);
 }
 
-TEST(ReaderDrawerModel, CatalogOrderAndConditionalRowsMatchTouchDesign) {
-  const ReaderDrawerCatalog minimal = makeReaderDrawerCatalog({});
-  const auto& font = minimal[static_cast<size_t>(ReaderDrawerTab::Font)];
-  EXPECT_EQ(font.count, 6);
-  EXPECT_EQ(font.items[0], ReaderDrawerCatalogItem::ReaderFont);
-  EXPECT_EQ(font.items[5], ReaderDrawerCatalogItem::GuideDots);
+using Item = ReaderDrawerCatalogItem;
 
-  const auto& layout = minimal[static_cast<size_t>(ReaderDrawerTab::Layout)];
-  EXPECT_EQ(layout.count, 9);
-  EXPECT_EQ(layout.items[0], ReaderDrawerCatalogItem::Margins);
-  EXPECT_EQ(layout.items[3], ReaderDrawerCatalogItem::Images);
-
-  const auto& minimalMore = minimal[static_cast<size_t>(ReaderDrawerTab::More)];
-  EXPECT_EQ(minimalMore.count, 4);
-  EXPECT_EQ(minimalMore.items[0], ReaderDrawerCatalogItem::SelectChapter);
-  EXPECT_EQ(minimalMore.items[1], ReaderDrawerCatalogItem::FindInBook);
-  EXPECT_EQ(minimalMore.items[3], ReaderDrawerCatalogItem::AutoPageTurn);
-
-  ReaderDrawerAvailability stableAvailable{};
-  stableAvailable.hasStablePageNumbers = true;
-  const ReaderDrawerCatalog stableCatalog = makeReaderDrawerCatalog(stableAvailable);
-  const auto& stableMore = stableCatalog[static_cast<size_t>(ReaderDrawerTab::More)];
-  EXPECT_EQ(stableMore.count, 5);
-  EXPECT_EQ(stableMore.items[2], ReaderDrawerCatalogItem::GoToPercent);
-  EXPECT_EQ(stableMore.items[3], ReaderDrawerCatalogItem::GoToStablePage);
-
-  const auto& minimalLocation = minimal[static_cast<size_t>(ReaderDrawerTab::Location)];
-  EXPECT_EQ(minimalLocation.count, 4);
-  EXPECT_EQ(minimalLocation.items[0], ReaderDrawerCatalogItem::BookmarkToggle);
-  EXPECT_EQ(minimalLocation.items[3], ReaderDrawerCatalogItem::DisplayQr);
-
-  const ReaderDrawerCatalog complete = makeReaderDrawerCatalog({true, true, true, true, true, true});
-  const auto& more = complete[static_cast<size_t>(ReaderDrawerTab::More)];
-  EXPECT_EQ(more.count, 8);
-  EXPECT_EQ(more.items[0], ReaderDrawerCatalogItem::Lookup);
-  EXPECT_EQ(more.items[1], ReaderDrawerCatalogItem::LookupHistory);
-  EXPECT_EQ(more.items[2], ReaderDrawerCatalogItem::SelectChapter);
-  EXPECT_EQ(more.items[4], ReaderDrawerCatalogItem::GoToPercent);
-  EXPECT_EQ(more.items[5], ReaderDrawerCatalogItem::GoToStablePage);
-  EXPECT_EQ(more.items[6], ReaderDrawerCatalogItem::AutoPageTurn);
-
-  const auto& location = complete[static_cast<size_t>(ReaderDrawerTab::Location)];
-  EXPECT_EQ(location.count, 7);
-  EXPECT_EQ(location.items[0], ReaderDrawerCatalogItem::BookmarkToggle);
-  EXPECT_EQ(location.items[1], ReaderDrawerCatalogItem::ViewBookmarks);
-  EXPECT_EQ(location.items[2], ReaderDrawerCatalogItem::DeleteBookmarks);
-  EXPECT_EQ(location.items[3], ReaderDrawerCatalogItem::SaveClipping);
-  EXPECT_EQ(location.items[4], ReaderDrawerCatalogItem::ViewClippings);
-  EXPECT_EQ(location.items[5], ReaderDrawerCatalogItem::Screenshot);
-  EXPECT_EQ(location.items[6], ReaderDrawerCatalogItem::DisplayQr);
-
-  const auto& settings = complete[static_cast<size_t>(ReaderDrawerTab::Settings)];
-  EXPECT_EQ(settings.count, 11);
-  EXPECT_EQ(settings.items[0], ReaderDrawerCatalogItem::StatusBar);
-  EXPECT_EQ(settings.items[1], ReaderDrawerCatalogItem::Controls);
-  EXPECT_EQ(settings.items[6], ReaderDrawerCatalogItem::TrackBookStats);
-  EXPECT_EQ(settings.items[7], ReaderDrawerCatalogItem::ResetReadingPace);
-  EXPECT_EQ(settings.items[10], ReaderDrawerCatalogItem::ResetBookReaderSettings);
+std::vector<Item> itemsOf(const ReaderDrawerAvailability& available, const ReaderDrawerTab tab) {
+  const auto catalog = makeReaderDrawerCatalog(available);
+  const auto& rows = catalog[static_cast<size_t>(tab)];
+  return {rows.items.begin(), rows.items.begin() + rows.count};
 }
 
-TEST(ReaderDrawerModel, StatsRowsFollowGlobalAndBookTrackingChoices) {
-  ReaderDrawerAvailability available{};
-  available.buttonDevice = true;
-  available.bookStatsEnabled = false;
-  auto catalog = makeReaderDrawerCatalog(available);
-  EXPECT_EQ(catalog[static_cast<size_t>(ReaderDrawerTab::More)].count, 4);
-  const auto& settings = catalog[static_cast<size_t>(ReaderDrawerTab::Settings)];
-  EXPECT_EQ(settings.items[6], ReaderDrawerCatalogItem::TrackBookStats);
-  EXPECT_EQ(settings.items[settings.count - 1], ReaderDrawerCatalogItem::ResetBookReaderSettings);
+TEST(ReaderDrawerModel, RowsFollowTheOrderOfTheSettingsPages) {
+  EXPECT_EQ(itemsOf({}, ReaderDrawerTab::Font),
+            (std::vector<Item>{Item::ReaderFont, Item::HeaderText, Item::DictionaryFontFamily, Item::DictionaryFontSize,
+                               Item::WordSpacing, Item::TextAa, Item::HeaderBook, Item::PublisherPages,
+                               Item::EmbeddedStyle, Item::Images, Item::Focus, Item::GuideDots, Item::IndexingMethod}));
+  EXPECT_EQ(itemsOf({}, ReaderDrawerTab::Layout),
+            (std::vector<Item>{Item::Orientation, Item::Alignment, Item::Hyphenation, Item::ExtraSpacing,
+                               Item::ForceIndents, Item::HeaderMargins, Item::MarginVertical, Item::MarginHorizontal}));
+}
 
-  available.globalStatsEnabled = false;
-  catalog = makeReaderDrawerCatalog(available);
-  const auto& globalOffSettings = catalog[static_cast<size_t>(ReaderDrawerTab::Settings)];
-  for (uint8_t i = 0; i < globalOffSettings.count; ++i) {
-    EXPECT_NE(globalOffSettings.items[i], ReaderDrawerCatalogItem::TrackBookStats);
-    EXPECT_NE(globalOffSettings.items[i], ReaderDrawerCatalogItem::DeleteStats);
+TEST(ReaderDrawerModel, ConditionalRowsAppearOnlyWhenAvailable) {
+  EXPECT_EQ(itemsOf({}, ReaderDrawerTab::More),
+            (std::vector<Item>{Item::SelectChapter, Item::FindInBook, Item::GoToPercent, Item::HeaderReading,
+                               Item::AutoPageTurn}));
+  ReaderDrawerAvailability available;
+  available.hasDictionary = available.hasStablePageNumbers = available.hasPreviousPlace = available.hasPicture = true;
+  EXPECT_EQ(itemsOf(available, ReaderDrawerTab::More),
+            (std::vector<Item>{Item::Lookup, Item::LookupHistory, Item::HeaderGoTo, Item::SelectChapter,
+                               Item::FindInBook, Item::GoToPercent, Item::GoToStablePage, Item::PreviousPlace,
+                               Item::HeaderReading, Item::ZoomPicture, Item::AutoPageTurn}));
+}
+
+// Everything at once must fit the fixed arrays, and no page may start with a heading or end with one.
+TEST(ReaderDrawerModel, FullMenuFitsAndHeadingsStandBetweenRows) {
+  ReaderDrawerAvailability all;
+  all.hasFootnotes = all.hasDictionary = all.hasBookmarks = all.hasClippings = true;
+  all.showReadingPaceReset = all.hasStablePageNumbers = all.buttonDevice = true;
+  all.hasPreviousPlace = all.hasPicture = true;
+  for (const auto& available : {ReaderDrawerAvailability{}, all}) {
+    for (size_t tab = 0; tab < READER_DRAWER_TAB_COUNT; ++tab) {
+      const auto rows = itemsOf(available, static_cast<ReaderDrawerTab>(tab));
+      ASSERT_LE(rows.size(), ReaderDrawerTabCatalog{}.items.size());
+      EXPECT_FALSE(isReaderDrawerHeader(rows.front()));
+      EXPECT_FALSE(isReaderDrawerHeader(rows.back()));
+      for (size_t i = 1; i < rows.size(); ++i) {
+        EXPECT_FALSE(isReaderDrawerHeader(rows[i - 1]) && isReaderDrawerHeader(rows[i]));
+      }
+    }
   }
 }
 
-TEST(ReaderDrawerModel, ButtonDevicesRestoreStatsAndTransfersInTheirTabs) {
-  ReaderDrawerAvailability available{};
+TEST(ReaderDrawerModel, StatsRowsFollowGlobalAndBookTrackingChoices) {
+  const auto has = [](const ReaderDrawerAvailability& available, const Item item) {
+    const auto rows = itemsOf(available, ReaderDrawerTab::Settings);
+    return std::find(rows.begin(), rows.end(), item) != rows.end();
+  };
+  ReaderDrawerAvailability available;
+  available.bookStatsEnabled = false;
+  EXPECT_TRUE(has(available, Item::TrackBookStats));
+  EXPECT_FALSE(has(available, Item::DeleteStats));
+  available.globalStatsEnabled = false;
+  EXPECT_FALSE(has(available, Item::TrackBookStats));
+  EXPECT_FALSE(has(available, Item::DeleteStats));
+}
+
+TEST(ReaderDrawerModel, ButtonDevicesHaveStatsAndTransfersInTheirTabs) {
+  ReaderDrawerAvailability available;
   available.buttonDevice = true;
-  const ReaderDrawerCatalog catalog = makeReaderDrawerCatalog(available);
-  const auto& more = catalog[static_cast<size_t>(ReaderDrawerTab::More)];
-  EXPECT_EQ(more.count, 5);
-  EXPECT_EQ(more.items[4], ReaderDrawerCatalogItem::ReadingStats);
+  EXPECT_EQ(itemsOf(available, ReaderDrawerTab::More).back(), Item::ReadingStats);
+  EXPECT_EQ(itemsOf(available, ReaderDrawerTab::Location),
+            (std::vector<Item>{Item::BookmarkToggle, Item::SaveClipping, Item::HeaderShare, Item::SyncProgress,
+                               Item::NearbyPositionSync, Item::SendNearbyBook, Item::Screenshot, Item::DisplayQr}));
+}
 
-  const auto& location = catalog[static_cast<size_t>(ReaderDrawerTab::Location)];
-  EXPECT_EQ(location.count, 7);
-  EXPECT_EQ(location.items[2], ReaderDrawerCatalogItem::SyncProgress);
-  EXPECT_EQ(location.items[3], ReaderDrawerCatalogItem::NearbyPositionSync);
-  EXPECT_EQ(location.items[4], ReaderDrawerCatalogItem::SendNearbyBook);
-  EXPECT_EQ(location.items[5], ReaderDrawerCatalogItem::Screenshot);
-  EXPECT_EQ(location.items[6], ReaderDrawerCatalogItem::DisplayQr);
+TEST(ReaderDrawerModel, StepsGoToTheNextRoundValueAndStayInRange) {
+  EXPECT_EQ(readerDrawerStepValue(100, 1, 5, 70, 200), 105);
+  EXPECT_EQ(readerDrawerStepValue(103, 1, 5, 70, 200), 105);
+  EXPECT_EQ(readerDrawerStepValue(103, -1, 5, 70, 200), 100);
+  EXPECT_EQ(readerDrawerStepValue(200, 1, 5, 70, 200), 200);
+  EXPECT_EQ(readerDrawerStepValue(5, -1, 5, 5, 150), 5);
+  EXPECT_EQ(readerDrawerStepValue(0, -1, 1, 0, 4), 0);
+}
 
-  available.hasBookmarks = true;
-  available.hasClippings = true;
-  const ReaderDrawerCatalog fullCatalog = makeReaderDrawerCatalog(available);
-  const auto& fullLocation = fullCatalog[static_cast<size_t>(ReaderDrawerTab::Location)];
-  EXPECT_EQ(fullLocation.count, 10);
-  EXPECT_EQ(fullLocation.items[5], ReaderDrawerCatalogItem::SyncProgress);
+TEST(ReaderDrawerModel, RowWindowCountsLowHeadingsAndFollowsTheSelection) {
+  // Rows of 72, headings of 36 at 1 and 6, 8 px between them.
+  const auto height = [](const int i) { return i == 1 || i == 6 ? 36 : 72; };
+  const auto window = [&](const int top, const int keep) {
+    return readerDrawerRowWindow(13, 316, 8, top, keep, height);
+  };
+  EXPECT_EQ(window(0, -1).count, 4);
+  EXPECT_EQ(window(2, -1).count, 4);
+  EXPECT_EQ(window(0, 4).top, 1);
+  EXPECT_EQ(window(5, 2).top, 2);
+  // The last page is full and shows the last row.
+  EXPECT_EQ(window(12, -1).top, 9);
+  EXPECT_EQ(window(12, -1).count, 4);
+  EXPECT_EQ(readerDrawerRowWindow(0, 316, 8, 3, -1, height).count, 0);
 }
 
 TEST(ReaderDrawerModel, ChangeMaskSeparatesPreviewRelayoutAndOrientation) {
@@ -232,18 +212,6 @@ TEST(FrontlightPanelModel, DrawerNeedsTouchAndFrontlight) {
   EXPECT_FALSE(supportsFrontlightDrawer(false, true));
 }
 
-TEST(ReaderDrawerModel, PercentStepsDoNotBecomeSettingsChanges) {
-  EXPECT_TRUE(readerDrawerStepChangesSettings(ReaderDrawerPane::Spacing));
-  EXPECT_TRUE(readerDrawerStepChangesSettings(ReaderDrawerPane::Margins));
-  EXPECT_TRUE(readerDrawerStepChangesSettings(ReaderDrawerPane::AutoPageTurn));
-  EXPECT_FALSE(readerDrawerStepChangesSettings(ReaderDrawerPane::Percent));
-  EXPECT_TRUE(readerDrawerSliderPreviewsText(ReaderDrawerPane::Spacing));
-  EXPECT_TRUE(readerDrawerSliderPreviewsText(ReaderDrawerPane::Margins));
-  EXPECT_FALSE(readerDrawerSliderPreviewsText(ReaderDrawerPane::AutoPageTurn));
-  EXPECT_FALSE(readerDrawerSliderPreviewsText(ReaderDrawerPane::Percent));
-  EXPECT_FALSE(readerDrawerSliderPreviewsText(ReaderDrawerPane::StablePage));
-}
-
 TEST(ReaderDrawerModel, AntiAliasingOnlyRunsWhenTheReaderPreviewWasRedrawn) {
   EXPECT_TRUE(shouldRenderReaderDrawerAntiAliasing(true, true, true));
   EXPECT_FALSE(shouldRenderReaderDrawerAntiAliasing(false, true, true));
@@ -253,26 +221,19 @@ TEST(ReaderDrawerModel, AntiAliasingOnlyRunsWhenTheReaderPreviewWasRedrawn) {
 
 TEST(ReaderDrawerModel, TouchModeDoesNotRenderPhysicalButtonFocus) {
   EXPECT_FALSE(isReaderDrawerRowFocused(false, 0, 0));
-  EXPECT_EQ(readerDrawerFocusedWindowIndex(false, 7, 5), -1);
 
   EXPECT_TRUE(isReaderDrawerRowFocused(true, 0, 0));
   EXPECT_FALSE(isReaderDrawerRowFocused(true, 0, 1));
-  EXPECT_EQ(readerDrawerFocusedWindowIndex(true, 7, 5), 2);
 }
-
-TEST(ReaderDrawerModel, RootRowsUseStandardDrawerCadence) { EXPECT_EQ(readerDrawerVisibleRows(260, 52, 8), 4); }
 
 TEST(ReaderDrawerModel, LandscapeRootHeightReservesFourRealRows) {
   EXPECT_EQ(readerDrawerListHeightForRows(4, 52, 8), 232);
 }
 
-TEST(ReaderDrawerModel, TallLandscapeSheetCoversDualSlidersAndTheKeypadPanes) {
-  EXPECT_TRUE(readerDrawerNeedsTallLandscapeSheet(ReaderDrawerPane::Spacing));
-  EXPECT_TRUE(readerDrawerNeedsTallLandscapeSheet(ReaderDrawerPane::Margins));
+TEST(ReaderDrawerModel, TallLandscapeSheetCoversTheKeypadPanes) {
   EXPECT_TRUE(readerDrawerNeedsTallLandscapeSheet(ReaderDrawerPane::Percent));
   EXPECT_TRUE(readerDrawerNeedsTallLandscapeSheet(ReaderDrawerPane::StablePage));
   EXPECT_FALSE(readerDrawerNeedsTallLandscapeSheet(ReaderDrawerPane::Root));
-  EXPECT_FALSE(readerDrawerNeedsTallLandscapeSheet(ReaderDrawerPane::AutoPageTurn));
 }
 
 TEST(ReaderDrawerModel, DirtyPreviewCanReplaceAStaleExternalBackdrop) {
@@ -308,15 +269,9 @@ TEST(PendingOverlayResume, ConsumptionIsOneShot) {
 TEST(ReaderDrawerModel, SamplePreviewCoversLiveTextSettingsOnly) {
   using Pane = ReaderDrawerPane;
   using Tab = ReaderDrawerTab;
-  using Row = ReaderDrawerCatalogItem;
-  EXPECT_TRUE(readerDrawerShowsSamplePreview(Pane::Root, Tab::Font, Row::FontSize));
-  for (const auto pane : {Pane::ReaderFont, Pane::FontFamily, Pane::Spacing, Pane::Margins})
-    EXPECT_TRUE(readerDrawerShowsSamplePreview(pane, Tab::Layout, Row::FontSize));
-  for (const auto row : {Row::FontSize, Row::Alignment})
-    EXPECT_TRUE(readerDrawerShowsSamplePreview(Pane::EnumOptions, Tab::Layout, row));
-  for (const auto tab : {Tab::Layout, Tab::More, Tab::Location, Tab::Settings})
-    EXPECT_FALSE(readerDrawerShowsSamplePreview(Pane::Root, tab, Row::FontSize));
-  for (const auto row : {Row::Orientation, Row::DictionaryFontFamily, Row::DictionaryFontSize, Row::Images})
-    EXPECT_FALSE(readerDrawerShowsSamplePreview(Pane::EnumOptions, Tab::Layout, row));
-  EXPECT_FALSE(readerDrawerShowsSamplePreview(Pane::DictionaryFont, Tab::Font, Row::FontSize));
+  EXPECT_TRUE(readerDrawerShowsSamplePreview(Pane::ReaderFont, Tab::Font));
+  for (const auto tab : {Tab::Font, Tab::Layout}) EXPECT_TRUE(readerDrawerShowsSamplePreview(Pane::Root, tab));
+  for (const auto tab : {Tab::More, Tab::Location, Tab::Settings})
+    EXPECT_FALSE(readerDrawerShowsSamplePreview(Pane::Root, tab));
+  EXPECT_FALSE(readerDrawerShowsSamplePreview(Pane::Percent, Tab::More));
 }

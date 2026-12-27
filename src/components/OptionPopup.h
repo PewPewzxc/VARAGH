@@ -66,6 +66,12 @@ class OptionPopup {
     invalidateLayout();
   }
 
+  // The sheet never rises above this line.
+  void setTopLimit(const int y) {
+    topLimit = y;
+    invalidateLayout();
+  }
+
   void setDividerAfterOption(const int index) { dividerAfterOption = index; }
 
   void show(const char* titleStr, const std::vector<std::string>& options, int currentIndex,
@@ -78,6 +84,7 @@ class OptionPopup {
     onCancelCallback = nullptr;
     primaryOptionIndex = -1;
     dividerAfterOption = -1;
+    topLimit = DEFAULT_TOP_LIMIT;
     actionMenu = false;
     icons.clear();
     switches.clear();
@@ -280,7 +287,7 @@ class OptionPopup {
       const std::string note =
           popupNote.boldLabel ? std::string(popupNote.boldLabel) + " " + popupNote.body : popupNote.body;
       // Two rows must stay visible below the text, also in landscape.
-      const int room = bottom - 60 - 42 - edge * 2 - rowHeight * 2 - gap -
+      const int room = bottom - topLimit - 42 - edge * 2 - rowHeight * 2 - gap -
                        static_cast<int>(layout.titleLines.size()) * renderer.getLineHeight(UI_12_FONT_ID);
       layout.noteLines = renderer.wrappedText(UI_10_FONT_ID, note.c_str(), textWidth,
                                               std::clamp(room / renderer.getLineHeight(UI_10_FONT_ID), 1, 8));
@@ -292,8 +299,7 @@ class OptionPopup {
     const bool hasIcons = std::any_of(icons.begin(), icons.end(), [](const freeink::Icon* i) { return i != nullptr; });
     layout.textX = hasIcons ? side + 52 : side;
 
-    // Leave a strip of the screen behind, so the sheet still reads as one.
-    const int listRoom = std::max(rowHeight, bottom - 60 - headHeight - edge * 2);
+    const int listRoom = std::max(rowHeight, bottom - topLimit - headHeight - edge * 2);
     // A list of values never grows over the whole screen; the bar at its side says there is more.
     constexpr int maxValueRows = 7;
     const int fitting = (listRoom + gap) / (rowHeight + gap);
@@ -351,6 +357,8 @@ class OptionPopup {
   Note popupNote;
   int primaryOptionIndex = -1;
   int dividerAfterOption = -1;
+  static constexpr int DEFAULT_TOP_LIMIT = 60;  // a strip of the screen behind keeps it readable as a sheet
+  int topLimit = DEFAULT_TOP_LIMIT;
   ButtonNavigator buttonNavigator;
   std::vector<const freeink::Icon*> icons;
   bool actionMenu = false;

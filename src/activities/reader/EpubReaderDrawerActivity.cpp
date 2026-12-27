@@ -18,8 +18,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
-#include <numeric>
 
+#include "BuiltinBitter.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "DeviceCapabilities.h"
@@ -34,7 +34,6 @@
 #include "activities/settings/TtfRenderOptionsActivity.h"
 #endif
 #include "components/DrawerHandle.h"
-#include "components/SliderValue.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
 #include "components/UIThemeTokens.h"
@@ -45,29 +44,27 @@
 #include "fontIds.h"
 #include "util/Dictionary.h"
 #include "util/DictionaryRegistry.h"
-#include "util/FontFamilyLabel.h"
 #include "util/ReaderBookProgress.h"
 
 namespace fui = freeink::ui;
 
 namespace {
 constexpr int16_t TAB_BAR_HEIGHT = 58;
-constexpr int16_t SLIDER_CONTROL_HEIGHT = 30;
-constexpr int16_t SLIDER_CAPTION_GAP = 15;
-constexpr int16_t COMPACT_SLIDER_CAPTION_GAP = 5;
-constexpr int16_t SLIDER_SCALE_GAP = 4;
-constexpr int16_t BUTTON_SLIDER_FOCUS_PADDING_X = 10;
-constexpr int16_t BUTTON_SLIDER_FOCUS_PADDING_Y = 4;
+constexpr int16_t STEP_BUTTON_SIZE = 44;   // the round - and + of the Font & Size page
+constexpr int16_t STEP_VALUE_WIDTH = 96;
+constexpr int LINE_SPACING_STEP = 5;
+constexpr int MARGIN_STEP = 5;
+constexpr int BUILTIN_FONTS = CROSSINK_BUILTIN_BITTER ? 2 : 1;  // Lexend Deca, Bitter
 constexpr int16_t DRAWER_SIDE_INSET = 16;
 constexpr int16_t DRAWER_SCROLLBAR_RIGHT_INSET = 4;
 constexpr int16_t DRAWER_LIST_TOP_PADDING = 5;
 constexpr int16_t DRAWER_RULE_WIDTH = 3;
 constexpr int16_t TAB_BAR_VERTICAL_PADDING = 4;
-constexpr int16_t FONT_FAMILY_ROW_HEIGHT_REDUCTION = 8;
 constexpr int16_t BACK_CARET_VISUAL_INSET = 5;
 constexpr int16_t BACK_ICON_VISIBLE_LEFT_INSET = 7;
 constexpr int16_t BACK_ICON_SIZE = 32;
 constexpr int16_t BACK_CARET_HIT_WIDTH = 64;
+constexpr int16_t PANE_TITLE_LEFT = 44;  // the title starts right of the caret, as in Settings
 constexpr int LANDSCAPE_ROOT_ROWS = 4;
 // Sentinel ACTION_KEYPAD_KEY values for the grid's two non-digit keys; digits use
 // their own 0-9 value. Backspace is a separate button (ACTION_KEYPAD_BACKSPACE),
@@ -79,7 +76,7 @@ constexpr uint8_t PORTRAIT_DRAWER_HEIGHT_PERCENT = 50;
 // Non-root landscape panes retain a little more room than portrait. Root
 // height is calculated from the rows reserved in drawerHeight().
 constexpr uint8_t LANDSCAPE_DRAWER_HEIGHT_PERCENT = 65;
-constexpr uint8_t LANDSCAPE_DUAL_SLIDER_DRAWER_HEIGHT_PERCENT = 75;
+constexpr uint8_t LANDSCAPE_KEYPAD_DRAWER_HEIGHT_PERCENT = 75;
 
 bool isLandscapeOrientation(const GfxRenderer::Orientation orientation) {
   return orientation == GfxRenderer::Orientation::LandscapeClockwise ||
@@ -89,170 +86,178 @@ bool isLandscapeOrientation(const GfxRenderer::Orientation orientation) {
 int16_t readerDrawerHeight(const GfxRenderer& renderer, const ReaderDrawerPane pane) {
   int heightPercent = PORTRAIT_DRAWER_HEIGHT_PERCENT;
   if (isLandscapeOrientation(renderer.getOrientation())) {
-    heightPercent = readerDrawerNeedsTallLandscapeSheet(pane) ? LANDSCAPE_DUAL_SLIDER_DRAWER_HEIGHT_PERCENT
+    heightPercent = readerDrawerNeedsTallLandscapeSheet(pane) ? LANDSCAPE_KEYPAD_DRAWER_HEIGHT_PERCENT
                                                               : LANDSCAPE_DRAWER_HEIGHT_PERCENT;
   }
   return static_cast<int16_t>(renderer.getScreenHeight() * heightPercent / 100);
 }
 
-StrId readerOrientationLabel(const uint8_t orientation) {
-  switch (orientation) {
-    case CrossPointSettings::PORTRAIT:
-      return StrId::STR_PORTRAIT;
-    case CrossPointSettings::LANDSCAPE_CW:
-      return StrId::STR_LANDSCAPE_CW;
-    case CrossPointSettings::INVERTED:
-      return StrId::STR_ORIENTATION_INVERTED;
-    case CrossPointSettings::LANDSCAPE_CCW:
-      return StrId::STR_LANDSCAPE_CCW;
-    default:
-      return StrId::STR_PORTRAIT;
-  }
-}
+using Row = ReaderDrawerCatalogItem;
+using Draft = ReaderSettingsDraft;
+using Change = ReaderSettingsChangeMask;
 
-struct ReaderSliderRowProps {
-  const char* label = nullptr;
-  const char* value = nullptr;
-  const char* minimumLabel = nullptr;
-  const char* maximumLabel = nullptr;
-  int32_t sliderValue = 0;
-  int32_t max = 100;
-  fui::ActionId sliderAction = fui::NO_ACTION;
-  fui::ActionId decrement = fui::NO_ACTION;
-  fui::ActionId increment = fui::NO_ACTION;
-  int16_t captionGap = SLIDER_CAPTION_GAP;
-  bool focused = false;
-  bool editing = false;
-  bool enabled = true;
+struct RowInfo {
+  Row row;
+  StrId name;
+  bool opens = false;                                         // arrow at the end of the row
+  uint8_t Draft::* toggle = nullptr;                          // a switch for this setting
+  EpubReaderMenuAction action = EpubReaderMenuAction::GO_HOME;  // what the reader does; GO_HOME: nothing
+  bool reopens = true;                                        // the menu comes back afterwards (always so with buttons)
 };
 
-void configureReaderSliderScale(ReaderSliderRowProps& row, const char* minimum, const char* maximum) {
-  row.minimumLabel = minimum;
-  row.maximumLabel = maximum;
+constexpr RowInfo ROWS[] = {
+    {Row::HeaderText, StrId::STR_SEC_TEXT},
+    {Row::HeaderBook, StrId::STR_SEC_BOOK},
+    {Row::HeaderMargins, StrId::STR_SCREEN_MARGIN},
+    {Row::HeaderGoTo, StrId::STR_SEC_GO_TO},
+    {Row::HeaderReading, StrId::STR_GRP_READING},
+    {Row::HeaderShare, StrId::STR_SEC_SHARE},
+    {Row::HeaderFont, StrId::STR_FONT_FAMILY},
+    {Row::ReaderFont, StrId::STR_FONT_AND_SIZE, true},
+    {Row::TtfRendering, StrId::STR_TTF_RENDERING, true},
+    {Row::FontSize, StrId::STR_FONT_SIZE_SHORT},
+    {Row::LineSpacing, StrId::STR_LINE_SPACING},
+    {Row::WordSpacing, StrId::STR_WORD_SPACING},
+    {Row::DictionaryFontFamily, StrId::STR_DICTIONARY_FONT},
+    {Row::DictionaryFontSize, StrId::STR_DICTIONARY_FONT_SIZE},
+    {Row::TextAa, StrId::STR_TEXT_AA, false, &Draft::textAntiAliasing},
+    {Row::Focus, StrId::STR_FOCUS_READING, false, &Draft::focusReadingEnabled},
+    {Row::GuideDots, StrId::STR_GUIDE_READING, false, &Draft::guideReadingEnabled},
+    {Row::PublisherPages, StrId::STR_PUBLISHER_PAGE_NUMBERS, false, &Draft::publisherPageNumbers},
+    {Row::EmbeddedStyle, StrId::STR_EMBEDDED_STYLE, false, &Draft::embeddedStyle},
+    {Row::Images, StrId::STR_IMAGES},
+    {Row::IndexingMethod, StrId::STR_INDEXING_METHOD},
+    {Row::Orientation, StrId::STR_ORIENTATION},
+    {Row::Alignment, StrId::STR_PARA_ALIGNMENT},
+    {Row::Hyphenation, StrId::STR_HYPHENATION, false, &Draft::hyphenationEnabled},
+    {Row::ExtraSpacing, StrId::STR_EXTRA_SPACING, false, &Draft::extraParagraphSpacing},
+    {Row::ForceIndents, StrId::STR_FORCE_PARAGRAPH_INDENTS, false, &Draft::forceParagraphIndents},
+    {Row::MarginVertical, StrId::STR_TOP_BOTTOM},
+    {Row::MarginHorizontal, StrId::STR_LEFT_RIGHT},
+    {Row::Lookup, StrId::STR_LOOKUP, false, nullptr, EpubReaderMenuAction::LOOKUP, false},
+    {Row::LookupHistory, StrId::STR_LOOKUP_HISTORY, true, nullptr, EpubReaderMenuAction::LOOKUP_HISTORY},
+    {Row::SelectChapter, StrId::STR_SELECT_CHAPTER, true, nullptr, EpubReaderMenuAction::SELECT_CHAPTER},
+    {Row::FindInBook, StrId::STR_FIND_IN_BOOK, true, nullptr, EpubReaderMenuAction::FIND_IN_BOOK},
+    {Row::GoToPercent, StrId::STR_GO_TO_PERCENT, true},
+    {Row::GoToStablePage, StrId::STR_GO_TO_STABLE_PAGE, true},
+    {Row::Footnotes, StrId::STR_FOOTNOTES, true, nullptr, EpubReaderMenuAction::FOOTNOTES, false},
+    {Row::PreviousPlace, StrId::STR_PREVIOUS_PLACE, false, nullptr, EpubReaderMenuAction::PREVIOUS_PLACE},
+    {Row::ZoomPicture, StrId::STR_ZOOM_PICTURE, false, nullptr, EpubReaderMenuAction::ZOOM_PICTURE},
+    {Row::AutoPageTurn, StrId::STR_AUTO_TURN_INTERVAL_SECONDS},
+    {Row::ReadingStats, StrId::STR_READING_STATS, true, nullptr, EpubReaderMenuAction::READING_STATS, false},
+    {Row::BookmarkToggle, StrId::STR_ADD_BOOKMARK, false, nullptr, EpubReaderMenuAction::BOOKMARK_TOGGLE, false},
+    {Row::ViewBookmarks, StrId::STR_VIEW_BOOKMARKS, true, nullptr, EpubReaderMenuAction::VIEW_BOOKMARKS, false},
+    {Row::DeleteBookmarks, StrId::STR_DELETE_BOOKMARKS, false, nullptr, EpubReaderMenuAction::DELETE_BOOKMARKS},
+    {Row::SaveClipping, StrId::STR_SAVE_CLIPPING, false, nullptr, EpubReaderMenuAction::SAVE_CLIPPING, false},
+    {Row::ViewClippings, StrId::STR_VIEW_CLIPPINGS, true, nullptr, EpubReaderMenuAction::VIEW_CLIPPINGS},
+    {Row::SyncProgress, StrId::STR_SYNC_PROGRESS, false, nullptr, EpubReaderMenuAction::SYNC, false},
+    {Row::NearbyPositionSync, StrId::STR_NEARBY_POSITION_SYNC, false, nullptr,
+     EpubReaderMenuAction::NEARBY_POSITION_SYNC, false},
+    {Row::SendNearbyBook, StrId::STR_SEND_NEARBY_BOOK, false, nullptr, EpubReaderMenuAction::SEND_NEARBY_BOOK, false},
+    {Row::Screenshot, StrId::STR_SCREENSHOT_BUTTON, false, nullptr, EpubReaderMenuAction::SCREENSHOT, false},
+    {Row::DisplayQr, StrId::STR_DISPLAY_QR, false, nullptr, EpubReaderMenuAction::DISPLAY_QR},
+    {Row::StatusBar, StrId::STR_STATUS_BARS, true},
+    {Row::Controls, StrId::STR_CAT_CONTROLS, true},
+    {Row::BookDictionary, StrId::STR_BOOK_DICTIONARY},
+    {Row::RenderMode, StrId::STR_EPUB_RENDER_MODE},
+    {Row::ToggleCompleted, StrId::STR_MARK_FINISHED, false, nullptr, EpubReaderMenuAction::TOGGLE_COMPLETED},
+    {Row::TrackBookStats, StrId::STR_TRACK_READING_STATS, false, nullptr,
+     EpubReaderMenuAction::TOGGLE_BOOK_STATS_TRACKING},
+    {Row::ResetReadingPace, StrId::STR_RESET_READING_PACE, false, nullptr, EpubReaderMenuAction::RESET_READING_PACE,
+     false},
+    {Row::DeleteCache, StrId::STR_DELETE_CACHE, false, nullptr, EpubReaderMenuAction::DELETE_CACHE},
+    {Row::DeleteStats, StrId::STR_DELETE_BOOK_STATS, false, nullptr, EpubReaderMenuAction::DELETE_STATS},
+    {Row::ResetBookReaderSettings, StrId::STR_RESET_BOOK_READER_SETTINGS, false, nullptr,
+     EpubReaderMenuAction::RESET_BOOK_READER_SETTINGS},
+#if CROSSINK_SCALABLE_FONTS
+    {Row::TtfReset, StrId::STR_TTF_RESET, true},
+#endif
+};
+
+constexpr RowInfo NO_ROW{Row::HeaderText, StrId::STR_NONE_OPT};
+const RowInfo& rowInfo(const Row row) {
+  const auto it = std::find_if(std::begin(ROWS), std::end(ROWS), [row](const RowInfo& info) { return info.row == row; });
+  return it == std::end(ROWS) ? NO_ROW : *it;
 }
 
-template <size_t MaxInteractions>
-int16_t readerSliderRowHeight(fui::Screen<MaxInteractions>& screen, const ReaderSliderRowProps& row) {
-  const int16_t lineHeight = screen.target().lineHeight(screen.theme().bodyText.font);
-  const int16_t captionHeight = row.label ? static_cast<int16_t>(lineHeight + row.captionGap) : 0;
-  const int16_t currentValueHeight = row.value ? static_cast<int16_t>(lineHeight + SLIDER_SCALE_GAP) : 0;
-  const int16_t endpointHeight =
-      (row.minimumLabel || row.maximumLabel) ? static_cast<int16_t>(lineHeight + SLIDER_SCALE_GAP) : 0;
-  return static_cast<int16_t>(captionHeight + currentValueHeight + SLIDER_CONTROL_HEIGHT + endpointHeight);
+struct ChoiceName {
+  StrId name;
+  uint8_t value;
+};
+struct ChoiceRow {
+  Row row;
+  uint8_t Draft::* setting;
+  Change change;
+  uint8_t count;
+  std::array<ChoiceName, 5> choices;
+};
+
+constexpr ChoiceRow CHOICE_ROWS[] = {
+    {Row::Orientation,
+     &Draft::orientation,
+     Change::Orientation,
+     4,
+     {{{StrId::STR_PORTRAIT, CrossPointSettings::PORTRAIT},
+       {StrId::STR_LANDSCAPE_CW, CrossPointSettings::LANDSCAPE_CW},
+       {StrId::STR_LANDSCAPE_CCW, CrossPointSettings::LANDSCAPE_CCW},
+       {StrId::STR_ORIENTATION_INVERTED, CrossPointSettings::INVERTED}}}},
+    {Row::Alignment,
+     &Draft::paragraphAlignment,
+     Change::Preview | Change::Relayout,
+     5,
+     {{{StrId::STR_JUSTIFY, 0},
+       {StrId::STR_ALIGN_LEFT, 1},
+       {StrId::STR_CENTER, 2},
+       {StrId::STR_ALIGN_RIGHT, 3},
+       {StrId::STR_BOOK_S_STYLE, 4}}}},
+    {Row::Images,
+     &Draft::imageRendering,
+     Change::NonLayout,
+     3,
+     {{{StrId::STR_IMAGES_DISPLAY, 0}, {StrId::STR_IMAGES_PLACEHOLDER, 1}, {StrId::STR_IMAGES_SUPPRESS, 2}}}},
+    {Row::RenderMode,
+     &Draft::epubRenderMode,
+     Change::Relayout,
+     3,
+     {{{StrId::STR_RENDER_MODE_CROSSINK_DEFAULT, 0},
+       {StrId::STR_RENDER_MODE_BALANCED, 1},
+       {StrId::STR_RENDER_MODE_LIGHT, 2}}}},
+    {Row::IndexingMethod,
+     &Draft::indexingMethod,
+     Change::Relayout,
+     3,
+     {{{StrId::STR_INDEXING_INCREMENTAL, 0},
+       {StrId::STR_INDEXING_FULL_SECTION, 1},
+       {StrId::STR_INDEXING_AUTOMATIC, 2}}}},
+};
+
+const ChoiceRow* choiceRow(const Row row) {
+  const auto it =
+      std::find_if(std::begin(CHOICE_ROWS), std::end(CHOICE_ROWS), [row](const ChoiceRow& c) { return c.row == row; });
+  return it == std::end(CHOICE_ROWS) ? nullptr : it;
 }
 
-template <size_t MaxInteractions>
-int16_t readerSliderControlTopInset(fui::Screen<MaxInteractions>& screen, const ReaderSliderRowProps& row) {
-  const int16_t lineHeight = screen.target().lineHeight(screen.theme().bodyText.font);
-  const int16_t captionHeight = row.label ? static_cast<int16_t>(lineHeight + row.captionGap) : 0;
-  const int16_t currentValueHeight = row.value ? static_cast<int16_t>(lineHeight + SLIDER_SCALE_GAP) : 0;
-  return static_cast<int16_t>(captionHeight + currentValueHeight);
-}
-
-template <size_t MaxInteractions>
-void drawReaderSliderRow(fui::Screen<MaxInteractions>& screen, const ReaderSliderRowProps& row) {
-  const int16_t height = readerSliderRowHeight(screen, row);
-  const fui::Rect rect = screen.takeTop(height);
-  fui::TextStyle labelStyle = screen.theme().bodyText;
-  labelStyle.bold = row.editing;
-  fui::TextStyle valueStyle = screen.theme().bodyText;
-  valueStyle.bold = true;
-  if (row.focused) {
-    const fui::Rect focusRect{static_cast<int16_t>(rect.x - BUTTON_SLIDER_FOCUS_PADDING_X),
-                              static_cast<int16_t>(rect.y - BUTTON_SLIDER_FOCUS_PADDING_Y),
-                              static_cast<int16_t>(rect.width + BUTTON_SLIDER_FOCUS_PADDING_X * 2),
-                              static_cast<int16_t>(rect.height + BUTTON_SLIDER_FOCUS_PADDING_Y * 2)};
-    if (row.editing)
-      screen.target().fill(focusRect, fui::Paint::dither(fui::Color::LightGray), 4);
-    else
-      screen.target().stroke(focusRect, fui::Paint::solid(fui::Color::Black), 1, 4);
+int choiceIndex(const ChoiceRow& row, const uint8_t value) {
+  for (int i = 0; i < row.count; ++i) {
+    if (row.choices[i].value == value) return i;
   }
-
-  const int16_t lineHeight = screen.target().lineHeight(labelStyle.font);
-  const int16_t captionHeight = row.label ? static_cast<int16_t>(lineHeight + row.captionGap) : 0;
-  if (row.label) screen.target().text(fui::Rect{rect.x, rect.y, rect.width, lineHeight}, row.label, labelStyle);
-
-  const int16_t currentValueHeight = row.value ? static_cast<int16_t>(lineHeight + SLIDER_SCALE_GAP) : 0;
-  const int16_t controlTop = static_cast<int16_t>(rect.y + captionHeight + currentValueHeight);
-  const fui::Rect band{rect.x, controlTop, rect.width, SLIDER_CONTROL_HEIGHT};
-  // Match the frontlight slider's control lanes: a shorter track leaves
-  // genuinely finger-sized +/- targets at either end, even on the Sticky.
-  const int16_t stepWidth = std::max<int16_t>(band.height, screen.theme().rowHeight);
-  const int16_t sideGap = static_cast<int16_t>(stepWidth + screen.theme().spaceSm);
-  fui::ButtonProps step;
-  step.text = screen.theme().bodyText;
-  step.text.bold = true;
-  step.styles = fui::plainStyles();
-  step.inputMask = fui::InputTouch;
-  step.enabled = row.enabled;
-  step.minTouchSize = stepWidth;
-  step.label = "-";
-  step.action = row.decrement;
-  step.value = -1;
-  step.hitPadding.right = screen.theme().spaceSm;
-  fui::button(screen.frame(), fui::Rect{band.x, band.y, stepWidth, band.height}, step);
-
-  const int16_t plusX = static_cast<int16_t>(band.right() - stepWidth);
-  step.label = "+";
-  step.action = row.increment;
-  step.value = 1;
-  step.hitPadding.left = screen.theme().spaceSm;
-  step.hitPadding.right = 0;
-  fui::button(screen.frame(), fui::Rect{plusX, band.y, stepWidth, band.height}, step);
-
-  const fui::Rect trackRect = band.inset(fui::Insets{0, sideGap, 0, sideGap});
-  fui::SliderProps slider;
-  slider.value = row.sliderValue;
-  slider.max = row.max;
-  slider.action = row.sliderAction;
-  slider.inputMask = fui::InputTouch | fui::InputDrag;
-  // Same look as the Control Center sliders: a round knob on a thin track.
-  slider.trackHeight = 6;
-  slider.knobWidth = 28;
-  slider.knobHeight = 28;
-  slider.horizontalPadding = 0;
-  slider.minTouchSize = screen.theme().minTouchSize;
-  slider.radius = 14;
-  slider.border = fui::Paint::solid(fui::Color::Black);
-  slider.enabled = row.enabled;
-
-  if (row.value) {
-    const int32_t maxValue = slider.max <= 0 ? 1 : slider.max;
-    const int32_t value = std::clamp<int32_t>(slider.value, 0, maxValue);
-    const int16_t knobWidth = std::max<int16_t>(4, slider.knobWidth);
-    const int16_t travel = std::max<int16_t>(0, static_cast<int16_t>(trackRect.width - knobWidth));
-    const int16_t knobCenter =
-        static_cast<int16_t>(trackRect.x + knobWidth / 2 + (static_cast<int32_t>(travel) * value) / maxValue);
-    const fui::Size valueSize = screen.target().measureText(valueStyle.font, row.value, valueStyle);
-    const fui::Rect valueLane{trackRect.x, static_cast<int16_t>(rect.y + captionHeight), trackRect.width, lineHeight};
-    fui::Rect valueRect{static_cast<int16_t>(knobCenter - valueSize.width / 2), valueLane.y, valueSize.width,
-                        valueLane.height};
-    valueRect.x = std::max<int16_t>(valueLane.x, std::min<int16_t>(valueRect.x, valueLane.right() - valueRect.width));
-    valueStyle.align = fui::TextAlign::Left;
-    screen.target().text(valueRect, row.value, valueStyle);
-  }
-  fui::slider(screen.frame(), trackRect, slider);
-
-  if (row.minimumLabel || row.maximumLabel) {
-    const int16_t endpointY = static_cast<int16_t>(band.bottom() + SLIDER_SCALE_GAP);
-    fui::TextStyle endpointStyle = valueStyle;
-    endpointStyle.bold = false;
-    if (row.minimumLabel) {
-      endpointStyle.align = fui::TextAlign::Center;
-      screen.target().text(fui::Rect{band.x, endpointY, stepWidth, lineHeight}, row.minimumLabel, endpointStyle);
-    }
-    if (row.maximumLabel) {
-      endpointStyle.align = fui::TextAlign::Center;
-      screen.target().text(fui::Rect{plusX, endpointY, stepWidth, lineHeight}, row.maximumLabel, endpointStyle);
-    }
-  }
+  return 0;
 }
 
-template <size_t MaxInteractions>
-int16_t centeredReaderSliderControlTop(fui::Screen<MaxInteractions>& screen, const ReaderSliderRowProps& row) {
-  const int16_t controlOffset = readerSliderControlTopInset(screen, row);
-  return std::max<int16_t>(0, static_cast<int16_t>((screen.body().height - SLIDER_CONTROL_HEIGHT) / 2 - controlOffset));
+bool isStepRow(const Row row) {
+  return row == Row::FontSize || row == Row::LineSpacing || row == Row::WordSpacing || row == Row::MarginVertical ||
+         row == Row::MarginHorizontal;
 }
+
+#if CROSSINK_SCALABLE_FONTS
+using TtfRow = TtfRenderOptionsActivity::Row;
+bool isTtfRow(const Row row) { return row >= Row::TtfHinting && row <= Row::TtfReset; }
+// Both lists name the same rows in the same order.
+TtfRow ttfRow(const Row row) {
+  return static_cast<TtfRow>(static_cast<int>(row) - static_cast<int>(Row::TtfHinting));
+}
+static_assert(static_cast<int>(Row::TtfReset) - static_cast<int>(Row::TtfHinting) == static_cast<int>(TtfRow::Reset));
+#endif
 
 template <size_t MaxInteractions>
 void drawButtonSliderStepHints(fui::Screen<MaxInteractions>& screen, const int fineStep, const int coarseStep,
@@ -267,54 +272,6 @@ void drawButtonSliderStepHints(fui::Screen<MaxInteractions>& screen, const int f
   screen.target().text(screen.takeTop(lineHeight), line, hint);
 }
 
-template <size_t MaxInteractions>
-void drawDualReaderSliderRows(fui::Screen<MaxInteractions>& screen, const ReaderSliderRowProps& first,
-                              const ReaderSliderRowProps& second, const bool showButtonHints) {
-  const int16_t bottomPadding = screen.theme().spaceSm;
-  fui::TextStyle hint = screen.theme().smallText;
-  hint.align = fui::TextAlign::Center;
-  char frontHint[64] = {};
-  char sideHint[64] = {};
-  bool inlineHints = false;
-  if (showButtonHints) {
-    std::snprintf(frontHint, sizeof(frontHint), "%s +/- 1", tr(STR_STEP_HINT_FRONT));
-    std::snprintf(sideHint, sizeof(sideHint), "%s +/- 5", tr(STR_STEP_HINT_SIDE));
-    const int16_t halfWidth = static_cast<int16_t>(screen.body().width / 2);
-    inlineHints = screen.target().measureText(hint.font, frontHint, hint).width <= halfWidth &&
-                  screen.target().measureText(hint.font, sideHint, hint).width <= halfWidth;
-  }
-  const int16_t hintLineHeight = showButtonHints ? screen.target().lineHeight(screen.theme().smallText.font) : 0;
-  const int16_t hintRows = inlineHints ? 1 : 2;
-  const int16_t hintHeight =
-      showButtonHints ? static_cast<int16_t>((hintLineHeight + screen.theme().spaceSm) * hintRows) : 0;
-  const int16_t remaining =
-      std::max<int16_t>(0, static_cast<int16_t>(screen.body().height - readerSliderRowHeight(screen, first) -
-                                                readerSliderRowHeight(screen, second) - hintHeight - bottomPadding));
-  drawReaderSliderRow(screen, first);
-  // On button devices, put most of the spare space below the second slider so
-  // the two settings read as a group and the help text stays distinct.
-  const int16_t betweenRows = showButtonHints ? static_cast<int16_t>(remaining / 3) : remaining;
-  screen.spacer(betweenRows);
-  drawReaderSliderRow(screen, second);
-  if (showButtonHints) {
-    screen.spacer(static_cast<int16_t>(remaining - betweenRows));
-    screen.spacer(screen.theme().spaceSm);
-    const fui::Rect hintRow = screen.takeTop(hintLineHeight);
-    if (inlineHints) {
-      const int16_t halfWidth = static_cast<int16_t>(hintRow.width / 2);
-      screen.target().text(fui::Rect{hintRow.x, hintRow.y, halfWidth, hintRow.height}, frontHint, hint);
-      screen.target().text(fui::Rect{static_cast<int16_t>(hintRow.x + halfWidth), hintRow.y,
-                                     static_cast<int16_t>(hintRow.width - halfWidth), hintRow.height},
-                           sideHint, hint);
-    } else {
-      screen.target().text(hintRow, frontHint, hint);
-      screen.spacer(screen.theme().spaceSm);
-      screen.target().text(screen.takeTop(hintLineHeight), sideHint, hint);
-    }
-  }
-  screen.spacer(bottomPadding);
-}
-
 void setDrawerSelectionStyle(fui::StyleSet& styles) {
   styles = fui::defaultListRowStyles();
   styles.selected.background = fui::Paint::dither(fui::Color::LightGray);
@@ -322,57 +279,11 @@ void setDrawerSelectionStyle(fui::StyleSet& styles) {
   styles.selected.radius = 4;
 }
 
-uint16_t configureDrawerList(fui::ListProps& props, const fui::ThemeTokens& theme, const fui::Rect bounds) {
-  // Root rows use SettingRowProps, whose content starts at the drawer inset
-  // plus its 8px side padding. Do not inherit themed list pills here: their
-  // additional row inset makes picker labels visibly farther to the right.
-  props.rowInset = 0;
-  props.sidePadding = fui::SettingRowProps{}.sidePadding;
-  setDrawerSelectionStyle(props.rowStyles);
-  return configureUiList(props, theme, bounds);
-}
-
-void evenlySpaceDrawerListRows(fui::ListProps& props, const fui::Rect bounds, const int rowCount) {
-  if (rowCount <= 1 || props.rowHeight <= 0) return;
-  const int remaining = std::max(0, static_cast<int>(bounds.height) - static_cast<int>(props.rowHeight) * rowCount);
-  props.rowGap = static_cast<int16_t>(remaining / (rowCount - 1));
-}
-
 fui::Rect drawerScrollbarBounds(fui::Rect bounds) {
   bounds.width = static_cast<int16_t>(bounds.width + DRAWER_SIDE_INSET - DRAWER_SCROLLBAR_RIGHT_INSET);
   return bounds;
 }
 
-const char* wordSpacingValue(const uint8_t value) {
-  switch (std::min<uint8_t>(value, CrossPointSettings::MAX_WORD_SPACING)) {
-    case 0:
-      return "0";
-    case 1:
-      return "1";
-    case 2:
-      return "2";
-    case 3:
-      return "3";
-    default:
-      return "4";
-  }
-}
-
-uint8_t percentToByte(const int16_t permille, const uint8_t minimum, const uint8_t maximum) {
-  const int range = maximum - minimum;
-  return static_cast<uint8_t>(minimum + (static_cast<int>(permille) * range + 500) / 1000);
-}
-
-int16_t byteToPermille(const uint8_t value, const uint8_t minimum, const uint8_t maximum) {
-  if (maximum <= minimum) return 0;
-  return static_cast<int16_t>((static_cast<int>(value - minimum) * 1000) / (maximum - minimum));
-}
-
-template <size_t N>
-int indexForRaw(const std::array<uint8_t, N>& rawValues, const uint8_t value) {
-  const auto it = std::find(rawValues.begin(), rawValues.end(), value);
-  return it == rawValues.end() ? 0 : static_cast<int>(std::distance(rawValues.begin(), it));
-}
 }  // namespace
 
 EpubReaderDrawerActivity::EpubReaderDrawerActivity(
@@ -465,18 +376,16 @@ void EpubReaderDrawerActivity::onEnter() {
           static_cast<int16_t>(std::clamp<int>(state.selectedIndex, 0, std::max(0, static_cast<int>(count) - 1)));
     }
   }
-  paneRows.reserve(7);
   discoverDictionaries();
+  if (state.pane == ReaderDrawerPane::ReaderFont || state.pane == ReaderDrawerPane::TtfRendering) {
+    state.pane = ReaderDrawerPane::Root;  // their rows are built on opening
+  }
   applySharedUiTheme(app, uiTarget);
   app.on(ACTION_ROW, &EpubReaderDrawerActivity::onRowEvent, this);
   app.on(ACTION_TAB, &EpubReaderDrawerActivity::onTabEvent, this);
   app.on(ACTION_DISMISS, &EpubReaderDrawerActivity::onDismissEvent, this);
   app.on(ACTION_BACK, &EpubReaderDrawerActivity::onBackEvent, this);
-  app.on(ACTION_SLIDER, &EpubReaderDrawerActivity::onSliderEvent, this);
   app.on(ACTION_STEP, &EpubReaderDrawerActivity::onStepEvent, this);
-  app.on(ACTION_SLIDER + 3, &EpubReaderDrawerActivity::onSliderEvent, this);
-  app.on(ACTION_STEP + 3, &EpubReaderDrawerActivity::onStepEvent, this);
-  app.on(ACTION_CONFIRM, &EpubReaderDrawerActivity::onConfirmEvent, this);
   app.on(ACTION_KEYPAD_KEY, &EpubReaderDrawerActivity::onKeypadKeyEvent, this);
   app.on(ACTION_KEYPAD_BACKSPACE, &EpubReaderDrawerActivity::onKeypadBackspaceEvent, this);
   if (app.handlerOverflowed()) {
@@ -509,44 +418,58 @@ void EpubReaderDrawerActivity::discoverFonts() {
   RenderLock lock;
   GUI.drawPopup(renderer, tr(STR_LOADING_POPUP), true);
   sdFontSystem.refreshIfDirty();
-  const auto& families = sdFontSystem.registry().getFamilies();
-  fontLabels.clear();
-  fontSettingIndexes.clear();
-  fontLabels.reserve(CrossPointSettings::BUILTIN_FONT_COUNT + families.size());
-  fontSettingIndexes.reserve(CrossPointSettings::BUILTIN_FONT_COUNT + families.size());
-  constexpr auto builtinRange = BUILTIN_FONT_POINT_SIZE_RANGE;
-  fontLabels.push_back(fontFamilyLabel(tr(STR_LEXEND_DECA), builtinRange));
-  fontLabels.push_back(fontFamilyLabel(tr(STR_BITTER), builtinRange));
-  fontSettingIndexes.push_back(0);
-  fontSettingIndexes.push_back(1);
-  for (size_t i = 0; i < families.size(); ++i) {
-    fontLabels.push_back(fontFamilyLabel(families[i].name, fontFamilyPointSizeRange(families[i])));
-    fontSettingIndexes.push_back(static_cast<uint8_t>(CrossPointSettings::BUILTIN_FONT_COUNT + i));
+  fontNames = {tr(STR_LEXEND_DECA)};
+  if (BUILTIN_FONTS > 1) fontNames.emplace_back(tr(STR_BITTER));
+  for (const auto& family : sdFontSystem.registry().getFamilies()) fontNames.push_back(family.name);
+}
+
+int EpubReaderDrawerActivity::currentFontIndex() const {
+  if (draft.sdFontFamilyName[0] == '\0') return draft.fontFamily < BUILTIN_FONTS ? draft.fontFamily : 0;
+  for (size_t i = BUILTIN_FONTS; i < fontNames.size(); ++i) {
+    if (fontNames[i] == draft.sdFontFamilyName.data()) return static_cast<int>(i);
   }
+  return -1;
 }
 
-void EpubReaderDrawerActivity::refreshTtfRenderingRow() {
-  paneRows.erase(std::remove(paneRows.begin(), paneRows.end(), RowId::TtfRendering), paneRows.end());
-#if CROSSINK_SCALABLE_FONTS
-  if (state.pane == ReaderDrawerPane::ReaderFont && sdFontSystem.isScalableFamily(draft.sdFontFamilyName.data())) {
-    const auto fontSize = std::find(paneRows.begin(), paneRows.end(), RowId::FontSize);
-    if (fontSize != paneRows.end()) paneRows.insert(std::next(fontSize), RowId::TtfRendering);
+std::vector<uint8_t> EpubReaderDrawerActivity::fontPointSizes(const char* sdFamily) const {
+  if (sdFamily[0] != '\0') {
+    if (const auto* family = sdFontSystem.registry().findFamily(sdFamily)) {
+      auto sizes = family->availableSizes();
+      if (!sizes.empty()) return sizes;
+    }
   }
-#endif
+  return {std::begin(BUILTIN_READER_FONT_SIZES), std::end(BUILTIN_READER_FONT_SIZES)};
+}
+
+void EpubReaderDrawerActivity::selectFont(const int index) {
+  if (index < 0 || index >= static_cast<int>(fontNames.size()) || index == currentFontIndex()) return;
+  {
+    RenderLock lock;
+    if (index < BUILTIN_FONTS) {
+      draft.fontFamily = static_cast<uint8_t>(index);
+      draft.sdFontFamilyName = {};
+    } else {
+      std::snprintf(draft.sdFontFamilyName.data(), draft.sdFontFamilyName.size(), "%s", fontNames[index].c_str());
+    }
+    const auto sizes = fontPointSizes(draft.sdFontFamilyName.data());
+    draft.readerFontPointSize = sizes[closestPointSizeIndex(sizes, draft.readerFontPointSize)];
+    // The render task loads the draft font when rebuilding its preview.
+    fontPreviewLoading = true;
+  }
+  markSettingChanged(ReaderSettingsChangeMask::Preview | ReaderSettingsChangeMask::Relayout);
+  // The TrueType row comes and goes with the font.
+  auto rows = rowsFor(ReaderDrawerPane::ReaderFont);
+  {
+    RenderLock lock;
+    const auto shift = static_cast<int16_t>(rows.size() - paneRows.size());
+    state.selectedIndex += shift;
+    if (state.paneTopIndex > 0) state.paneTopIndex += shift;
+    paneRows = std::move(rows);
+  }
+  requestUpdate();
 }
 
 #if CROSSINK_SCALABLE_FONTS
-void EpubReaderDrawerActivity::rebuildTtfRenderingRows() {
-  paneRows = {RowId::TtfHinting, RowId::TtfRaster};
-  if (ttfRenderProfile.hinting == 1) paneRows.push_back(RowId::TtfInterpreter);
-  paneRows.push_back(RowId::TtfWeight);
-  paneRows.push_back(RowId::TtfSlant);
-  paneRows.push_back(RowId::TtfStemDarkening);
-  paneRows.push_back(RowId::TtfReset);
-  state.selectedIndex = std::min<int16_t>(state.selectedIndex, static_cast<int16_t>(paneRows.size() - 1));
-  state.paneTopIndex = std::min<int16_t>(state.paneTopIndex, static_cast<int16_t>(paneRows.size() - 1));
-}
-
 void EpubReaderDrawerActivity::saveTtfRenderingProfile() {
   const char* const family = draft.sdFontFamilyName.data();
   if (ttfRenderProfile == TTF_RENDER_PROFILES.profileFor(family)) return;
@@ -567,33 +490,13 @@ void EpubReaderDrawerActivity::finishTtfRenderingEdit() {
 }
 
 void EpubReaderDrawerActivity::showTtfRenderingOptions(const RowId row) {
-  using TtfRow = TtfRenderOptionsActivity::Row;
-  TtfRow optionRow;
-  switch (row) {
-    case RowId::TtfHinting:
-      optionRow = TtfRow::Hinting;
-      break;
-    case RowId::TtfRaster:
-      optionRow = TtfRow::Raster;
-      break;
-    case RowId::TtfInterpreter:
-      optionRow = TtfRow::Interpreter;
-      break;
-    case RowId::TtfWeight:
-      optionRow = TtfRow::Weight;
-      break;
-    case RowId::TtfSlant:
-      optionRow = TtfRow::Slant;
-      break;
-    default:
-      return;
-  }
-  const auto options = TtfRenderOptionsActivity::optionLabels(optionRow);
-  std::vector<uint8_t> values(options.size());
-  std::iota(values.begin(), values.end(), 0);
-  openEnumOptions(row, TtfRenderOptionsActivity::titleId(optionRow),
-                  std::vector<std::string>(options.begin(), options.end()), std::move(values),
-                  TtfRenderOptionsActivity::selectedOption(ttfRenderProfile, optionRow));
+  const auto options = TtfRenderOptionsActivity::optionLabels(ttfRow(row));
+  showSheet(TtfRenderOptionsActivity::titleId(ttfRow(row)), std::vector<std::string>(options.begin(), options.end()),
+            TtfRenderOptionsActivity::selectedOption(ttfRenderProfile, ttfRow(row)), [this, row](const int index) {
+              TtfRenderOptionsActivity::setOption(ttfRenderProfile, ttfRow(row), index);
+              if (row == RowId::TtfHinting) openPane(ReaderDrawerPane::TtfRendering);  // its rows depend on it
+              saveTtfRenderingProfile();
+            });
 }
 #endif
 
@@ -710,7 +613,11 @@ void EpubReaderDrawerActivity::closeAndReturn(const bool cancelled, const EpubRe
 }
 
 bool EpubReaderDrawerActivity::handleHomeGesture() {
-  closePane();
+  if (optionPopup.isActive()) {
+    optionPopup.dismiss(mappedInput, [this] { requestUpdate(); });
+  } else {
+    closePane();
+  }
   return true;
 }
 
@@ -740,87 +647,17 @@ void EpubReaderDrawerActivity::onBackEvent(const fui::ActionEvent&, void* user) 
   self->closePane();
 }
 
-void EpubReaderDrawerActivity::onSliderEvent(const fui::ActionEvent& event, void* user) {
-  if (event.dragPermille < 0) return;
-  auto* self = static_cast<EpubReaderDrawerActivity*>(user);
-  self->buttonFocusActive = false;
-  const auto tapValue = [self](const int value, const int minimum, const int maximum) {
-    return self->sliderTapPending ? snapSliderTapValue(value, minimum, maximum, 5) : value;
-  };
-  const bool second = event.action == ACTION_SLIDER + 3;
-  if (self->state.pane == ReaderDrawerPane::Spacing) {
-    if (second) {
-      self->draft.wordSpacing = percentToByte(event.dragPermille, 0, CrossPointSettings::MAX_WORD_SPACING);
-    } else {
-      const int value = percentToByte(event.dragPermille, CrossPointSettings::MIN_LINE_HEIGHT_PERCENT,
-                                      CrossPointSettings::MAX_LINE_HEIGHT_PERCENT);
-      self->draft.lineHeightPercent = CrossPointSettings::clampedLineHeightPercent(
-          tapValue(value, CrossPointSettings::MIN_LINE_HEIGHT_PERCENT, CrossPointSettings::MAX_LINE_HEIGHT_PERCENT));
-    }
-  } else if (self->state.pane == ReaderDrawerPane::Margins) {
-    auto& target = second ? self->draft.screenMarginHorizontal : self->draft.screenMarginVertical;
-    target = tapValue(
-        percentToByte(event.dragPermille, CrossPointSettings::MIN_SCREEN_MARGIN, CrossPointSettings::MAX_SCREEN_MARGIN),
-        CrossPointSettings::MIN_SCREEN_MARGIN, CrossPointSettings::MAX_SCREEN_MARGIN);
-  } else if (self->state.pane == ReaderDrawerPane::AutoPageTurn) {
-    self->autoPageTurnIntervalSeconds = static_cast<uint16_t>(tapValue(
-        percentToByte(event.dragPermille, READER_AUTO_PAGE_TURN_MIN_SECONDS, READER_AUTO_PAGE_TURN_MAX_SECONDS),
-        READER_AUTO_PAGE_TURN_MIN_SECONDS, READER_AUTO_PAGE_TURN_MAX_SECONDS));
-    self->requestUpdate();
-    return;
-  }
-  self->markSettingChanged(ReaderSettingsChangeMask::Preview | ReaderSettingsChangeMask::Relayout);
-  // A slider update changes the reader preview as well as the control. Do not
-  // rely on the control framework's invalidation to schedule that redraw.
-  self->requestUpdate();
-}
-
+// value: row index * 2, plus 1 for the + button.
 void EpubReaderDrawerActivity::onStepEvent(const fui::ActionEvent& event, void* user) {
   auto* self = static_cast<EpubReaderDrawerActivity*>(user);
   self->buttonFocusActive = false;
-  if (self->state.pane == ReaderDrawerPane::AutoPageTurn) {
-    self->adjustActiveSlider(event.value);
-    self->requestUpdate();
-    return;
-  }
-  if (!readerDrawerStepChangesSettings(self->state.pane)) {
-    self->adjustActiveSlider(event.value);
-    self->requestUpdate();
-    return;
-  }
-  const bool second = event.action == ACTION_STEP + 3;
-  if (second) {
-    if (self->state.pane == ReaderDrawerPane::Spacing) {
-      self->draft.wordSpacing =
-          std::clamp<int>(self->draft.wordSpacing + event.value, 0, CrossPointSettings::MAX_WORD_SPACING);
-    } else if (self->state.pane == ReaderDrawerPane::Margins) {
-      self->draft.screenMarginHorizontal =
-          std::clamp<int>(self->draft.screenMarginHorizontal + event.value, CrossPointSettings::MIN_SCREEN_MARGIN,
-                          CrossPointSettings::MAX_SCREEN_MARGIN);
-    }
-  } else {
-    self->adjustActiveSlider(event.value);
-  }
-  self->markSettingChanged(ReaderSettingsChangeMask::Preview | ReaderSettingsChangeMask::Relayout);
+  self->app.clearTapFlash();
+  const auto& rows = self->activeRows();
+  const int index = event.value / 2;
+  if (event.value < 0 || index >= static_cast<int>(rows.size())) return;
+  self->state.selectedIndex = static_cast<int16_t>(index);
+  self->stepRow(rows[index], event.value % 2 != 0 ? 1 : -1);
   self->requestUpdate();
-}
-
-void EpubReaderDrawerActivity::onConfirmEvent(const fui::ActionEvent&, void* user) {
-  auto* self = static_cast<EpubReaderDrawerActivity*>(user);
-  self->buttonFocusActive = false;
-  if (self->state.pane == ReaderDrawerPane::Percent) {
-    self->completePercentSelection();
-    return;
-  }
-  if (self->state.pane == ReaderDrawerPane::StablePage) {
-    self->completeStablePageSelection();
-    return;
-  }
-  if (self->state.pane == ReaderDrawerPane::AutoPageTurn) {
-    self->completeAutoPageTurnSelection();
-    return;
-  }
-  self->closePane();
 }
 
 void EpubReaderDrawerActivity::drawerScreen(UiApp::ScreenType& screen, void* user) {
@@ -854,7 +691,7 @@ fui::Rect EpubReaderDrawerActivity::previewBounds() const {
 
 bool EpubReaderDrawerActivity::showsSamplePreview() const {
   if (!CROSSINK_APP_READER_SAMPLE_PREVIEW) return false;
-  return readerDrawerShowsSamplePreview(state.pane, state.tab, enumOptionRow);
+  return readerDrawerShowsSamplePreview(state.pane, state.tab);
 }
 
 void EpubReaderDrawerActivity::buildDrawer(UiApp::ScreenType& screen) {
@@ -896,18 +733,7 @@ void EpubReaderDrawerActivity::buildDrawer(UiApp::ScreenType& screen) {
     // progress row does not remove a line. Landscape needs room for its rows.
     const int previewBaseHeight =
         screen.body().height + (isLandscapeOrientation(renderer.getOrientation()) ? 0 : buttonHeaderHeight);
-    int previewHeight = previewBaseHeight * metrics.previewHeightPercent / 100;
-    if (readerDrawerSliderPreviewsText(state.pane)) {
-      // Leave both controls and both translated help lines usable in landscape.
-      ReaderSliderRowProps row;
-      row.label = row.value = row.minimumLabel = row.maximumLabel = " ";
-      row.captionGap = COMPACT_SLIDER_CAPTION_GAP;
-      const int controlsHeight =
-          screen.theme().headerHeight + 2 * readerSliderRowHeight(screen, row) +
-          2 * (screen.target().lineHeight(screen.theme().smallText.font) + screen.theme().spaceSm) +
-          screen.theme().spaceSm + sheet.ruleWidth + metrics.verticalSpacing;
-      previewHeight = std::min(previewHeight, std::max(0, screen.body().height - controlsHeight));
-    }
+    const int previewHeight = previewBaseHeight * metrics.previewHeightPercent / 100;
     samplePreviewBounds =
         screen.takeTop(static_cast<int16_t>(previewHeight), static_cast<int16_t>(metrics.verticalSpacing));
   }
@@ -915,40 +741,14 @@ void EpubReaderDrawerActivity::buildDrawer(UiApp::ScreenType& screen) {
   screen.insetContent(fui::Insets{sheet.ruleWidth, DRAWER_SIDE_INSET, 0, DRAWER_SIDE_INSET});
 
   switch (state.pane) {
-    case ReaderDrawerPane::Root:
-      buildRootRows(screen);
-      break;
-    case ReaderDrawerPane::Spacing:
-      buildSpacingPane(screen);
-      break;
-    case ReaderDrawerPane::Margins:
-      buildMarginsPane(screen);
-      break;
     case ReaderDrawerPane::Percent:
       buildPercentPane(screen);
       break;
     case ReaderDrawerPane::StablePage:
       buildStablePagePane(screen);
       break;
-    case ReaderDrawerPane::AutoPageTurn:
-      buildAutoPageTurnPane(screen);
-      break;
-    case ReaderDrawerPane::Dictionary:
-      buildDictionaryPane(screen);
-      break;
-    case ReaderDrawerPane::FontFamily:
-      buildFontFamilyPane(screen);
-      break;
-    case ReaderDrawerPane::EnumOptions:
-      buildEnumOptionsPane(screen);
-      break;
-#if CROSSINK_SCALABLE_FONTS
-    case ReaderDrawerPane::TtfRendering:
-      buildTtfRenderingPane(screen);
-      break;
-#endif
     default:
-      buildSimplePane(screen);
+      buildRows(screen);
       break;
   }
 }
@@ -1004,12 +804,12 @@ void EpubReaderDrawerActivity::buildTabBar(UiApp::ScreenType& screen, const fui:
 void EpubReaderDrawerActivity::buildPaneHeader(UiApp::ScreenType& screen) {
   fui::HeaderProps header;
   header.title = paneTitle();
-  header.centered = true;
+  header.centered = false;
   header.borderEdges = fui::EdgesNone;
   header.styles = fui::plainStyles();
-  header.titleText = screen.theme().bodyText;
+  header.titleText = screen.theme().titleText;
   header.titleText.bold = true;
-  header.sidePadding = screen.theme().headerSidePadding;
+  header.sidePadding = PANE_TITLE_LEFT;
   header.minTouchSize = screen.theme().minTouchSize;
   const fui::Rect rect = screen.takeTop(screen.theme().headerHeight);
   fui::header(screen.frame(), rect, header);
@@ -1036,147 +836,109 @@ const std::vector<EpubReaderDrawerActivity::RowId>& EpubReaderDrawerActivity::ac
   return state.pane == ReaderDrawerPane::Root ? rootRows[static_cast<size_t>(state.tab)] : paneRows;
 }
 
-int EpubReaderDrawerActivity::activeTopIndex() const {
-  return state.pane == ReaderDrawerPane::Root ? state.rootTopIndex[static_cast<size_t>(state.tab)] : state.paneTopIndex;
-}
-
-void EpubReaderDrawerActivity::buildRootRows(UiApp::ScreenType& screen) {
-  screen.spacer(DRAWER_LIST_TOP_PADDING);
+void EpubReaderDrawerActivity::buildRows(UiApp::ScreenType& screen) {
+  if (state.pane == ReaderDrawerPane::Root) {
+    screen.spacer(DRAWER_LIST_TOP_PADDING);
+  } else {
+    buildPaneHeader(screen);
+  }
   const auto& rows = activeRows();
+  const auto& theme = screen.theme();
   const fui::Rect listBounds = screen.body();
   const bool buttonDevice = !mappedInput.hasTouchHardware();
-  const int16_t rowHeight =
-      buttonDevice ? uiListRowHeight(screen.theme(), UiListRowType::SingleLine) : screen.theme().rowHeight;
-  const int16_t gap = buttonDevice ? static_cast<int16_t>(screen.theme().spaceMd * rowHeight / screen.theme().rowHeight)
-                                   : screen.theme().spaceSm;
-  visibleRows = std::max(1, readerDrawerVisibleRows(listBounds.height, rowHeight, gap));
-  int top = std::clamp<int>(state.rootTopIndex[static_cast<size_t>(state.tab)], 0,
-                            std::max(0, static_cast<int>(rows.size()) - visibleRows));
-  state.rootTopIndex[static_cast<size_t>(state.tab)] = static_cast<int16_t>(top);
-  const int displayedRows = std::min(visibleRows, static_cast<int>(rows.size()) - top);
-  for (int i = 0; i < displayedRows; ++i) {
-    const RowId row = rows[static_cast<size_t>(top + i)];
+  const int16_t rowHeight = buttonDevice ? uiListRowHeight(theme, UiListRowType::SingleLine) : theme.rowHeight;
+  const int16_t gap =
+      buttonDevice ? static_cast<int16_t>(theme.spaceMd * rowHeight / theme.rowHeight) : theme.spaceSm;
+  const int16_t headingLine = screen.target().lineHeight(theme.smallText.font);
+  const int16_t headingHeight = static_cast<int16_t>(headingLine + 12);
+
+  int16_t& storedTop =
+      state.pane == ReaderDrawerPane::Root ? state.rootTopIndex[static_cast<size_t>(state.tab)] : state.paneTopIndex;
+  const int total = static_cast<int>(rows.size());
+  const auto window = readerDrawerRowWindow(
+      total, listBounds.height, gap, storedTop, buttonFocusActive ? state.selectedIndex : -1,
+      [&](const int i) { return isReaderDrawerHeader(rows[i]) ? headingHeight : rowHeight; });
+  storedTop = static_cast<int16_t>(window.top);
+  visibleRows = std::max(1, window.count);
+
+  for (int i = window.top; i < window.top + window.count; ++i) {
+    const RowId row = rows[i];
+    const bool heading = isReaderDrawerHeader(row);
+    const fui::Rect rect = screen.takeTop(heading ? headingHeight : rowHeight, gap);
+    if (heading) {
+      const int16_t side = fui::SettingRowProps{}.sidePadding;
+      const fui::Rect text{static_cast<int16_t>(rect.x + side), static_cast<int16_t>(rect.bottom() - headingLine - 4),
+                           static_cast<int16_t>(rect.width - side * 2), headingLine};
+      screen.target().text(text, rowLabel(row, i), theme.smallText);
+      screen.target().fill(fui::Rect{text.x, static_cast<int16_t>(rect.bottom() - 1), text.width, 1},
+                           fui::Paint::solid(fui::Color::Black));
+      continue;
+    }
     char value[48] = {};
     fui::SettingRowProps props;
-    props.label = rowLabel(row);
+    props.label = rowLabel(row, i);
     props.value = rowValue(row, value, sizeof(value));
     props.action = ACTION_ROW;
-    props.valueId = static_cast<int16_t>(top + i);
-    props.drawChevron = rowShowsNavigationCaret(row);
+    props.valueId = static_cast<int16_t>(i);
+    props.drawChevron = rowInfo(row).opens;
     props.drawPicker = !props.drawChevron && props.value != nullptr;
-    props.labelText = screen.theme().bodyText;
-    props.valueText = screen.theme().bodyText;
+    props.labelText = theme.bodyText;
+    props.valueText = theme.bodyText;
     if (buttonDevice) props.minTouchSize = rowHeight;
     setDrawerSelectionStyle(props.styles);
-    props.state = isReaderDrawerRowFocused(buttonFocusActive, state.selectedIndex, static_cast<int16_t>(top + i))
-                      ? fui::StateSelected
-                      : fui::StateNormal;
-    if (rowIsToggle(row)) {
+    const bool focused = isReaderDrawerRowFocused(buttonFocusActive, state.selectedIndex, static_cast<int16_t>(i));
+    props.state = focused ? fui::StateSelected : fui::StateNormal;
+    if (isStepRow(row)) {
+      buildStepRow(screen, rect, props, focused);
+    } else if (rowIsToggle(row)) {
       fui::ToggleRowProps toggle;
       toggle.row = props;
       toggle.checked = rowToggleValue(row);
       toggle.toggleAction = ACTION_ROW;
-      toggle.toggleValue = static_cast<int16_t>(top + i);
-      screen.toggleRow(toggle, buttonDevice ? rowHeight : 0);
+      toggle.toggleValue = static_cast<int16_t>(i);
+      fui::toggleRow(screen.frame(), rect, toggle);
     } else {
-      screen.settingRow(props, buttonDevice ? rowHeight : 0);
+      const bool currentFont = row == RowId::FontChoice && i - firstFontRow() == currentFontIndex();
+      props.labelText.bold = props.labelText.bold || currentFont;
+      fui::settingRow(screen.frame(), rect, props);
+      if (currentFont) {
+        // The tick of the option sheets and of Settings > Font & Size.
+        const int right = rect.right() - props.sidePadding;
+        const int cy = rect.y + rect.height / 2;
+        renderer.drawLine(right - 22, cy, right - 15, cy + 7, 3, true);
+        renderer.drawLine(right - 15, cy + 7, right - 1, cy - 8, 3, true);
+      }
     }
   }
-  fui::drawListScrollIndicator(screen.target(), drawerScrollbarBounds(listBounds), rows.size(), visibleRows, top,
-                               screen.theme().listScrollWidth, screen.theme().listScrollSide,
-                               screen.theme().listScrollInset);
+  fui::drawListScrollIndicator(screen.target(), drawerScrollbarBounds(listBounds), total, visibleRows, window.top,
+                               theme.listScrollWidth, theme.listScrollSide, theme.listScrollInset);
 }
 
-void EpubReaderDrawerActivity::buildSimplePane(UiApp::ScreenType& screen) {
-  buildPaneHeader(screen);
-  const auto& rows = activeRows();
-  const bool buttonDevice = !mappedInput.hasTouchHardware();
-  const int16_t rowHeight = buttonDevice ? uiListRowHeight(screen.theme(), UiListRowType::SingleLine) : 0;
-  for (size_t i = 0; i < rows.size(); ++i) {
-    char value[48] = {};
-    fui::SettingRowProps props;
-    props.label = rowLabel(rows[i]);
-    props.value = rowValue(rows[i], value, sizeof(value));
-    props.action = ACTION_ROW;
-    props.valueId = static_cast<int16_t>(i);
-    props.drawChevron = rowShowsNavigationCaret(rows[i]);
-    props.drawPicker = !props.drawChevron && props.value != nullptr;
-    props.labelText = screen.theme().bodyText;
-    props.valueText = screen.theme().bodyText;
-    if (buttonDevice) props.minTouchSize = rowHeight;
-    setDrawerSelectionStyle(props.styles);
-    props.state = isReaderDrawerRowFocused(buttonFocusActive, state.selectedIndex, static_cast<int16_t>(i))
-                      ? fui::StateSelected
-                      : fui::StateNormal;
-    screen.settingRow(props, rowHeight);
+// [Label   (-) value (+)]. While buttons change the value, both circles are black.
+void EpubReaderDrawerActivity::buildStepRow(UiApp::ScreenType& screen, const fui::Rect rect, fui::SettingRowProps row,
+                                            const bool focused) {
+  const bool editing = focused && stepEditing;
+  if (focused && fui::focusRowsVisible()) {
+    screen.target().fill(rect, fui::Paint::dither(fui::Color::LightGray), 4);
   }
-}
-
-void EpubReaderDrawerActivity::buildSpacingPane(UiApp::ScreenType& screen) {
-  buildPaneHeader(screen);
-  char lineValue[16];
-  std::snprintf(lineValue, sizeof(lineValue), "%u%%", draft.lineHeightPercent);
-  ReaderSliderRowProps line;
-  line.label = tr(STR_LINE_SPACING);
-  line.value = lineValue;
-  line.sliderValue = byteToPermille(draft.lineHeightPercent, CrossPointSettings::MIN_LINE_HEIGHT_PERCENT,
-                                    CrossPointSettings::MAX_LINE_HEIGHT_PERCENT);
-  line.max = 1000;
-  line.sliderAction = ACTION_SLIDER;
-  line.decrement = ACTION_STEP;
-  line.increment = ACTION_STEP;
-  configureReaderSliderScale(line, "70%", "200%");
-  ReaderSliderRowProps word;
-  word.label = tr(STR_WORD_SPACING);
-  word.value = wordSpacingValue(draft.wordSpacing);
-  word.sliderValue = byteToPermille(draft.wordSpacing, 0, CrossPointSettings::MAX_WORD_SPACING);
-  word.max = 1000;
-  word.sliderAction = ACTION_SLIDER + 3;
-  word.decrement = ACTION_STEP + 3;
-  word.increment = ACTION_STEP + 3;
-  configureReaderSliderScale(word, "0", "4");
-  line.captionGap = COMPACT_SLIDER_CAPTION_GAP;
-  word.captionGap = COMPACT_SLIDER_CAPTION_GAP;
-  line.focused = !mappedInput.hasTouchHardware() && buttonSliderState.focus == 0;
-  word.focused = !mappedInput.hasTouchHardware() && buttonSliderState.focus == 1;
-  line.editing = line.focused && buttonSliderState.editing;
-  word.editing = word.focused && buttonSliderState.editing;
-  drawDualReaderSliderRows(screen, line, word, !mappedInput.hasTouchHardware());
-}
-
-void EpubReaderDrawerActivity::buildMarginsPane(UiApp::ScreenType& screen) {
-  buildPaneHeader(screen);
-  char verticalValue[16];
-  char horizontalValue[16];
-  std::snprintf(verticalValue, sizeof(verticalValue), "%u", draft.screenMarginVertical);
-  std::snprintf(horizontalValue, sizeof(horizontalValue), "%u", draft.screenMarginHorizontal);
-  ReaderSliderRowProps vertical;
-  vertical.label = tr(STR_TOP_BOTTOM);
-  vertical.value = verticalValue;
-  vertical.sliderValue = byteToPermille(draft.screenMarginVertical, CrossPointSettings::MIN_SCREEN_MARGIN,
-                                        CrossPointSettings::MAX_SCREEN_MARGIN);
-  vertical.max = 1000;
-  vertical.sliderAction = ACTION_SLIDER;
-  vertical.decrement = ACTION_STEP;
-  vertical.increment = ACTION_STEP;
-  configureReaderSliderScale(vertical, "5", "150");
-  ReaderSliderRowProps horizontal;
-  horizontal.label = tr(STR_LEFT_RIGHT);
-  horizontal.value = horizontalValue;
-  horizontal.sliderValue = byteToPermille(draft.screenMarginHorizontal, CrossPointSettings::MIN_SCREEN_MARGIN,
-                                          CrossPointSettings::MAX_SCREEN_MARGIN);
-  horizontal.max = 1000;
-  horizontal.sliderAction = ACTION_SLIDER + 3;
-  horizontal.decrement = ACTION_STEP + 3;
-  horizontal.increment = ACTION_STEP + 3;
-  configureReaderSliderScale(horizontal, "5", "150");
-  vertical.captionGap = COMPACT_SLIDER_CAPTION_GAP;
-  horizontal.captionGap = COMPACT_SLIDER_CAPTION_GAP;
-  vertical.focused = !mappedInput.hasTouchHardware() && buttonSliderState.focus == 0;
-  horizontal.focused = !mappedInput.hasTouchHardware() && buttonSliderState.focus == 1;
-  vertical.editing = vertical.focused && buttonSliderState.editing;
-  horizontal.editing = horizontal.focused && buttonSliderState.editing;
-  drawDualReaderSliderRows(screen, vertical, horizontal, !mappedInput.hasTouchHardware());
+  fui::StepperRowProps step;
+  step.decrement = step.increment = ACTION_STEP;
+  step.decrementValue = static_cast<int16_t>(row.valueId * 2);
+  step.incrementValue = static_cast<int16_t>(row.valueId * 2 + 1);
+  step.value = row.value;
+  row.action = fui::NO_ACTION;
+  row.valueText.bold = true;
+  step.row = row;
+  step.buttonWidth = step.buttonHeight = std::min<int16_t>(STEP_BUTTON_SIZE, static_cast<int16_t>(rect.height - 4));
+  step.buttonRadius = static_cast<uint8_t>(step.buttonWidth / 2);
+  step.valueWidth = STEP_VALUE_WIDTH;
+  step.gap = 0;
+  step.buttonStyles = fui::plainStyles();
+  step.buttonStyles.normal.border = fui::Paint::solid(fui::Color::Black);
+  step.buttonStyles.normal.borderWidth = 2;
+  step.buttonStyles.normal.background = fui::Paint::solid(editing ? fui::Color::Black : fui::Color::White);
+  step.controlPaint = fui::Paint::solid(editing ? fui::Color::White : fui::Color::Black);
+  fui::stepperRow(screen.frame(), rect, step);
 }
 
 void EpubReaderDrawerActivity::buildPercentPane(UiApp::ScreenType& screen) {
@@ -1339,268 +1101,58 @@ void EpubReaderDrawerActivity::buildDrawerKeypad(UiApp::ScreenType& screen, cons
   fui::keyGrid(screen.frame(), gridArea, gridProps);
 }
 
-void EpubReaderDrawerActivity::buildAutoPageTurnPane(UiApp::ScreenType& screen) {
-  buildPaneHeader(screen);
-  const bool buttonDevice = !mappedInput.hasTouchHardware();
-  if (!buttonDevice) buildConfirmButton(screen);
-  char value[16];
-  std::snprintf(value, sizeof(value), "%us", autoPageTurnIntervalSeconds);
-  ReaderSliderRowProps slider;
-  slider.value = value;
-  slider.sliderValue =
-      byteToPermille(autoPageTurnIntervalSeconds, READER_AUTO_PAGE_TURN_MIN_SECONDS, READER_AUTO_PAGE_TURN_MAX_SECONDS);
-  slider.max = 1000;
-  slider.sliderAction = ACTION_SLIDER;
-  slider.decrement = ACTION_STEP;
-  slider.increment = ACTION_STEP;
-  configureReaderSliderScale(slider, "5s", "120s");
-  const int16_t hintLineHeight = buttonDevice ? screen.target().lineHeight(screen.theme().smallText.font) : 0;
-  const int16_t hintsHeight =
-      buttonDevice ? static_cast<int16_t>(hintLineHeight * 2 + screen.theme().spaceMd + screen.theme().spaceSm) : 0;
-  const int16_t top =
-      buttonDevice
-          ? std::max<int16_t>(0, static_cast<int16_t>(
-                                     (screen.body().height - readerSliderRowHeight(screen, slider) - hintsHeight) / 2))
-          : centeredReaderSliderControlTop(screen, slider);
-  screen.spacer(top);
-  drawReaderSliderRow(screen, slider);
-  if (buttonDevice) {
-    screen.spacer(screen.theme().spaceMd);
-    drawButtonSliderStepHints(screen, 1, 5, "");
-  }
-}
-
-void EpubReaderDrawerActivity::buildConfirmButton(UiApp::ScreenType& screen) {
-  const int16_t buttonHeight = std::max<int16_t>(screen.theme().minTouchSize, screen.theme().rowHeight);
-  // `takeBottom(..., gap)` creates space above a control. Reserve this band
-  // first so Confirm clears the navigation tabs on touch devices.
-  screen.spacer(screen.theme().spaceLg, fui::LayoutAnchor::Bottom);
-  const fui::Rect rect = screen.takeBottom(buttonHeight, screen.theme().spaceLg);
-  fui::ButtonProps confirm;
-  confirm.label = tr(STR_CONFIRM);
-  confirm.action = ACTION_CONFIRM;
-  confirm.inputMask = fui::InputTouch;
-  confirm.styles = fui::outlinedButtonStyles();
-  confirm.text = screen.theme().bodyText;
-  confirm.text.align = fui::TextAlign::Center;
-  confirm.text.bold = true;
-  confirm.minTouchSize = buttonHeight;
-  screen.button(confirm, rect);
-}
-
-void EpubReaderDrawerActivity::buildDictionaryPane(UiApp::ScreenType& screen) {
-  buildPaneHeader(screen);
-  const int total = static_cast<int>(dictionaryLabels.size());
-  fui::ListProps props;
-  visibleRows = configureDrawerList(props, screen.theme(), screen.body());
-  const int top = std::clamp<int>(state.paneTopIndex, 0, std::max(0, total - visibleRows));
-  state.paneTopIndex = static_cast<int16_t>(top);
-  const int drawCount = std::min<int>({visibleRows, WINDOW_SIZE, total - top});
-  for (int i = 0; i < drawCount; ++i) {
-    itemWindow[static_cast<size_t>(i)] = fui::ListItem{};
-    itemWindow[static_cast<size_t>(i)].label = dictionaryLabels[static_cast<size_t>(top + i)].c_str();
-    itemWindow[static_cast<size_t>(i)].actionValue = static_cast<int16_t>(top + i);
-  }
-  props.items = itemWindow.data();
-  props.count = static_cast<uint16_t>(std::max(0, drawCount));
-  props.action = ACTION_ROW;
-  props.selectedIndex = readerDrawerFocusedWindowIndex(buttonFocusActive, state.selectedIndex, top);
-  props.inputMask = fui::InputTouch;
-  screen.list(props);
-  fui::drawListScrollIndicator(screen.target(), drawerScrollbarBounds(screen.body()), total, visibleRows, top,
-                               screen.theme().listScrollWidth, screen.theme().listScrollSide,
-                               screen.theme().listScrollInset);
-}
-
-void EpubReaderDrawerActivity::buildFontFamilyPane(UiApp::ScreenType& screen) {
-  buildPaneHeader(screen);
-  const int total = static_cast<int>(fontLabels.size());
-  const fui::Rect listBounds = screen.body();
-  fui::ListProps props;
-  // This picker has no subtitles, so it does not need the default
-  // label-plus-subtitle row height that left a conspicuous blank band above
-  // the tab row when scrolling.
-  props.rowHeight =
-      !mappedInput.hasTouchHardware()
-          ? uiListRowHeight(screen.theme(), UiListRowType::SingleLine)
-          : std::max<int16_t>(screen.theme().minTouchSize,
-                              static_cast<int16_t>(screen.theme().rowHeight - FONT_FAMILY_ROW_HEIGHT_REDUCTION));
-  visibleRows = configureDrawerList(props, screen.theme(), listBounds);
-  const int top = std::clamp<int>(state.paneTopIndex, 0, std::max(0, total - visibleRows));
-  state.paneTopIndex = static_cast<int16_t>(top);
-  const int drawCount = std::min<int>({visibleRows, WINDOW_SIZE, total - top});
-  if (!CROSSINK_APP_READER_SAMPLE_PREVIEW) evenlySpaceDrawerListRows(props, listBounds, drawCount);
-  int selectedFontIndex = state.pendingFontIndex;
-  if (selectedFontIndex < 0) {
-    if (draft.sdFontFamilyName[0] != '\0') {
-      const auto& families = sdFontSystem.registry().getFamilies();
-      const auto selected = std::find_if(families.begin(), families.end(), [this](const auto& family) {
-        return family.name == draft.sdFontFamilyName.data();
-      });
-      if (selected != families.end()) {
-        selectedFontIndex =
-            static_cast<int>(CrossPointSettings::BUILTIN_FONT_COUNT + std::distance(families.begin(), selected));
-      }
-    } else {
-      const auto selected = std::find(fontSettingIndexes.begin(), fontSettingIndexes.end(), draft.fontFamily);
-      if (selected != fontSettingIndexes.end()) {
-        selectedFontIndex = static_cast<int>(std::distance(fontSettingIndexes.begin(), selected));
-      }
-    }
-  }
-  for (int i = 0; i < drawCount; ++i) {
-    itemWindow[static_cast<size_t>(i)] = fui::ListItem{};
-    itemWindow[static_cast<size_t>(i)].label = fontLabels[static_cast<size_t>(top + i)].c_str();
-    itemWindow[static_cast<size_t>(i)].value = top + i == selectedFontIndex ? tr(STR_SELECTED) : nullptr;
-    itemWindow[static_cast<size_t>(i)].actionValue = static_cast<int16_t>(top + i);
-  }
-  props.items = itemWindow.data();
-  props.count = static_cast<uint16_t>(std::max(0, drawCount));
-  props.action = ACTION_ROW;
-  props.selectedIndex = readerDrawerFocusedWindowIndex(buttonFocusActive, state.selectedIndex, top);
-  props.inputMask = fui::InputTouch;
-  screen.list(props);
-  fui::drawListScrollIndicator(screen.target(), drawerScrollbarBounds(screen.body()), total, visibleRows, top,
-                               screen.theme().listScrollWidth, screen.theme().listScrollSide,
-                               screen.theme().listScrollInset);
-}
-
-void EpubReaderDrawerActivity::buildEnumOptionsPane(UiApp::ScreenType& screen) {
-  buildPaneHeader(screen);
-  const int total = static_cast<int>(enumOptionLabels.size());
-  const fui::Rect listBounds = screen.body();
-  fui::ListProps props;
-  visibleRows = configureDrawerList(props, screen.theme(), listBounds);
-  const int top = std::clamp<int>(state.paneTopIndex, 0, std::max(0, total - visibleRows));
-  state.paneTopIndex = static_cast<int16_t>(top);
-  const int drawCount = std::min<int>({visibleRows, WINDOW_SIZE, total - top});
-  if (!CROSSINK_APP_READER_SAMPLE_PREVIEW &&
-      (enumOptionRow == RowId::FontSize || enumOptionRow == RowId::DictionaryFontFamily ||
-       enumOptionRow == RowId::DictionaryFontSize)) {
-    evenlySpaceDrawerListRows(props, listBounds, drawCount);
-  }
-  const int selectedIndex = previewedEnumOptionIndex >= 0 ? previewedEnumOptionIndex : enumOptionSelectedIndex;
-  for (int i = 0; i < drawCount; ++i) {
-    itemWindow[static_cast<size_t>(i)] = fui::ListItem{};
-    itemWindow[static_cast<size_t>(i)].label = enumOptionLabels[static_cast<size_t>(top + i)].c_str();
-    itemWindow[static_cast<size_t>(i)].value = top + i == selectedIndex ? tr(STR_SELECTED) : nullptr;
-    itemWindow[static_cast<size_t>(i)].actionValue = static_cast<int16_t>(top + i);
-  }
-  props.items = itemWindow.data();
-  props.count = static_cast<uint16_t>(std::max(0, drawCount));
-  props.action = ACTION_ROW;
-  props.selectedIndex = readerDrawerFocusedWindowIndex(buttonFocusActive, state.selectedIndex, top);
-  props.inputMask = fui::InputTouch;
-  screen.list(props);
-  fui::drawListScrollIndicator(screen.target(), drawerScrollbarBounds(screen.body()), total, visibleRows, top,
-                               screen.theme().listScrollWidth, screen.theme().listScrollSide,
-                               screen.theme().listScrollInset);
-}
-
+std::vector<EpubReaderDrawerActivity::RowId> EpubReaderDrawerActivity::rowsFor(const ReaderDrawerPane pane) const {
+  std::vector<RowId> rows;
+  if (pane == ReaderDrawerPane::ReaderFont) {
+    rows = {RowId::FontSize, RowId::LineSpacing};
 #if CROSSINK_SCALABLE_FONTS
-void EpubReaderDrawerActivity::buildTtfRenderingPane(UiApp::ScreenType& screen) {
-  buildPaneHeader(screen);
-  const auto& rows = activeRows();
-  const int total = static_cast<int>(rows.size());
-  const fui::Rect listBounds = screen.body();
-  fui::ListProps props;
-  visibleRows = configureDrawerList(props, screen.theme(), listBounds);
-  const int top = std::clamp<int>(state.paneTopIndex, 0, std::max(0, total - visibleRows));
-  state.paneTopIndex = static_cast<int16_t>(top);
-  const int drawCount = std::min<int>({visibleRows, WINDOW_SIZE, total - top});
-  for (int i = 0; i < drawCount; ++i) {
-    const RowId row = rows[static_cast<size_t>(top + i)];
-    itemWindow[static_cast<size_t>(i)] = fui::ListItem{};
-    itemWindow[static_cast<size_t>(i)].label = rowLabel(row);
-    itemWindow[static_cast<size_t>(i)].value =
-        rowValue(row, labelWindow[static_cast<size_t>(i)].data(), labelWindow[static_cast<size_t>(i)].size());
-    itemWindow[static_cast<size_t>(i)].actionValue = static_cast<int16_t>(top + i);
-    itemWindow[static_cast<size_t>(i)].toggle = rowIsToggle(row);
-    itemWindow[static_cast<size_t>(i)].toggleChecked = rowToggleValue(row);
-    if (itemWindow[static_cast<size_t>(i)].toggle) itemWindow[static_cast<size_t>(i)].value = nullptr;
-    itemWindow[static_cast<size_t>(i)].picker = itemWindow[static_cast<size_t>(i)].value != nullptr;
-  }
-  props.items = itemWindow.data();
-  props.count = static_cast<uint16_t>(std::max(0, drawCount));
-  props.action = ACTION_ROW;
-  props.selectedIndex = readerDrawerFocusedWindowIndex(buttonFocusActive, state.selectedIndex, top);
-  props.inputMask = fui::InputTouch;
-  props.valueInset = 8;
-  props.labelText = screen.theme().bodyText;
-  props.labelText.maxLines = 2;
-  screen.list(props);
-  fui::drawListScrollIndicator(screen.target(), drawerScrollbarBounds(listBounds), total, visibleRows, top,
-                               screen.theme().listScrollWidth, screen.theme().listScrollSide,
-                               screen.theme().listScrollInset);
-}
+    if (sdFontSystem.isScalableFamily(draft.sdFontFamilyName.data())) rows.push_back(RowId::TtfRendering);
 #endif
+    rows.push_back(RowId::HeaderFont);
+    rows.insert(rows.end(), fontNames.size(), RowId::FontChoice);
+  }
+#if CROSSINK_SCALABLE_FONTS
+  if (pane == ReaderDrawerPane::TtfRendering) {
+    rows = {RowId::TtfHinting, RowId::TtfRaster};
+    if (ttfRenderProfile.hinting == 1) rows.push_back(RowId::TtfInterpreter);
+    rows.insert(rows.end(), {RowId::TtfWeight, RowId::TtfSlant, RowId::TtfStemDarkening, RowId::TtfReset});
+  }
+#endif
+  return rows;
+}
 
-void EpubReaderDrawerActivity::openPane(const ReaderDrawerPane pane) {
-  state.pane = pane;
-  state.paneTopIndex = 0;
-  state.selectedIndex = 0;
-  buttonSliderState = {};
-  if (pane == ReaderDrawerPane::Percent || pane == ReaderDrawerPane::StablePage) {
+void EpubReaderDrawerActivity::openPane(const ReaderDrawerPane pane, const int selected) {
+  auto rows = rowsFor(pane);
+  {
+    RenderLock lock;  // render() walks the rows
+    state.pane = pane;
+    state.paneTopIndex = 0;
+    state.selectedIndex = static_cast<int16_t>(selected);
+    paneRows = std::move(rows);
+    stepEditing = false;
     percentKeypadActive = false;
     percentConfirmLongPressFired = false;
     keypadRow = 0;
     keypadCol = 0;
     keypadBackspaceFocused = false;
-    resetKeypadEntry();
   }
-  paneRows.clear();
-  if (pane == ReaderDrawerPane::ReaderFont) {
-    paneRows = {RowId::FontFamily, RowId::FontSize};
-    refreshTtfRenderingRow();
-  }
-  if (pane == ReaderDrawerPane::DictionaryFont) {
-    paneRows = {RowId::DictionaryFontFamily, RowId::DictionaryFontSize};
-  }
-#if CROSSINK_SCALABLE_FONTS
-  if (pane == ReaderDrawerPane::TtfRendering) {
-    ttfRenderProfile = TTF_RENDER_PROFILES.profileFor(draft.sdFontFamilyName.data());
-    initialTtfRenderProfile = ttfRenderProfile;
-    ttfRenderingChanged = false;
-    rebuildTtfRenderingRows();
-  }
-#endif
+  if (pane == ReaderDrawerPane::Percent || pane == ReaderDrawerPane::StablePage) resetKeypadEntry();
   requestUpdate();
 }
 
 void EpubReaderDrawerActivity::closePane() {
-  buttonSliderState.editing = false;
-  percentKeypadActive = false;
   if (state.pane == ReaderDrawerPane::Root) {
     closeAndReturn(true);
     return;
   }
-  if (state.pane == ReaderDrawerPane::EnumOptions) {
-    state.pane = enumOptionReturnPane;
-  } else if (state.pane == ReaderDrawerPane::FontFamily) {
-    state.pane = ReaderDrawerPane::ReaderFont;
 #if CROSSINK_SCALABLE_FONTS
-  } else if (state.pane == ReaderDrawerPane::TtfRendering) {
+  if (state.pane == ReaderDrawerPane::TtfRendering) {
     finishTtfRenderingEdit();
-    state.pane = ReaderDrawerPane::ReaderFont;
+    openPane(ReaderDrawerPane::ReaderFont, 2);  // the row that opened it
+    return;
+  }
 #endif
-  } else {
-    state.pane = ReaderDrawerPane::Root;
-  }
-  paneRows.clear();
-  if (state.pane == ReaderDrawerPane::ReaderFont) {
-    paneRows = {RowId::FontFamily, RowId::FontSize};
-    refreshTtfRenderingRow();
-  }
-  if (state.pane == ReaderDrawerPane::DictionaryFont) {
-    paneRows = {RowId::DictionaryFontFamily, RowId::DictionaryFontSize};
-  }
-#if CROSSINK_SCALABLE_FONTS
-  if (state.pane == ReaderDrawerPane::TtfRendering) rebuildTtfRenderingRows();
-#endif
-  state.paneTopIndex = 0;
-  state.selectedIndex = 0;
-  if (!mappedInput.hasTouchHardware() && state.pane == ReaderDrawerPane::Root) buttonFocusActive = false;
-  requestUpdate();
+  openPane(ReaderDrawerPane::Root, rootSelectedIndex);
 }
 
 void EpubReaderDrawerActivity::changeTab(const ReaderDrawerTab tab) {
@@ -1609,6 +1161,7 @@ void EpubReaderDrawerActivity::changeTab(const ReaderDrawerTab tab) {
 #endif
   state.tab = tab;
   state.pane = ReaderDrawerPane::Root;
+  stepEditing = false;
   percentKeypadActive = false;
   state.selectedIndex = 0;
   if (!mappedInput.hasTouchHardware()) buttonFocusActive = false;
@@ -1616,69 +1169,38 @@ void EpubReaderDrawerActivity::changeTab(const ReaderDrawerTab tab) {
 }
 
 void EpubReaderDrawerActivity::activateListIndex(const int index) {
-  if (state.pane == ReaderDrawerPane::EnumOptions) {
-    selectEnumOption(index);
-    return;
-  }
-  if (state.pane == ReaderDrawerPane::Dictionary) {
-    if (index < 0 || index >= static_cast<int>(dictionaryPaths.size())) return;
-    if (saveBookDictionary(dictionaryPaths[static_cast<size_t>(index)])) {
-      bookDictionaryPath = dictionaryPaths[static_cast<size_t>(index)];
-      state.tab = ReaderDrawerTab::Settings;
-      state.pane = ReaderDrawerPane::Root;
-      state.selectedIndex = 1;
-      requestUpdate();
-    }
-    return;
-  }
-  if (state.pane == ReaderDrawerPane::FontFamily) {
-    if (index < 0 || index >= static_cast<int>(fontSettingIndexes.size())) return;
-    if (state.pendingFontIndex == index) {
-      state.pane = ReaderDrawerPane::ReaderFont;
-      paneRows = {RowId::FontFamily, RowId::FontSize};
-      refreshTtfRenderingRow();
-      state.pendingFontIndex = -1;
-      state.selectedIndex = 0;
-      requestUpdate();
-      return;
-    }
-    fontPreviewLoading = true;
-    state.pendingFontIndex = static_cast<int16_t>(index);
-    const uint8_t settingIndex = fontSettingIndexes[static_cast<size_t>(index)];
-    if (settingIndex < CrossPointSettings::BUILTIN_FONT_COUNT) {
-      draft.fontFamily = settingIndex;
-      draft.sdFontFamilyName[0] = '\0';
-    } else {
-      const int familyIndex = settingIndex - CrossPointSettings::BUILTIN_FONT_COUNT;
-      const auto& families = sdFontSystem.registry().getFamilies();
-      if (familyIndex >= 0 && familyIndex < static_cast<int>(families.size())) {
-        std::strncpy(draft.sdFontFamilyName.data(), families[static_cast<size_t>(familyIndex)].name.c_str(),
-                     draft.sdFontFamilyName.size() - 1);
-        draft.sdFontFamilyName.back() = '\0';
-        // The render task loads the draft font when rebuilding its preview.
-      }
-    }
-    markSettingChanged(ReaderSettingsChangeMask::Preview | ReaderSettingsChangeMask::Relayout);
-    requestUpdate();
-    return;
-  }
-
   const auto& rows = activeRows();
   if (index < 0 || index >= static_cast<int>(rows.size())) return;
-  activateRow(rows[static_cast<size_t>(index)]);
+  if (state.pane == ReaderDrawerPane::Root) rootSelectedIndex = index;
+  if (rows[index] == RowId::FontChoice) {
+    selectFont(index - firstFontRow());
+  } else {
+    activateRow(rows[index]);
+  }
 }
 
 void EpubReaderDrawerActivity::activateRow(const RowId row) {
+  if (isStepRow(row)) {
+    stepEditing = !stepEditing;
+    requestUpdate();
+    return;
+  }
+  if (choiceRow(row)) {
+    showChoices(row);
+    return;
+  }
   switch (row) {
     case RowId::ReaderFont:
+      discoverFonts();
       openPane(ReaderDrawerPane::ReaderFont);
       return;
+#if CROSSINK_SCALABLE_FONTS
     case RowId::TtfRendering:
-#if CROSSINK_SCALABLE_FONTS
+      ttfRenderProfile = TTF_RENDER_PROFILES.profileFor(draft.sdFontFamilyName.data());
+      initialTtfRenderProfile = ttfRenderProfile;
+      ttfRenderingChanged = false;
       openPane(ReaderDrawerPane::TtfRendering);
-#endif
       return;
-#if CROSSINK_SCALABLE_FONTS
     case RowId::TtfHinting:
     case RowId::TtfRaster:
     case RowId::TtfInterpreter:
@@ -1693,42 +1215,19 @@ void EpubReaderDrawerActivity::activateRow(const RowId row) {
       return;
     case RowId::TtfReset:
       ttfRenderProfile = {};
-      rebuildTtfRenderingRows();
       saveTtfRenderingProfile();
-      requestUpdate();
+      openPane(ReaderDrawerPane::TtfRendering);
       return;
 #endif
-    case RowId::FontFamily:
-      discoverFonts();
-      openPane(ReaderDrawerPane::FontFamily);
-      return;
-    case RowId::FontSize:
     case RowId::DictionaryFontFamily:
     case RowId::DictionaryFontSize:
-    case RowId::Orientation:
-    case RowId::Alignment:
-    case RowId::Images:
-    case RowId::RenderMode:
-    case RowId::IndexingMethod:
-      showEnumOptions(row);
+      showDictionaryFontOptions(row);
       return;
-    case RowId::Spacing:
-      openPane(ReaderDrawerPane::Spacing);
+    case RowId::BookDictionary:
+      showBookDictionaries();
       return;
-    case RowId::Margins:
-      openPane(ReaderDrawerPane::Margins);
-      return;
-    case RowId::SelectChapter:
-      closeAndReturn(false, EpubReaderMenuAction::SELECT_CHAPTER, true);
-      return;
-    case RowId::PreviousPlace:
-      closeAndReturn(false, EpubReaderMenuAction::PREVIOUS_PLACE);
-      return;
-    case RowId::ZoomPicture:
-      closeAndReturn(false, EpubReaderMenuAction::ZOOM_PICTURE);
-      return;
-    case RowId::FindInBook:
-      closeAndReturn(false, EpubReaderMenuAction::FIND_IN_BOOK, true);
+    case RowId::AutoPageTurn:
+      showAutoPageTurnTimes();
       return;
     case RowId::GoToPercent:
       openPane(ReaderDrawerPane::Percent);
@@ -1739,15 +1238,6 @@ void EpubReaderDrawerActivity::activateRow(const RowId row) {
         return;
       }
       openPane(ReaderDrawerPane::StablePage);
-      return;
-    case RowId::AutoPageTurn:
-      openPane(ReaderDrawerPane::AutoPageTurn);
-      return;
-    case RowId::BookDictionary:
-      openPane(ReaderDrawerPane::Dictionary);
-      return;
-    case RowId::DictionaryFont:
-      openPane(ReaderDrawerPane::DictionaryFont);
       return;
     case RowId::StatusBar:
       if (!mappedInput.hasTouchHardware()) {
@@ -1779,270 +1269,178 @@ void EpubReaderDrawerActivity::activateRow(const RowId row) {
         });
       }
       return;
-    case RowId::ResetBookReaderSettings:
-      closeAndReturn(false, EpubReaderMenuAction::RESET_BOOK_READER_SETTINGS);
-      return;
-    case RowId::TextAa:
-    case RowId::Focus:
-    case RowId::GuideDots:
-    case RowId::Hyphenation:
-    case RowId::PublisherPages:
-    case RowId::ExtraSpacing:
-    case RowId::ForceIndents:
-    case RowId::EmbeddedStyle:
-      toggleSetting(row);
-      return;
-    case RowId::BookmarkToggle:
-      isCurrentPageBookmarked = !isCurrentPageBookmarked;
-      closeAndReturn(false, EpubReaderMenuAction::BOOKMARK_TOGGLE, !mappedInput.hasTouchHardware());
-      return;
-    case RowId::ToggleCompleted:
-      isBookCompleted = !isBookCompleted;
-      closeAndReturn(false, EpubReaderMenuAction::TOGGLE_COMPLETED);
-      return;
-    case RowId::TrackBookStats:
-      closeAndReturn(false, EpubReaderMenuAction::TOGGLE_BOOK_STATS_TRACKING, true);
-      return;
-    case RowId::DeleteBookmarks:
-      closeAndReturn(false, EpubReaderMenuAction::DELETE_BOOKMARKS);
-      return;
-    case RowId::DeleteCache:
-      closeAndReturn(false, EpubReaderMenuAction::DELETE_CACHE);
-      return;
-    case RowId::DeleteStats:
-      closeAndReturn(false, EpubReaderMenuAction::DELETE_STATS);
-      return;
     default:
       break;
   }
 
-  EpubReaderMenuAction action = EpubReaderMenuAction::GO_HOME;
-  switch (row) {
-    case RowId::ReadingStats:
-      action = EpubReaderMenuAction::READING_STATS;
-      break;
-    case RowId::SyncProgress:
-      action = EpubReaderMenuAction::SYNC;
-      break;
-    case RowId::NearbyPositionSync:
-      action = EpubReaderMenuAction::NEARBY_POSITION_SYNC;
-      break;
-    case RowId::SendNearbyBook:
-      action = EpubReaderMenuAction::SEND_NEARBY_BOOK;
-      break;
-    case RowId::ViewBookmarks:
-      action = EpubReaderMenuAction::VIEW_BOOKMARKS;
-      break;
-    case RowId::Screenshot:
-      action = EpubReaderMenuAction::SCREENSHOT;
-      break;
-    case RowId::DisplayQr:
-      action = EpubReaderMenuAction::DISPLAY_QR;
-      break;
-    case RowId::Footnotes:
-      action = EpubReaderMenuAction::FOOTNOTES;
-      break;
-    case RowId::Lookup:
-      action = EpubReaderMenuAction::LOOKUP;
-      break;
-    case RowId::LookupHistory:
-      action = EpubReaderMenuAction::LOOKUP_HISTORY;
-      break;
-    case RowId::SaveClipping:
-      action = EpubReaderMenuAction::SAVE_CLIPPING;
-      break;
-    case RowId::ViewClippings:
-      action = EpubReaderMenuAction::VIEW_CLIPPINGS;
-      break;
-    case RowId::ResetReadingPace:
-      action = EpubReaderMenuAction::RESET_READING_PACE;
-      break;
-    default:
-      return;
+  const RowInfo& info = rowInfo(row);
+  if (info.toggle) {
+    draft.*(info.toggle) = !(draft.*(info.toggle));
+    // Anti-aliasing changes pixels only. Rebuilding the EPUB section for it
+    // makes the page appear to zoom while it reflows.
+    const bool previews = row == RowId::TextAa || row == RowId::Focus || row == RowId::GuideDots;
+    markSettingChanged((previews ? ReaderSettingsChangeMask::Preview : ReaderSettingsChangeMask::None) |
+                       (row == RowId::TextAa ? ReaderSettingsChangeMask::NonLayout : ReaderSettingsChangeMask::Relayout));
+    requestUpdate();
+  } else if (info.action != EpubReaderMenuAction::GO_HOME) {
+    closeAndReturn(false, info.action, info.reopens || !mappedInput.hasTouchHardware());
   }
-  const bool opensScreen = action == EpubReaderMenuAction::LOOKUP_HISTORY ||
-                           action == EpubReaderMenuAction::VIEW_CLIPPINGS || action == EpubReaderMenuAction::DISPLAY_QR;
-  closeAndReturn(false, action, opensScreen || !mappedInput.hasTouchHardware());
 }
 
-void EpubReaderDrawerActivity::toggleSetting(const RowId row) {
+void EpubReaderDrawerActivity::stepRow(const RowId row, const int delta) {
+  const auto change = [this](uint8_t& setting, const uint8_t value) {
+    if (value == setting) return;
+    setting = value;
+    markSettingChanged(ReaderSettingsChangeMask::Preview | ReaderSettingsChangeMask::Relayout);
+  };
   switch (row) {
-    case RowId::TextAa:
-      draft.textAntiAliasing = !draft.textAntiAliasing;
-      break;
-    case RowId::Focus:
-      draft.focusReadingEnabled = !draft.focusReadingEnabled;
-      break;
-    case RowId::GuideDots:
-      draft.guideReadingEnabled = !draft.guideReadingEnabled;
-      break;
-    case RowId::Hyphenation:
-      draft.hyphenationEnabled = !draft.hyphenationEnabled;
-      break;
-    case RowId::PublisherPages:
-      draft.publisherPageNumbers = !draft.publisherPageNumbers;
-      break;
-    case RowId::ExtraSpacing:
-      draft.extraParagraphSpacing = !draft.extraParagraphSpacing;
-      break;
-    case RowId::ForceIndents:
-      draft.forceParagraphIndents = !draft.forceParagraphIndents;
-      break;
-    case RowId::EmbeddedStyle:
-      draft.embeddedStyle = !draft.embeddedStyle;
-      break;
+    case RowId::FontSize: {
+      RenderLock lock;  // the render task loads fonts through the same registry
+      const auto sizes = fontPointSizes(draft.sdFontFamilyName.data());
+      const int at = closestPointSizeIndex(sizes, draft.readerFontPointSize);
+      const uint8_t size = sizes[std::clamp(at + delta, 0, static_cast<int>(sizes.size()) - 1)];
+      if (size == draft.readerFontPointSize) return;
+      fontPreviewLoading = ReaderUtils::shouldShowFontPreviewLoading(draft.sdFontFamilyName.data());
+      change(draft.readerFontPointSize, size);
+      return;
+    }
+    case RowId::LineSpacing:
+      change(draft.lineHeightPercent,
+             readerDrawerStepValue(draft.lineHeightPercent, delta, LINE_SPACING_STEP,
+                                   CrossPointSettings::MIN_LINE_HEIGHT_PERCENT,
+                                   CrossPointSettings::MAX_LINE_HEIGHT_PERCENT));
+      return;
+    case RowId::WordSpacing:
+      change(draft.wordSpacing,
+             readerDrawerStepValue(draft.wordSpacing, delta, 1, 0, CrossPointSettings::MAX_WORD_SPACING));
+      return;
+    case RowId::MarginVertical:
+    case RowId::MarginHorizontal: {
+      uint8_t& margin = row == RowId::MarginVertical ? draft.screenMarginVertical : draft.screenMarginHorizontal;
+      change(margin, readerDrawerStepValue(margin, delta, MARGIN_STEP, CrossPointSettings::MIN_SCREEN_MARGIN,
+                                           CrossPointSettings::MAX_SCREEN_MARGIN));
+      return;
+    }
     default:
       return;
   }
-  if (row == RowId::TextAa) {
-    // Anti-aliasing changes pixels only. Rebuilding the EPUB section here
-    // makes the in-drawer preview appear to zoom while the page reflows.
-    markSettingChanged(ReaderSettingsChangeMask::Preview | ReaderSettingsChangeMask::NonLayout);
-  } else {
-    const bool previews = row == RowId::Focus || row == RowId::GuideDots;
-    markSettingChanged(previews ? ReaderSettingsChangeMask::Preview | ReaderSettingsChangeMask::Relayout
-                                : ReaderSettingsChangeMask::Relayout);
-  }
+}
+
+void EpubReaderDrawerActivity::showSheet(const StrId title, const std::vector<std::string>& options, const int current,
+                                         std::function<void(int)> onSelect) {
+  if (options.empty()) return;
+  optionPopup.show(title, options, current, std::move(onSelect));
+  // The page above the drawer is not drawn again when the sheet closes.
+  if (mappedInput.hasTouchHardware()) optionPopup.setTopLimit(renderer.getScreenHeight() - drawerHeight());
   requestUpdate();
 }
 
-void EpubReaderDrawerActivity::showEnumOptions(const RowId row) {
-  RenderLock lock;
-  const bool fontSizeNeedsLoading = row == RowId::FontSize && draft.sdFontFamilyName[0] != '\0' &&
-                                    ReaderUtils::shouldShowFontPreviewLoading(draft.sdFontFamilyName.data());
-  if (row == RowId::DictionaryFontFamily || row == RowId::DictionaryFontSize || fontSizeNeedsLoading) {
+void EpubReaderDrawerActivity::showChoices(const RowId row) {
+  const ChoiceRow& choices = *choiceRow(row);
+  std::vector<std::string> options;
+  for (int i = 0; i < choices.count; ++i) options.emplace_back(I18N.get(choices.choices[i].name));
+  showSheet(rowInfo(row).name, options, choiceIndex(choices, draft.*(choices.setting)),
+            [this, &choices](const int index) {
+              draft.*(choices.setting) = choices.choices[index].value;
+              markSettingChanged(choices.change);
+            });
+}
+
+void EpubReaderDrawerActivity::showBookDictionaries() {
+  const auto current = std::find(dictionaryPaths.begin(), dictionaryPaths.end(), bookDictionaryPath);
+  showSheet(StrId::STR_BOOK_DICTIONARY, dictionaryLabels,
+            current == dictionaryPaths.end() ? -1 : static_cast<int>(current - dictionaryPaths.begin()),
+            [this](const int index) {
+              if (!saveBookDictionary(dictionaryPaths[index])) return;
+              RenderLock lock;
+              bookDictionaryPath = dictionaryPaths[index];
+            });
+}
+
+void EpubReaderDrawerActivity::showAutoPageTurnTimes() {
+  std::vector<uint16_t> seconds;
+  for (uint16_t s = READER_AUTO_PAGE_TURN_MIN_SECONDS; s <= READER_AUTO_PAGE_TURN_MAX_SECONDS; s += s < 60 ? 5 : 10) {
+    seconds.push_back(s);
+  }
+  // A time set elsewhere to the second stays in the list.
+  const auto at = std::lower_bound(seconds.begin(), seconds.end(), autoPageTurnIntervalSeconds);
+  const int current = static_cast<int>(at - seconds.begin());
+  if (at == seconds.end() || *at != autoPageTurnIntervalSeconds) seconds.insert(at, autoPageTurnIntervalSeconds);
+  std::vector<std::string> options;
+  for (const uint16_t s : seconds) options.push_back(std::to_string(s) + " s");
+  showSheet(StrId::STR_AUTO_TURN_INTERVAL_SECONDS, options, current, [this, seconds](const int index) {
+    autoPageTurnIntervalSeconds = seconds[index];
+    completeAutoPageTurnSelection();
+  });
+}
+
+void EpubReaderDrawerActivity::showDictionaryFontOptions(const RowId row) {
+  std::vector<std::string> options{tr(STR_DICT_USE_GLOBAL)};
+  int current = 0;
+  std::vector<uint8_t> sizes;
+  {
+    RenderLock lock;
     GUI.drawPopup(renderer, tr(STR_LOADING_POPUP), true);
-  }
-  if (row == RowId::DictionaryFontFamily || row == RowId::DictionaryFontSize) sdFontSystem.refreshIfDirty();
-  std::vector<std::string> labels;
-  std::vector<uint8_t> raw;
-  StrId title = StrId::STR_NONE_OPT;
-  uint8_t currentRaw = 0;
-
-  if (row == RowId::FontSize) {
-    if (draft.sdFontFamilyName[0] != '\0') {
-      sdFontSystem.refreshIfDirty();
-      if (const auto* family = sdFontSystem.registry().findFamily(draft.sdFontFamilyName.data())) {
-        raw = family->availableSizes();
-      }
-    }
-    if (raw.empty()) {
-      raw.assign(std::begin(BUILTIN_READER_FONT_SIZES), std::end(BUILTIN_READER_FONT_SIZES));
-    }
-    labels.reserve(raw.size());
-    std::transform(raw.begin(), raw.end(), std::back_inserter(labels),
-                   [](const uint8_t size) { return fontSizePointLabel(size); });
-    const auto it = std::find(raw.begin(), raw.end(), draft.readerFontPointSize);
-    const int current = it == raw.end() ? 0 : static_cast<int>(std::distance(raw.begin(), it));
-    openEnumOptions(row, StrId::STR_FONT_SIZE, std::move(labels), std::move(raw), current);
-    return;
-  }
-
-  switch (row) {
-    case RowId::Orientation:
-      title = StrId::STR_ORIENTATION;
-      labels = {tr(STR_PORTRAIT), tr(STR_LANDSCAPE_CW), tr(STR_LANDSCAPE_CCW), tr(STR_ORIENTATION_INVERTED)};
-      raw = {CrossPointSettings::PORTRAIT, CrossPointSettings::LANDSCAPE_CW, CrossPointSettings::LANDSCAPE_CCW,
-             CrossPointSettings::INVERTED};
-      currentRaw = draft.orientation;
-      break;
-    case RowId::Alignment:
-      title = StrId::STR_PARA_ALIGNMENT;
-      labels = {tr(STR_JUSTIFY), tr(STR_ALIGN_LEFT), tr(STR_CENTER), tr(STR_ALIGN_RIGHT), tr(STR_BOOK_S_STYLE)};
-      raw = {0, 1, 2, 3, 4};
-      currentRaw = draft.paragraphAlignment;
-      break;
-    case RowId::Images:
-      title = StrId::STR_IMAGES;
-      labels = {tr(STR_IMAGES_DISPLAY), tr(STR_IMAGES_PLACEHOLDER), tr(STR_IMAGES_SUPPRESS)};
-      raw = {0, 1, 2};
-      currentRaw = draft.imageRendering;
-      break;
-    case RowId::RenderMode:
-      title = StrId::STR_EPUB_RENDER_MODE;
-      labels = {tr(STR_RENDER_MODE_CROSSINK_DEFAULT), tr(STR_RENDER_MODE_BALANCED), tr(STR_RENDER_MODE_LIGHT)};
-      raw = {0, 1, 2};
-      currentRaw = draft.epubRenderMode;
-      break;
-    case RowId::IndexingMethod:
-      title = StrId::STR_INDEXING_METHOD;
-      labels = {tr(STR_INDEXING_INCREMENTAL), tr(STR_INDEXING_FULL_SECTION), tr(STR_INDEXING_AUTOMATIC)};
-      raw = {0, 1, 2};
-      currentRaw = draft.indexingMethod;
-      break;
-    case RowId::DictionaryFontFamily: {
-      title = StrId::STR_FONT_FAMILY;
-      labels.emplace_back(tr(STR_DICT_USE_GLOBAL));
-      raw.emplace_back(0);
-      const auto& families = sdFontSystem.registry().getFamilies();
-      for (size_t i = 0; i < families.size(); ++i) {
-        labels.push_back(families[i].name);
-        raw.push_back(static_cast<uint8_t>(i + 1));
-      }
-      if (hasDictionaryFontOverride && dictionaryFontFamilyName[0] != '\0' &&
-          sdFontSystem.registry().findSummary(dictionaryFontFamilyName) == nullptr) {
-        labels.push_back(std::string(dictionaryFontFamilyName) + " (" + tr(STR_UNAVAILABLE) + ")");
-        raw.push_back(0);
-      }
+    sdFontSystem.refreshIfDirty();
+    const auto& registry = sdFontSystem.registry();
+    if (row == RowId::DictionaryFontFamily) {
+      for (const auto& family : registry.getFamilies()) options.push_back(family.name);
       if (hasDictionaryFontOverride && dictionaryFontFamilyName[0] != '\0') {
-        for (size_t i = 1; i < labels.size(); ++i) {
-          if (labels[i] == dictionaryFontFamilyName) {
-            currentRaw = raw[i];
-            break;
-          }
+        const auto it = std::find(options.begin() + 1, options.end(), dictionaryFontFamilyName);
+        current = static_cast<int>(it - options.begin());
+        if (it == options.end()) {
+          options.push_back(std::string(dictionaryFontFamilyName) + " (" + tr(STR_UNAVAILABLE) + ")");
         }
       }
-      break;
-    }
-    case RowId::DictionaryFontSize: {
-      title = StrId::STR_DICTIONARY_FONT_SIZE;
-      labels.emplace_back(tr(STR_DICT_USE_GLOBAL));
-      raw.emplace_back(0);
+    } else {
       const char* familyName =
           dictionaryFontFamilyName[0] != '\0' ? dictionaryFontFamilyName : SETTINGS.sdFontFamilyName;
-      if (familyName[0] != '\0') {
-        if (const auto* family = sdFontSystem.registry().findFamily(familyName)) {
-          const auto sizes = family->availableSizes();
-          labels.reserve(sizes.size() + 1);
-          raw.reserve(sizes.size() + 1);
-          for (const uint8_t size : sizes) {
-            labels.push_back(fontSizePointLabel(size));
-            raw.push_back(size);
-          }
-        }
-      }
-      currentRaw = hasDictionaryFontOverride ? dictionaryFontPointSize : 0;
-      break;
+      const auto* family = familyName[0] != '\0' ? registry.findFamily(familyName) : nullptr;
+      if (family) sizes = family->availableSizes();
+      for (const uint8_t size : sizes) options.push_back(fontSizePointLabel(size));
+      const auto it = std::find(sizes.begin(), sizes.end(), dictionaryFontPointSize);
+      if (hasDictionaryFontOverride && it != sizes.end()) current = static_cast<int>(it - sizes.begin()) + 1;
     }
-    default:
-      return;
   }
-  int current = 0;
-  if (row == RowId::DictionaryFontFamily && hasDictionaryFontOverride && dictionaryFontFamilyName[0] != '\0' &&
-      sdFontSystem.registry().findSummary(dictionaryFontFamilyName) == nullptr) {
-    current = static_cast<int>(labels.size()) - 1;
+  if (row == RowId::DictionaryFontSize) {
+    showSheet(StrId::STR_DICTIONARY_FONT_SIZE, options, current, [this, sizes](const int index) {
+      selectDictionaryFontSize(index == 0 ? 0 : sizes[index - 1]);
+    });
   } else {
-    const auto rawIt = std::find(raw.begin(), raw.end(), currentRaw);
-    if (rawIt != raw.end()) current = static_cast<int>(std::distance(raw.begin(), rawIt));
+    showSheet(StrId::STR_DICTIONARY_FONT, options, current,
+              [this, options](const int index) { selectDictionaryFont(index == 0 ? nullptr : options[index].c_str()); });
   }
-  openEnumOptions(row, title, std::move(labels), std::move(raw), current);
 }
 
-void EpubReaderDrawerActivity::openEnumOptions(const RowId row, const StrId title, std::vector<std::string> labels,
-                                               std::vector<uint8_t> values, const int selectedIndex) {
-  if (labels.empty() || labels.size() != values.size()) return;
-  enumOptionRow = row;
-  enumOptionTitle = title;
-  enumOptionLabels = std::move(labels);
-  enumOptionValues = std::move(values);
-  enumOptionSelectedIndex =
-      static_cast<int16_t>(std::clamp(selectedIndex, 0, static_cast<int>(enumOptionLabels.size()) - 1));
-  previewedEnumOptionIndex = -1;
-  enumOptionReturnPane = state.pane;
-  state.pane = ReaderDrawerPane::EnumOptions;
-  state.paneTopIndex = 0;
-  state.selectedIndex = 0;
-  requestUpdate();
+void EpubReaderDrawerActivity::selectDictionaryFont(const char* const name) {
+  if (name == nullptr) {
+    hasDictionaryFontOverride = false;
+    std::snprintf(dictionaryFontFamilyName, sizeof(dictionaryFontFamilyName), "%s",
+                  SETTINGS.dictionarySdFontFamilyName);
+    dictionaryFontPointSize = SETTINGS.dictionaryFontPointSize;
+  } else if (const auto* family = sdFontSystem.registry().findFamily(name)) {
+    hasDictionaryFontOverride = true;
+    std::snprintf(dictionaryFontFamilyName, sizeof(dictionaryFontFamilyName), "%s", family->name.c_str());
+  }
+  notifyDictionaryFontChanged();
+}
+
+// 0: the size of the global setting.
+void EpubReaderDrawerActivity::selectDictionaryFontSize(const uint8_t size) {
+  if (hasDictionaryFontOverride) {
+    dictionaryFontPointSize = size;
+  } else if (size == 0) {
+    dictionaryFontPointSize = SETTINGS.dictionaryFontPointSize;
+  } else {
+    if (dictionaryFontFamilyName[0] == '\0') {
+      std::snprintf(dictionaryFontFamilyName, sizeof(dictionaryFontFamilyName), "%s", SETTINGS.sdFontFamilyName);
+    }
+    if (dictionaryFontFamilyName[0] != '\0') {
+      hasDictionaryFontOverride = true;
+      dictionaryFontPointSize = size;
+    }
+  }
+  notifyDictionaryFontChanged();
 }
 
 void EpubReaderDrawerActivity::notifyDictionaryFontChanged() {
@@ -2051,111 +1449,6 @@ void EpubReaderDrawerActivity::notifyDictionaryFontChanged() {
                                   hasDictionaryFontOverride ? dictionaryFontFamilyName : nullptr,
                                   dictionaryFontPointSize);
   }
-}
-
-void EpubReaderDrawerActivity::selectEnumOption(const int index) {
-  if (index < 0 || index >= static_cast<int>(enumOptionValues.size())) return;
-  const uint8_t value = enumOptionValues[static_cast<size_t>(index)];
-  const bool previewsBeforeSelecting = enumOptionRow == RowId::FontSize || enumOptionRow == RowId::Alignment;
-  if (previewsBeforeSelecting && previewedEnumOptionIndex != index) {
-    previewedEnumOptionIndex = static_cast<int16_t>(index);
-    if (enumOptionRow == RowId::FontSize) {
-      fontPreviewLoading = ReaderUtils::shouldShowFontPreviewLoading(draft.sdFontFamilyName.data());
-      draft.readerFontPointSize = value;
-    } else {
-      draft.paragraphAlignment = value;
-    }
-    markSettingChanged(ReaderSettingsChangeMask::Preview | ReaderSettingsChangeMask::Relayout);
-    requestUpdate();
-    return;
-  }
-  switch (enumOptionRow) {
-    case RowId::FontSize:
-      draft.readerFontPointSize = value;
-      enumOptionSelectedIndex = static_cast<int16_t>(index);
-      previewedEnumOptionIndex = -1;
-      markSettingChanged(ReaderSettingsChangeMask::Preview | ReaderSettingsChangeMask::Relayout);
-      break;
-    case RowId::Orientation:
-      draft.orientation = value;
-      markSettingChanged(ReaderSettingsChangeMask::Orientation);
-      break;
-    case RowId::Alignment:
-      draft.paragraphAlignment = value;
-      enumOptionSelectedIndex = static_cast<int16_t>(index);
-      previewedEnumOptionIndex = -1;
-      markSettingChanged(ReaderSettingsChangeMask::Preview | ReaderSettingsChangeMask::Relayout);
-      break;
-    case RowId::Images:
-      draft.imageRendering = value;
-      markSettingChanged(ReaderSettingsChangeMask::NonLayout);
-      break;
-    case RowId::RenderMode:
-      draft.epubRenderMode = value;
-      markSettingChanged(ReaderSettingsChangeMask::Relayout);
-      break;
-    case RowId::IndexingMethod:
-      draft.indexingMethod = value;
-      markSettingChanged(ReaderSettingsChangeMask::Relayout);
-      break;
-    case RowId::DictionaryFontFamily:
-      if (index == 0) {
-        hasDictionaryFontOverride = false;
-        std::strncpy(dictionaryFontFamilyName, SETTINGS.dictionarySdFontFamilyName,
-                     sizeof(dictionaryFontFamilyName) - 1);
-        dictionaryFontFamilyName[sizeof(dictionaryFontFamilyName) - 1] = '\0';
-        dictionaryFontPointSize = SETTINGS.dictionaryFontPointSize;
-      } else if (const auto* family =
-                     sdFontSystem.registry().findFamily(enumOptionLabels[static_cast<size_t>(index)].c_str())) {
-        hasDictionaryFontOverride = true;
-        std::strncpy(dictionaryFontFamilyName, family->name.c_str(), sizeof(dictionaryFontFamilyName) - 1);
-        dictionaryFontFamilyName[sizeof(dictionaryFontFamilyName) - 1] = '\0';
-      }
-      notifyDictionaryFontChanged();
-      break;
-    case RowId::DictionaryFontSize:
-      if (!hasDictionaryFontOverride) {
-        if (index == 0) {
-          dictionaryFontPointSize = SETTINGS.dictionaryFontPointSize;
-        } else if (dictionaryFontFamilyName[0] != '\0') {
-          hasDictionaryFontOverride = true;
-          dictionaryFontPointSize = value;
-        } else if (SETTINGS.sdFontFamilyName[0] != '\0') {
-          std::strncpy(dictionaryFontFamilyName, SETTINGS.sdFontFamilyName, sizeof(dictionaryFontFamilyName) - 1);
-          dictionaryFontFamilyName[sizeof(dictionaryFontFamilyName) - 1] = '\0';
-          hasDictionaryFontOverride = true;
-          dictionaryFontPointSize = value;
-        }
-      } else {
-        dictionaryFontPointSize = value;
-      }
-      notifyDictionaryFontChanged();
-      break;
-#if CROSSINK_SCALABLE_FONTS
-    case RowId::TtfHinting:
-    case RowId::TtfRaster:
-    case RowId::TtfInterpreter:
-    case RowId::TtfWeight:
-    case RowId::TtfSlant: {
-      using TtfRow = TtfRenderOptionsActivity::Row;
-      const TtfRow optionRow = enumOptionRow == RowId::TtfHinting       ? TtfRow::Hinting
-                               : enumOptionRow == RowId::TtfRaster      ? TtfRow::Raster
-                               : enumOptionRow == RowId::TtfInterpreter ? TtfRow::Interpreter
-                               : enumOptionRow == RowId::TtfWeight      ? TtfRow::Weight
-                                                                        : TtfRow::Slant;
-      TtfRenderOptionsActivity::setOption(ttfRenderProfile, optionRow, value);
-      if (enumOptionRow == RowId::TtfHinting) rebuildTtfRenderingRows();
-      saveTtfRenderingProfile();
-      break;
-    }
-#endif
-    default:
-      return;
-  }
-  state.pane = enumOptionReturnPane;
-  state.paneTopIndex = 0;
-  state.selectedIndex = 0;
-  requestUpdate();
 }
 
 void EpubReaderDrawerActivity::resetKeypadEntry() {
@@ -2361,97 +1654,34 @@ void EpubReaderDrawerActivity::completeAutoPageTurnSelection() {
   finish();
 }
 
-void EpubReaderDrawerActivity::adjustActiveSlider(const int delta) {
-  if (state.pane == ReaderDrawerPane::Spacing) {
-    draft.lineHeightPercent = CrossPointSettings::clampedLineHeightPercent(static_cast<uint8_t>(
-        std::clamp<int>(draft.lineHeightPercent + delta, CrossPointSettings::MIN_LINE_HEIGHT_PERCENT,
-                        CrossPointSettings::MAX_LINE_HEIGHT_PERCENT)));
-  } else if (state.pane == ReaderDrawerPane::Margins) {
-    draft.screenMarginVertical =
-        std::clamp<int>(draft.screenMarginVertical + delta, CrossPointSettings::MIN_SCREEN_MARGIN,
-                        CrossPointSettings::MAX_SCREEN_MARGIN);
-  } else if (state.pane == ReaderDrawerPane::AutoPageTurn) {
-    autoPageTurnIntervalSeconds = static_cast<uint16_t>(std::clamp<int>(
-        autoPageTurnIntervalSeconds + delta, READER_AUTO_PAGE_TURN_MIN_SECONDS, READER_AUTO_PAGE_TURN_MAX_SECONDS));
-  }
-}
-
-void EpubReaderDrawerActivity::adjustButtonSlider(const int delta) {
-  bool changed = false;
-  if (state.pane == ReaderDrawerPane::Spacing) {
-    if (buttonSliderState.focus == 0) {
-      const uint8_t value = CrossPointSettings::clampedLineHeightPercent(static_cast<uint8_t>(
-          std::clamp<int>(draft.lineHeightPercent + delta, CrossPointSettings::MIN_LINE_HEIGHT_PERCENT,
-                          CrossPointSettings::MAX_LINE_HEIGHT_PERCENT)));
-      changed = value != draft.lineHeightPercent;
-      draft.lineHeightPercent = value;
-    } else {
-      const uint8_t value =
-          static_cast<uint8_t>(std::clamp<int>(draft.wordSpacing + delta, 0, CrossPointSettings::MAX_WORD_SPACING));
-      changed = value != draft.wordSpacing;
-      draft.wordSpacing = value;
-    }
-  } else if (state.pane == ReaderDrawerPane::Margins) {
-    uint8_t& target = buttonSliderState.focus == 0 ? draft.screenMarginVertical : draft.screenMarginHorizontal;
-    const uint8_t value = static_cast<uint8_t>(
-        std::clamp<int>(target + delta, CrossPointSettings::MIN_SCREEN_MARGIN, CrossPointSettings::MAX_SCREEN_MARGIN));
-    changed = value != target;
-    target = value;
-  } else if (state.pane == ReaderDrawerPane::AutoPageTurn) {
-    autoPageTurnIntervalSeconds = static_cast<uint16_t>(std::clamp<int>(
-        autoPageTurnIntervalSeconds + delta, READER_AUTO_PAGE_TURN_MIN_SECONDS, READER_AUTO_PAGE_TURN_MAX_SECONDS));
-  }
-  if (changed) markSettingChanged(ReaderSettingsChangeMask::Preview | ReaderSettingsChangeMask::Relayout);
-}
-
 void EpubReaderDrawerActivity::moveSelection(const bool forward, const bool page) {
-  int count = 0;
-  if (state.pane == ReaderDrawerPane::EnumOptions) {
-    count = static_cast<int>(enumOptionLabels.size());
-  } else if (state.pane == ReaderDrawerPane::Dictionary) {
-    count = static_cast<int>(dictionaryLabels.size());
-  } else if (state.pane == ReaderDrawerPane::FontFamily) {
-    count = static_cast<int>(fontLabels.size());
-  } else {
-    count = static_cast<int>(activeRows().size());
-  }
+  const auto& rows = activeRows();
+  const int count = static_cast<int>(rows.size());
   if (count <= 0) return;
+  const auto next = [&](const int index) {
+    return forward ? ButtonNavigator::nextIndex(index, count) : ButtonNavigator::previousIndex(index, count);
+  };
+  int index = state.selectedIndex;
   if (!mappedInput.hasTouchHardware() && state.pane == ReaderDrawerPane::Root && !buttonFocusActive) {
-    state.selectedIndex = forward ? 0 : static_cast<int16_t>(count - 1);
+    index = forward ? 0 : count - 1;
+  } else if (page) {
+    index = forward ? ButtonNavigator::nextPageIndex(index, count, visibleRows)
+                    : ButtonNavigator::previousPageIndex(index, count, visibleRows);
   } else {
-    state.selectedIndex = page ? (forward ? ButtonNavigator::nextPageIndex(state.selectedIndex, count, visibleRows)
-                                          : ButtonNavigator::previousPageIndex(state.selectedIndex, count, visibleRows))
-                               : (forward ? ButtonNavigator::nextIndex(state.selectedIndex, count)
-                                          : ButtonNavigator::previousIndex(state.selectedIndex, count));
+    index = next(index);
   }
-  buttonFocusActive = true;
-  const int top = followListSelection(state.selectedIndex, activeTopIndex(), visibleRows, count);
-  if (state.pane == ReaderDrawerPane::Root) {
-    state.rootTopIndex[static_cast<size_t>(state.tab)] = static_cast<int16_t>(top);
-  } else {
-    state.paneTopIndex = static_cast<int16_t>(top);
-  }
+  for (int tries = 0; tries < count && isReaderDrawerHeader(rows[index]); ++tries) index = next(index);
+  state.selectedIndex = static_cast<int16_t>(index);
+  buttonFocusActive = true;  // buildRows() scrolls to it
   requestUpdate();
 }
 
 void EpubReaderDrawerActivity::scrollBy(const int delta) {
   buttonFocusActive = false;
-  int count = 0;
-  if (state.pane == ReaderDrawerPane::EnumOptions)
-    count = enumOptionLabels.size();
-  else if (state.pane == ReaderDrawerPane::Dictionary)
-    count = dictionaryLabels.size();
-  else if (state.pane == ReaderDrawerPane::FontFamily)
-    count = fontLabels.size();
-  else
-    count = activeRows().size();
-  const int currentTop =
+  int16_t& top =
       state.pane == ReaderDrawerPane::Root ? state.rootTopIndex[static_cast<size_t>(state.tab)] : state.paneTopIndex;
-  const int next = scrollListBy(currentTop, delta, visibleRows, count);
-  if (state.pane == ReaderDrawerPane::Root)
-    state.rootTopIndex[static_cast<size_t>(state.tab)] = next;
-  else
-    state.paneTopIndex = next;
+  top = static_cast<int16_t>(
+      std::clamp(top + delta, 0, std::max(0, static_cast<int>(activeRows().size()) - 1)));  // buildRows() trims it
   requestUpdate();
 }
 
@@ -2662,6 +1892,8 @@ void EpubReaderDrawerActivity::renderPreviewWithAntiAliasing(const int previewFo
 }
 
 void EpubReaderDrawerActivity::loop() {
+  if (optionPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
+  if (!buttonFocusActive) stepEditing = false;
   if (mappedInput.wasBottomEdgeUpSwipe()) {
     closeAndReturn(false, EpubReaderMenuAction::GO_HOME, false);
     return;
@@ -2679,35 +1911,11 @@ void EpubReaderDrawerActivity::loop() {
   fui::InputSnapshot snap{};
   if (uiReady) {
     snap = touchSnapshotFrom(mappedInput);
-    // List rows (and the Percent/StablePage keypad, which is buttons only, not a
-    // slider) activate on release. Do not route their touch-down edge, otherwise a
-    // swipe briefly paints the row where the finger landed as pressed even though it
-    // never activates that row.
-    if (!readerDrawerStepChangesSettings(state.pane)) {
-      snap.touchPressed = false;
-    }
-    if (snap.touchPressed || snap.touchHeld || snap.touchReleased) {
-      sliderTapPending = snap.touchReleased && snap.touchX >= 0;
+    // Everything here activates on release. Do not route the touch-down edge, otherwise a
+    // swipe briefly paints the row where the finger landed as pressed.
+    snap.touchPressed = false;
+    if (snap.touchHeld || snap.touchReleased) {
       const auto event = app.route(snap);
-      sliderTapPending = false;
-      if (event.dragPermille >= 0) {
-        if (snap.touchHeld) draggingSlider = true;
-        if (app.invalidated()) requestUpdate();
-        if (snap.touchReleased) {
-          draggingSlider = false;
-          previewDirty = readerDrawerSliderPreviewsText(state.pane);
-          requestUpdate();
-        }
-        return;
-      }
-      // InputDrag owns a slider after touch-down. A release just outside the
-      // track has no routed event, but it still needs to finish the preview.
-      if (draggingSlider && !snap.touchHeld) {
-        draggingSlider = false;
-        previewDirty = readerDrawerSliderPreviewsText(state.pane);
-        requestUpdate();
-        return;
-      }
       if (event) {
         if (app.invalidated()) requestUpdate();
         return;
@@ -2721,6 +1929,11 @@ void EpubReaderDrawerActivity::loop() {
     return;
   }
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+    if (stepEditing) {
+      stepEditing = false;
+      requestUpdate();
+      return;
+    }
     if (!mappedInput.hasTouchHardware() && state.pane == ReaderDrawerPane::Root && buttonFocusActive) {
       buttonFocusActive = false;
       requestUpdate();
@@ -2729,18 +1942,6 @@ void EpubReaderDrawerActivity::loop() {
     buttonFocusActive = true;
     if (!mappedInput.hasTouchHardware() && state.pane == ReaderDrawerPane::Percent && percentKeypadActive) {
       exitPercentKeypad();
-      return;
-    }
-    if (!mappedInput.hasTouchHardware() && state.pane == ReaderDrawerPane::AutoPageTurn) {
-      closePane();
-      return;
-    }
-    if (!mappedInput.hasTouchHardware() && readerDrawerStepChangesSettings(state.pane)) {
-      if (readerButtonSliderInput(buttonSliderState, ReaderButtonSliderInput::Back) ==
-          ReaderButtonSliderAction::LeavePane)
-        closePane();
-      else
-        requestUpdate();
       return;
     }
     closePane();
@@ -2787,57 +1988,23 @@ void EpubReaderDrawerActivity::loop() {
                                          [this, downStep] { adjustPercentSlider(downStep); });
     return;
   }
-  if (!mappedInput.hasTouchHardware() && state.pane == ReaderDrawerPane::AutoPageTurn) {
-    if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
-      completeAutoPageTurnSelection();
-      return;
-    }
-    const auto adjust = [this](const int delta) {
-      adjustButtonSlider(delta);
-      requestUpdate();
-    };
-    buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Left}, [&] { adjust(-1); });
-    buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Right}, [&] { adjust(1); });
-    const int upStep = deviceHasEdgeSideButtons(gpio) ? -5 : 5;
-    const int downStep = -upStep;
-    buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Up}, [&] { adjust(upStep); });
-    buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Down}, [&] { adjust(downStep); });
-    return;
-  }
-  if (!mappedInput.hasTouchHardware() && readerDrawerStepChangesSettings(state.pane)) {
-    const auto onDirectionRelease = [this](const ReaderButtonSliderInput input, const int delta) {
-      const auto action = readerButtonSliderInput(buttonSliderState, input);
-      if (action == ReaderButtonSliderAction::Increase || action == ReaderButtonSliderAction::Decrease)
-        adjustButtonSlider(delta);
-      requestUpdate();
-    };
-    const auto handleDirection = [&](const MappedInputManager::Button button, const ReaderButtonSliderInput input,
-                                     const int delta) {
-      buttonNavigator.onRelease({button, button}, [&] { onDirectionRelease(input, delta); });
-      if (!buttonSliderState.editing) return;
-      // Held buttons update the draft without refreshing the e-ink panel on
-      // every repeat; release draws the resulting preview once.
-      buttonNavigator.onContinuous({button, button}, [this, input, delta] {
-        const auto action = readerButtonSliderInput(buttonSliderState, input);
-        if (action == ReaderButtonSliderAction::Increase || action == ReaderButtonSliderAction::Decrease)
-          adjustButtonSlider(delta);
-      });
-      if (mappedInput.wasReleased(button)) requestUpdate();
-    };
-    handleDirection(MappedInputManager::Button::Left, ReaderButtonSliderInput::Previous, -1);
-    handleDirection(MappedInputManager::Button::Right, ReaderButtonSliderInput::Next, 1);
-    handleDirection(MappedInputManager::Button::Up, ReaderButtonSliderInput::Previous, -5);
-    handleDirection(MappedInputManager::Button::Down, ReaderButtonSliderInput::Next, 5);
-    if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
-      readerButtonSliderInput(buttonSliderState, ReaderButtonSliderInput::Confirm);
-      requestUpdate();
-    }
-    return;
-  }
   const auto left = mappedInput.menuButton(MappedInputManager::Button::Left);
   const auto right = mappedInput.menuButton(MappedInputManager::Button::Right);
   const auto up = mappedInput.menuButton(MappedInputManager::Button::Up);
   const auto down = mappedInput.menuButton(MappedInputManager::Button::Down);
+  if (stepEditing && state.selectedIndex < static_cast<int>(activeRows().size())) {
+    const RowId row = activeRows()[state.selectedIndex];
+    for (const int delta : {-1, 1}) {
+      const auto first = delta < 0 ? left : right;
+      const auto second = delta < 0 ? up : down;
+      buttonNavigator.onRelease({first, second}, [this, row, delta] { stepRow(row, delta); });
+      // A held button changes the value without a screen refresh for each step; the release draws it.
+      buttonNavigator.onContinuous({first, second}, [this, row, delta] { stepRow(row, delta); });
+      if (mappedInput.wasReleased(first) || mappedInput.wasReleased(second)) requestUpdate();
+    }
+    if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) activateRow(row);
+    return;
+  }
   buttonNavigator.onRelease({down, down}, [this] { moveSelection(true, false); });
   buttonNavigator.onRelease({up, up}, [this] { moveSelection(false, false); });
   buttonNavigator.onContinuous({down, down}, [this] { moveSelection(true, true); });
@@ -2862,15 +2029,12 @@ void EpubReaderDrawerActivity::loop() {
       completeStablePageSelection();
       return;
     }
-    if (state.pane == ReaderDrawerPane::AutoPageTurn) {
-      completeAutoPageTurnSelection();
-      return;
-    }
     activateListIndex(state.selectedIndex);
   }
 }
 
 void EpubReaderDrawerActivity::render(RenderLock&&) {
+  if (optionPopup.processRender(renderer, mappedInput)) return;
   const bool buttonDevice = !mappedInput.hasTouchHardware();
   const int16_t drawerEdge =
       buttonDevice ? drawerHeight() : static_cast<int16_t>(renderer.getScreenHeight() - drawerHeight());
@@ -2919,26 +2083,24 @@ void EpubReaderDrawerActivity::render(RenderLock&&) {
     if (bottom > 0) renderer.fillRect(0, safe.y + safe.height, renderer.getScreenWidth(), bottom, false);
 
     const char* confirmLabel = tr(STR_SELECT);
-    if (state.pane == ReaderDrawerPane::AutoPageTurn) {
-      confirmLabel = tr(STR_CONFIRM);
+    if (stepEditing) {
+      confirmLabel = tr(STR_OK);
     } else if (state.pane == ReaderDrawerPane::Root && !buttonFocusActive) {
       confirmLabel = tr(STR_NEXT_FIELD);
     }
-    const bool fineAdjustment = (state.pane == ReaderDrawerPane::Percent && !percentKeypadActive) ||
-                                state.pane == ReaderDrawerPane::AutoPageTurn ||
-                                (readerDrawerStepChangesSettings(state.pane) && buttonSliderState.editing);
-    const bool menuNavigation = state.pane != ReaderDrawerPane::Percent &&
-                                state.pane != ReaderDrawerPane::AutoPageTurn &&
-                                !readerDrawerStepChangesSettings(state.pane);
-    const bool horizontalFront = menuNavigation && !deviceUsesHorizontalSideButtonsForMenus(gpio);
+    const bool horizontalFront =
+        state.pane != ReaderDrawerPane::Percent && !deviceUsesHorizontalSideButtonsForMenus(gpio);
     const char* previousLabel = horizontalFront ? tr(STR_DIR_LEFT) : tr(STR_DIR_UP);
     const char* nextLabel = horizontalFront ? tr(STR_DIR_RIGHT) : tr(STR_DIR_DOWN);
     if (state.pane == ReaderDrawerPane::Percent && percentKeypadActive) {
       previousLabel = tr(STR_DIR_LEFT);
       nextLabel = tr(STR_DIR_RIGHT);
-    } else if (fineAdjustment) {
+    } else if (state.pane == ReaderDrawerPane::Percent) {
       previousLabel = "-1";
       nextLabel = "+1";
+    } else if (stepEditing) {
+      previousLabel = "-";
+      nextLabel = "+";
     }
     const auto labels =
         mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), confirmLabel, previousLabel, nextLabel);
@@ -2959,217 +2121,52 @@ const char* EpubReaderDrawerActivity::paneTitle() const {
   switch (state.pane) {
     case ReaderDrawerPane::ReaderFont:
       return tr(STR_FONT_AND_SIZE);
-    case ReaderDrawerPane::DictionaryFont:
-      return tr(STR_DICTIONARY_FONT);
-    case ReaderDrawerPane::FontFamily:
-      return tr(STR_FONT_FAMILY);
-    case ReaderDrawerPane::Spacing:
-      return tr(STR_SPACING);
-    case ReaderDrawerPane::Margins:
-      return tr(STR_SCREEN_MARGIN);
     case ReaderDrawerPane::Percent:
       return tr(STR_GO_TO_PERCENT);
     case ReaderDrawerPane::StablePage:
       return tr(STR_GO_TO_STABLE_PAGE);
-    case ReaderDrawerPane::AutoPageTurn:
-      return tr(STR_AUTO_TURN_INTERVAL_SECONDS);
-    case ReaderDrawerPane::Dictionary:
-      return tr(STR_BOOK_DICTIONARY);
-    case ReaderDrawerPane::EnumOptions:
-      return I18N.get(enumOptionTitle);
-#if CROSSINK_SCALABLE_FONTS
     case ReaderDrawerPane::TtfRendering:
       return tr(STR_TTF_RENDERING);
-#endif
-    case ReaderDrawerPane::Chapters:
-      return tr(STR_SELECT_CHAPTER);
-    case ReaderDrawerPane::Root:
-      return "";
     default:
-      break;
+      return "";
   }
-  return "";
 }
 
-const char* EpubReaderDrawerActivity::rowLabel(const RowId row) const {
-  switch (row) {
-    case RowId::ReaderFont:
-      return tr(STR_FONT_AND_SIZE);
-    case RowId::TtfRendering:
-      return tr(STR_TTF_RENDERING);
-    case RowId::DictionaryFont:
-      return tr(STR_DICTIONARY_FONT);
-    case RowId::Spacing:
-      return tr(STR_SPACING);
-    case RowId::TextAa:
-      return tr(STR_TEXT_AA);
-    case RowId::Focus:
-      return tr(STR_FOCUS_READING);
-    case RowId::GuideDots:
-      return tr(STR_GUIDE_READING);
-    case RowId::Margins:
-      return tr(STR_SCREEN_MARGIN);
-    case RowId::Orientation:
-      return tr(STR_ORIENTATION);
-    case RowId::Alignment:
-      return tr(STR_PARA_ALIGNMENT);
-    case RowId::Hyphenation:
-      return tr(STR_HYPHENATION);
-    case RowId::PublisherPages:
-      return tr(STR_PUBLISHER_PAGE_NUMBERS);
-    case RowId::ExtraSpacing:
-      return tr(STR_EXTRA_SPACING);
-    case RowId::ForceIndents:
-      return tr(STR_FORCE_PARAGRAPH_INDENTS);
-    case RowId::EmbeddedStyle:
-      return tr(STR_EMBEDDED_STYLE);
-    case RowId::Images:
-      return tr(STR_IMAGES);
-    case RowId::SelectChapter:
-      return tr(STR_SELECT_CHAPTER);
-    case RowId::PreviousPlace:
-      return tr(STR_PREVIOUS_PLACE);
-    case RowId::ZoomPicture:
-      return tr(STR_ZOOM_PICTURE);
-    case RowId::FindInBook:
-      return tr(STR_FIND_IN_BOOK);
-    case RowId::GoToPercent:
-      return tr(STR_GO_TO_PERCENT);
-    case RowId::GoToStablePage:
-      return tr(STR_GO_TO_STABLE_PAGE);
-    case RowId::BookmarkToggle:
-      return isCurrentPageBookmarked ? tr(STR_REMOVE_BOOKMARK) : tr(STR_ADD_BOOKMARK);
-    case RowId::ViewBookmarks:
-      return tr(STR_VIEW_BOOKMARKS);
-    case RowId::Screenshot:
-      return tr(STR_SCREENSHOT_BUTTON);
-    case RowId::DisplayQr:
-      return tr(STR_DISPLAY_QR);
-    case RowId::Footnotes:
-      return tr(STR_FOOTNOTES);
-    case RowId::Lookup:
-      return tr(STR_LOOKUP);
-    case RowId::LookupHistory:
-      return tr(STR_LOOKUP_HISTORY);
-    case RowId::SaveClipping:
-      return tr(STR_SAVE_CLIPPING);
-    case RowId::ViewClippings:
-      return tr(STR_VIEW_CLIPPINGS);
-    case RowId::DeleteBookmarks:
-      return tr(STR_DELETE_BOOKMARKS);
-    case RowId::StatusBar:
-      return tr(STR_STATUS_BARS);
-    case RowId::BookDictionary:
-      return tr(STR_BOOK_DICTIONARY);
-    case RowId::RenderMode:
-      return tr(STR_EPUB_RENDER_MODE);
-    case RowId::IndexingMethod:
-      return tr(STR_INDEXING_METHOD);
-    case RowId::ToggleCompleted:
-      return isBookCompleted ? tr(STR_MARK_UNFINISHED) : tr(STR_MARK_FINISHED);
-    case RowId::TrackBookStats:
-      return tr(STR_TRACK_READING_STATS);
-    case RowId::Controls:
-      return tr(STR_CAT_CONTROLS);
-    case RowId::ResetReadingPace:
-      return tr(STR_RESET_READING_PACE);
-    case RowId::ResetBookReaderSettings:
-      return tr(STR_RESET_BOOK_READER_SETTINGS);
-    case RowId::DeleteCache:
-      return tr(STR_DELETE_CACHE);
-    case RowId::DeleteStats:
-      return tr(STR_DELETE_BOOK_STATS);
-    case RowId::AutoPageTurn:
-      return tr(STR_AUTO_TURN_INTERVAL_SECONDS);
-    case RowId::ReadingStats:
-      return tr(STR_READING_STATS);
-    case RowId::SyncProgress:
-      return tr(STR_SYNC_PROGRESS);
-    case RowId::NearbyPositionSync:
-      return tr(STR_NEARBY_POSITION_SYNC);
-    case RowId::SendNearbyBook:
-      return tr(STR_SEND_NEARBY_BOOK);
-    case RowId::FontFamily:
-      return tr(STR_FONT_FAMILY);
-    case RowId::FontSize:
-      return tr(STR_FONT_SIZE);
-    case RowId::DictionaryFontFamily:
-      return tr(STR_FONT_FAMILY);
-    case RowId::DictionaryFontSize:
-      return tr(STR_FONT_SIZE);
+const char* EpubReaderDrawerActivity::rowLabel(const RowId row, const int index) const {
+  if (row == RowId::FontChoice) return fontNames[index - firstFontRow()].c_str();
+  if (row == RowId::BookmarkToggle && isCurrentPageBookmarked) return tr(STR_REMOVE_BOOKMARK);
+  if (row == RowId::ToggleCompleted && isBookCompleted) return tr(STR_MARK_UNFINISHED);
 #if CROSSINK_SCALABLE_FONTS
-    case RowId::TtfHinting:
-      return TtfRenderOptionsActivity::rowLabel(TtfRenderOptionsActivity::Row::Hinting);
-    case RowId::TtfRaster:
-      return TtfRenderOptionsActivity::rowLabel(TtfRenderOptionsActivity::Row::Raster);
-    case RowId::TtfInterpreter:
-      return TtfRenderOptionsActivity::rowLabel(TtfRenderOptionsActivity::Row::Interpreter);
-    case RowId::TtfWeight:
-      return TtfRenderOptionsActivity::rowLabel(TtfRenderOptionsActivity::Row::Weight);
-    case RowId::TtfSlant:
-      return TtfRenderOptionsActivity::rowLabel(TtfRenderOptionsActivity::Row::Slant);
-    case RowId::TtfStemDarkening:
-      return TtfRenderOptionsActivity::rowLabel(TtfRenderOptionsActivity::Row::StemDarkening);
-    case RowId::TtfReset:
-      return TtfRenderOptionsActivity::rowLabel(TtfRenderOptionsActivity::Row::Reset);
+  if (isTtfRow(row)) return TtfRenderOptionsActivity::rowLabel(ttfRow(row));
 #endif
-    default:
-      break;
-  }
-  return "";
+  return I18N.get(rowInfo(row).name);
 }
 
 const char* EpubReaderDrawerActivity::rowValue(const RowId row, char* buffer, const size_t bufferSize) const {
-  switch (row) {
-    case RowId::FontFamily: {
-      if (draft.sdFontFamilyName[0] != '\0') return draft.sdFontFamilyName.data();
-      static constexpr std::array<StrId, CrossPointSettings::BUILTIN_FONT_COUNT> labels = {StrId::STR_LEXEND_DECA,
-                                                                                           StrId::STR_BITTER};
-      if (draft.fontFamily >= labels.size()) return tr(STR_UNAVAILABLE);
-      return I18N.get(labels[draft.fontFamily]);
-    }
-    case RowId::FontSize:
-      std::snprintf(buffer, bufferSize, "%upt", draft.readerFontPointSize);
-      return buffer;
+  if (const ChoiceRow* choices = choiceRow(row)) {
+    return I18N.get(choices->choices[choiceIndex(*choices, draft.*(choices->setting))].name);
+  }
 #if CROSSINK_SCALABLE_FONTS
-    case RowId::TtfHinting:
-      return TtfRenderOptionsActivity::rowValue(TtfRenderOptionsActivity::Row::Hinting, ttfRenderProfile);
-    case RowId::TtfRaster:
-      return TtfRenderOptionsActivity::rowValue(TtfRenderOptionsActivity::Row::Raster, ttfRenderProfile);
-    case RowId::TtfInterpreter:
-      return TtfRenderOptionsActivity::rowValue(TtfRenderOptionsActivity::Row::Interpreter, ttfRenderProfile);
-    case RowId::TtfWeight:
-      return TtfRenderOptionsActivity::rowValue(TtfRenderOptionsActivity::Row::Weight, ttfRenderProfile);
-    case RowId::TtfSlant:
-      return TtfRenderOptionsActivity::rowValue(TtfRenderOptionsActivity::Row::Slant, ttfRenderProfile);
-    case RowId::TtfStemDarkening:
-      return TtfRenderOptionsActivity::rowValue(TtfRenderOptionsActivity::Row::StemDarkening, ttfRenderProfile);
-    case RowId::TtfReset:
-      return TtfRenderOptionsActivity::rowValue(TtfRenderOptionsActivity::Row::Reset, ttfRenderProfile);
+  if (isTtfRow(row) && row != RowId::TtfReset) {
+    return TtfRenderOptionsActivity::rowValue(ttfRow(row), ttfRenderProfile);
+  }
 #endif
-    case RowId::Orientation: {
-      return I18N.get(readerOrientationLabel(draft.orientation));
-    }
-    case RowId::Alignment: {
-      static const std::array<StrId, 5> labels = {StrId::STR_JUSTIFY, StrId::STR_ALIGN_LEFT, StrId::STR_CENTER,
-                                                  StrId::STR_ALIGN_RIGHT, StrId::STR_BOOK_S_STYLE};
-      return I18N.get(labels[std::min<size_t>(draft.paragraphAlignment, labels.size() - 1)]);
-    }
-    case RowId::Images: {
-      static const std::array<StrId, 3> labels = {StrId::STR_IMAGES_DISPLAY, StrId::STR_IMAGES_PLACEHOLDER,
-                                                  StrId::STR_IMAGES_SUPPRESS};
-      return I18N.get(labels[std::min<size_t>(draft.imageRendering, labels.size() - 1)]);
-    }
-    case RowId::RenderMode: {
-      static const std::array<StrId, 3> labels = {StrId::STR_RENDER_MODE_CROSSINK_DEFAULT,
-                                                  StrId::STR_RENDER_MODE_BALANCED, StrId::STR_RENDER_MODE_LIGHT};
-      return I18N.get(labels[std::min<size_t>(draft.epubRenderMode, labels.size() - 1)]);
-    }
-    case RowId::IndexingMethod: {
-      static const std::array<StrId, CrossPointSettings::INDEXING_METHOD_COUNT> labels = {
-          StrId::STR_INDEXING_INCREMENTAL, StrId::STR_INDEXING_FULL_SECTION, StrId::STR_INDEXING_AUTOMATIC};
-      return I18N.get(labels[std::min<size_t>(draft.indexingMethod, labels.size() - 1)]);
-    }
+  switch (row) {
+    case RowId::FontSize:
+      std::snprintf(buffer, bufferSize, "%u pt", draft.readerFontPointSize);
+      return buffer;
+    case RowId::LineSpacing:
+      std::snprintf(buffer, bufferSize, "%u%%", draft.lineHeightPercent);
+      return buffer;
+    case RowId::WordSpacing:
+      std::snprintf(buffer, bufferSize, "%u", draft.wordSpacing);
+      return buffer;
+    case RowId::MarginVertical:
+      std::snprintf(buffer, bufferSize, "%u", draft.screenMarginVertical);
+      return buffer;
+    case RowId::MarginHorizontal:
+      std::snprintf(buffer, bufferSize, "%u", draft.screenMarginHorizontal);
+      return buffer;
     case RowId::BookDictionary:
       if (bookDictionaryPath.empty()) return tr(STR_DICT_USE_GLOBAL);
       for (size_t i = 1; i < dictionaryPaths.size(); ++i) {
@@ -3180,10 +2177,10 @@ const char* EpubReaderDrawerActivity::rowValue(const RowId row, char* buffer, co
       return hasDictionaryFontOverride ? dictionaryFontFamilyName : tr(STR_DICT_USE_GLOBAL);
     case RowId::DictionaryFontSize:
       if (!hasDictionaryFontOverride || dictionaryFontPointSize == 0) return tr(STR_DICT_USE_GLOBAL);
-      std::snprintf(buffer, bufferSize, "%upt", dictionaryFontPointSize);
+      std::snprintf(buffer, bufferSize, "%u pt", dictionaryFontPointSize);
       return buffer;
     case RowId::AutoPageTurn:
-      std::snprintf(buffer, bufferSize, "%us", autoPageTurnIntervalSeconds);
+      std::snprintf(buffer, bufferSize, "%u s", autoPageTurnIntervalSeconds);
       return buffer;
     default:
       return nullptr;
@@ -3191,77 +2188,14 @@ const char* EpubReaderDrawerActivity::rowValue(const RowId row, char* buffer, co
 }
 
 bool EpubReaderDrawerActivity::rowIsToggle(const RowId row) const {
-  switch (row) {
-    case RowId::TrackBookStats:
-    case RowId::TextAa:
-    case RowId::Focus:
-    case RowId::GuideDots:
-    case RowId::Hyphenation:
-    case RowId::PublisherPages:
-    case RowId::ExtraSpacing:
-    case RowId::ForceIndents:
-    case RowId::EmbeddedStyle:
-#if CROSSINK_SCALABLE_FONTS
-    case RowId::TtfStemDarkening:
-#endif
-      return true;
-    default:
-      return false;
-  }
-}
-
-bool EpubReaderDrawerActivity::rowShowsNavigationCaret(const RowId row) const {
-  if (rowIsToggle(row)) return false;
-  char value[64] = {};
-  if (rowValue(row, value, sizeof(value)) != nullptr) return false;
-  switch (row) {
-    case RowId::BookmarkToggle:
-    case RowId::ToggleCompleted:
-    case RowId::Screenshot:
-    case RowId::DisplayQr:
-    case RowId::Lookup:
-    case RowId::PreviousPlace:
-    case RowId::ZoomPicture:
-    case RowId::SaveClipping:
-    case RowId::ResetReadingPace:
-    case RowId::ResetBookReaderSettings:
-    case RowId::DeleteBookmarks:
-    case RowId::DeleteCache:
-    case RowId::DeleteStats:
-    case RowId::SyncProgress:
-    case RowId::NearbyPositionSync:
-    case RowId::SendNearbyBook:
-      return false;
-    default:
-      return true;
-  }
+  return rowInfo(row).toggle != nullptr || row == RowId::TrackBookStats || row == RowId::TtfStemDarkening;
 }
 
 bool EpubReaderDrawerActivity::rowToggleValue(const RowId row) const {
-  switch (row) {
-    case RowId::TrackBookStats:
-      return bookStatsEnabled;
-    case RowId::TextAa:
-      return draft.textAntiAliasing;
-    case RowId::Focus:
-      return draft.focusReadingEnabled;
-    case RowId::GuideDots:
-      return draft.guideReadingEnabled;
-    case RowId::Hyphenation:
-      return draft.hyphenationEnabled;
-    case RowId::PublisherPages:
-      return draft.publisherPageNumbers;
-    case RowId::ExtraSpacing:
-      return draft.extraParagraphSpacing;
-    case RowId::ForceIndents:
-      return draft.forceParagraphIndents;
+  if (row == RowId::TrackBookStats) return bookStatsEnabled;
 #if CROSSINK_SCALABLE_FONTS
-    case RowId::TtfStemDarkening:
-      return ttfRenderProfile.stemDarkening;
+  if (row == RowId::TtfStemDarkening) return ttfRenderProfile.stemDarkening;
 #endif
-    case RowId::EmbeddedStyle:
-      return draft.embeddedStyle;
-    default:
-      return false;
-  }
+  const auto toggle = rowInfo(row).toggle;
+  return toggle != nullptr && draft.*toggle != 0;
 }

@@ -1654,73 +1654,33 @@ class SimulatorSmokeTest {
     inputScript.push_back(render("Reader Font opened from Reader Menu", 4));
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::Font, ReaderDrawerPane::ReaderFont, 0));
 
-    addTap(menuDown);
-    inputScript.push_back(render("Font Size selected", 3));
-
+    // Confirm starts and Back ends the change of a - / + row.
     addTap(MappedInputManager::Button::Confirm);
-    inputScript.push_back(render("Font Size choices opened", 3));
-
-#if CROSSINK_APP_READER_SAMPLE_PREVIEW
     addTap(menuDown);
-    addTap(MappedInputManager::Button::Confirm);
-    inputScript.push_back(render("C3 font size paragraph preview", 4));
-#endif
+    inputScript.push_back(render("Font Size one step larger", 4));
+    addTap(MappedInputManager::Button::Back);
+    addTap(menuDown);
+    inputScript.push_back(render("Line Spacing selected", 3));
+    inputScript.push_back(assertReaderMenu(ReaderDrawerTab::Font, ReaderDrawerPane::ReaderFont, 1));
 
     addTap(MappedInputManager::Button::Back);
-    inputScript.push_back(render("Reader Font after closing Font Size", 4));
-
-#if CROSSINK_APP_READER_SAMPLE_PREVIEW
-    addTap(MappedInputManager::Button::Confirm);
-    inputScript.push_back(render("C3 font family picker", 4));
-    addTap(menuDown);
-    addTap(MappedInputManager::Button::Confirm);
-    inputScript.push_back(render("C3 font family paragraph preview", 4));
-    addTap(MappedInputManager::Button::Back);
-    inputScript.push_back(render("C3 reader font restored", 3));
-#endif
-
+    inputScript.push_back(render("Back on the row that opened Font & Size", 4));
+    inputScript.push_back(assertReaderMenu(ReaderDrawerTab::Font, ReaderDrawerPane::Root, 0));
     addTap(MappedInputManager::Button::Back);
     inputScript.push_back(render("Reader Menu tab focus restored", 4));
-
-#if CROSSINK_APP_READER_SAMPLE_PREVIEW
-    addTap(menuDown);
-    addTap(menuDown);
-    addTap(menuDown);
-    addTap(MappedInputManager::Button::Confirm);
-    inputScript.push_back(render("C3 spacing paragraph preview", 4));
-    addTap(MappedInputManager::Button::Confirm);
-    addTap(MappedInputManager::Button::Down);
-    inputScript.push_back(render("C3 line spacing adjusted", 4));
-    addTap(MappedInputManager::Button::Back);
-    addTap(menuDown);
-    addTap(MappedInputManager::Button::Confirm);
-    addTap(MappedInputManager::Button::Down);
-    inputScript.push_back(render("C3 word spacing adjusted", 4));
-    addTap(MappedInputManager::Button::Back);
-    addTap(MappedInputManager::Button::Back);
-    inputScript.push_back(render("C3 font tab restored", 3));
-#endif
 
     addTap(menuRight);
     inputScript.push_back(render("Reader Menu advanced to next tab", 4));
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::Layout, ReaderDrawerPane::Root, 0));
 
-#if CROSSINK_APP_READER_SAMPLE_PREVIEW
+    // From the tabs, Up goes to the last row: the left and right margin.
+    addTap(mappedInputManager.menuButton(MappedInputManager::Button::Up));
+    addTap(MappedInputManager::Button::Confirm);
     addTap(menuDown);
-    addTap(MappedInputManager::Button::Confirm);
-    inputScript.push_back(render("C3 margin paragraph preview", 4));
-    addTap(MappedInputManager::Button::Confirm);
-    addTap(MappedInputManager::Button::Down);
-    inputScript.push_back(render("C3 vertical margin adjusted", 4));
-    addTap(MappedInputManager::Button::Back);
-    addTap(menuDown);
-    addTap(MappedInputManager::Button::Confirm);
-    addTap(MappedInputManager::Button::Down);
-    inputScript.push_back(render("C3 horizontal margin adjusted", 4));
+    inputScript.push_back(render("Horizontal margin one step wider", 4));
     addTap(MappedInputManager::Button::Back);
     addTap(MappedInputManager::Button::Back);
-    inputScript.push_back(render("C3 layout tab restored", 3));
-#endif
+    inputScript.push_back(render("Layout tab restored", 3));
 
     addTap(MappedInputManager::Button::Back);
     inputScript.push_back(render("Reader after closing Reader Menu", 4));

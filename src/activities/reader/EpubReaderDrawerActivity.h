@@ -9,6 +9,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -92,14 +93,9 @@ class EpubReaderDrawerActivity final : public Activity {
   static constexpr freeink::ui::ActionId ACTION_TAB = 2;
   static constexpr freeink::ui::ActionId ACTION_DISMISS = 3;
   static constexpr freeink::ui::ActionId ACTION_BACK = 4;
-  static constexpr freeink::ui::ActionId ACTION_SLIDER = 5;
   static constexpr freeink::ui::ActionId ACTION_STEP = 6;
-  static constexpr freeink::ui::ActionId ACTION_CONFIRM = 7;
-  // 8 and 9 are taken by the dual-slider panes' second control (ACTION_SLIDER + 3,
-  // ACTION_STEP + 3); the keypad grid's digit/dot/OK keys share one action.
   static constexpr freeink::ui::ActionId ACTION_KEYPAD_KEY = 10;
   static constexpr freeink::ui::ActionId ACTION_KEYPAD_BACKSPACE = 11;
-  static constexpr size_t WINDOW_SIZE = 20;
 
   std::shared_ptr<Epub> epub;
   const EpubReaderPreviewModel* previewModel = nullptr;
@@ -148,10 +144,9 @@ class EpubReaderDrawerActivity final : public Activity {
   bool previewFontMetricsChanged = false;
   bool fontPreviewLoading = false;
   int16_t previousDrawerEdge = -1;
-  bool draggingSlider = false;
-  bool sliderTapPending = false;
   bool buttonFocusActive = false;
-  ReaderButtonSliderState buttonSliderState{};
+  // The selected row's value is being changed with the buttons (Confirm starts and ends it).
+  bool stepEditing = false;
   bool automaticPageTurnActive = false;
   uint16_t autoPageTurnIntervalSeconds = READER_AUTO_PAGE_TURN_MIN_SECONDS;
 
@@ -162,22 +157,14 @@ class EpubReaderDrawerActivity final : public Activity {
   ReaderSettingsChangeMask changeMask = ReaderSettingsChangeMask::None;
   std::array<std::vector<RowId>, READER_DRAWER_TAB_COUNT> rootRows;
   std::vector<RowId> paneRows;
-  std::vector<std::string> fontLabels;
-  std::vector<uint8_t> fontSettingIndexes;
-  std::vector<std::string> enumOptionLabels;
-  std::vector<uint8_t> enumOptionValues;
-  RowId enumOptionRow = RowId::FontSize;
-  StrId enumOptionTitle = StrId::STR_NONE_OPT;
-  ReaderDrawerPane enumOptionReturnPane = ReaderDrawerPane::Root;
-  int16_t enumOptionSelectedIndex = 0;
-  int16_t previewedEnumOptionIndex = -1;
+  // Rows of ReaderDrawerCatalogItem::FontChoice: built-in fonts first, then the fonts on the card.
+  std::vector<std::string> fontNames;
+  int rootSelectedIndex = 0;  // the row that opened the page, for the way back
+  OptionPopup optionPopup;
   std::vector<std::string> dictionaryLabels;
   std::vector<std::string> dictionaryPaths;
   std::string bookDictionaryPath;
-  std::array<std::string, WINDOW_SIZE> labelWindow{};
-  std::array<freeink::ui::ListItem, WINDOW_SIZE> itemWindow{};
-  // Owned here rather than as a render-local array, matching itemWindow/labelWindow
-  // above: keeps the render task's stack frame small.
+  // Owned here rather than as a render-local array,  the render task's stack frame small.
   std::array<freeink::ui::KeyGridKey, 12> keypadKeys{};
 
   SettingsCallback saveReaderSettingsCallback = nullptr;
@@ -205,9 +192,7 @@ class EpubReaderDrawerActivity final : public Activity {
   static void onTabEvent(const freeink::ui::ActionEvent& event, void* user);
   static void onDismissEvent(const freeink::ui::ActionEvent& event, void* user);
   static void onBackEvent(const freeink::ui::ActionEvent& event, void* user);
-  static void onSliderEvent(const freeink::ui::ActionEvent& event, void* user);
   static void onStepEvent(const freeink::ui::ActionEvent& event, void* user);
-  static void onConfirmEvent(const freeink::ui::ActionEvent& event, void* user);
   static void onKeypadKeyEvent(const freeink::ui::ActionEvent& event, void* user);
   static void onKeypadBackspaceEvent(const freeink::ui::ActionEvent& event, void* user);
 
@@ -218,10 +203,8 @@ class EpubReaderDrawerActivity final : public Activity {
   void renderSamplePreviewText(const ReaderSettingsDraft& settings, int fontId);
   void buildTabBar(UiApp::ScreenType& screen, freeink::ui::Rect rect, bool drawBottomRule);
   void buildPaneHeader(UiApp::ScreenType& screen);
-  void buildRootRows(UiApp::ScreenType& screen);
-  void buildSimplePane(UiApp::ScreenType& screen);
-  void buildSpacingPane(UiApp::ScreenType& screen);
-  void buildMarginsPane(UiApp::ScreenType& screen);
+  void buildRows(UiApp::ScreenType& screen);
+  void buildStepRow(UiApp::ScreenType& screen, freeink::ui::Rect rect, freeink::ui::SettingRowProps row, bool focused);
   void buildPercentPane(UiApp::ScreenType& screen);
   void buildPercentSlider(UiApp::ScreenType& screen);
   void buildStablePagePane(UiApp::ScreenType& screen);
@@ -231,18 +214,12 @@ class EpubReaderDrawerActivity final : public Activity {
   void buildDrawerKeypad(UiApp::ScreenType& screen, bool allowDecimal, const char* value, bool showLanding = false);
   // Chapter and page lines for the Go to % pane, from landingProvider.
   void buildPercentLanding(UiApp::ScreenType& screen);
-  void buildAutoPageTurnPane(UiApp::ScreenType& screen);
-  void buildConfirmButton(UiApp::ScreenType& screen);
-  void buildDictionaryPane(UiApp::ScreenType& screen);
-  void buildFontFamilyPane(UiApp::ScreenType& screen);
-  void buildEnumOptionsPane(UiApp::ScreenType& screen);
-  void buildTtfRenderingPane(UiApp::ScreenType& screen);
-
   const std::vector<RowId>& activeRows() const;
-  int activeTopIndex() const;
   void activateRow(RowId row);
   void activateListIndex(int index);
-  void openPane(ReaderDrawerPane pane);
+  std::vector<RowId> rowsFor(ReaderDrawerPane pane) const;
+  int firstFontRow() const { return static_cast<int>(paneRows.size() - fontNames.size()); }
+  void openPane(ReaderDrawerPane pane, int selected = 0);
   void closePane();
   void changeTab(ReaderDrawerTab tab);
   void closeAndReturn(bool cancelled, EpubReaderMenuAction action = EpubReaderMenuAction::GO_HOME,
@@ -253,18 +230,19 @@ class EpubReaderDrawerActivity final : public Activity {
   void markSettingChanged(ReaderSettingsChangeMask mask);
   void moveSelection(bool forward, bool page);
   void scrollBy(int delta);
-  void showEnumOptions(RowId row);
-  void openEnumOptions(RowId row, StrId title, std::vector<std::string> labels, std::vector<uint8_t> values,
-                       int selectedIndex);
-  void selectEnumOption(int index);
+  // The sheet with a tick that Settings uses for every choice.
+  void showSheet(StrId title, const std::vector<std::string>& options, int current, std::function<void(int)> onSelect);
+  void showChoices(RowId row);
+  void showBookDictionaries();
+  void showAutoPageTurnTimes();
+  void showDictionaryFontOptions(RowId row);
+  void selectDictionaryFont(const char* name);
+  void selectDictionaryFontSize(uint8_t size);
+  void stepRow(RowId row, int delta);
   void completePercentSelection();
   void completeStablePageSelection();
   void completeAutoPageTurnSelection();
   void notifyDictionaryFontChanged();
-  void toggleSetting(RowId row);
-  void adjustActiveSlider(int delta);
-  void adjustButtonSlider(int direction);
-  void setActiveSliderPermille(int16_t permille);
   void appendKeypadDigit(char digit);
   void appendKeypadDecimalPoint();
   void backspaceKeypadEntry();
@@ -284,23 +262,23 @@ class EpubReaderDrawerActivity final : public Activity {
   void renderPreviewContents(const ReaderSettingsDraft& previewSettings, int previewFontId);
   void renderPreviewText(const ReaderSettingsDraft& previewSettings, int previewFontId);
   void discoverFonts();
-  void refreshTtfRenderingRow();
+  int currentFontIndex() const;
+  std::vector<uint8_t> fontPointSizes(const char* sdFamily) const;
+  void selectFont(int index);
 #if CROSSINK_SCALABLE_FONTS
   TtfRenderProfile ttfRenderProfile{};
   TtfRenderProfile initialTtfRenderProfile{};
   bool ttfRenderingChanged = false;
 
-  void rebuildTtfRenderingRows();
   void showTtfRenderingOptions(RowId row);
   void saveTtfRenderingProfile();
   void finishTtfRenderingEdit();
 #endif
   void discoverDictionaries();
   bool saveBookDictionary(const std::string& path);
-  const char* rowLabel(RowId row) const;
+  const char* rowLabel(RowId row, int index) const;
   const char* rowValue(RowId row, char* buffer, size_t bufferSize) const;
   bool rowIsToggle(RowId row) const;
-  bool rowShowsNavigationCaret(RowId row) const;
   bool rowToggleValue(RowId row) const;
   const char* paneTitle() const;
 };
