@@ -389,28 +389,36 @@ int DictionaryDefinitionActivity::dictionaryFooterHeight() const {
   const int dictionaryNameHeight = renderer.getLineHeight(UI_10_FONT_ID) + metrics.optionPopupTitleGap;
 #if CROSSINK_APP_CAP_TOUCH
   return dictionaryNameHeight +
-         (showTouchDictionarySwitch() ? kDictionarySwitchTouchHeight * 2 : 0);
+         (showTouchDictionarySwitch() ? kDictionarySwitchTouchHeight * dictionaryButtonRows() : 0);
 #else
   return dictionaryNameHeight;
 #endif
 }
 
 #if CROSSINK_APP_CAP_TOUCH
-bool DictionaryDefinitionActivity::dictionarySwitchButtonContains(const int x, const int y) const {
-  const int buttonY = modalY_ + modalHeight_ - kDictionarySwitchTouchHeight * 2;
-  return x >= modalX_ && x < modalX_ + modalWidth_ && y >= buttonY && y < buttonY + kDictionarySwitchTouchHeight;
+// Landscape has little height: its buttons share one row.
+int DictionaryDefinitionActivity::dictionaryButtonRows() const {
+  return renderer.getScreenWidth() > renderer.getScreenHeight() ? 1 : 2;
 }
 
-bool DictionaryDefinitionActivity::dictionaryCreateClippingButtonContains(const int x, const int y) const {
-  const int buttonY = modalY_ + modalHeight_ - kDictionarySwitchTouchHeight;
-  return hasClippingRequest_ && x >= modalX_ && x < modalX_ + modalWidth_ / 2 && y >= buttonY &&
-         y < buttonY + kDictionarySwitchTouchHeight;
+// Portrait: Switch above [Highlight | Add to]. Without a highlight, Add to takes its place.
+Rect DictionaryDefinitionActivity::dictionaryButtonRect(const DictionaryButton button) const {
+  const bool oneRow = dictionaryButtonRows() == 1;
+  if (button == DictionaryButton::Highlight && !hasClippingRequest_) return Rect{};
+  const int bottomY = modalY_ + modalHeight_ - kDictionarySwitchTouchHeight;
+  if (button == DictionaryButton::Switch && !oneRow) {
+    return Rect{modalX_, bottomY - kDictionarySwitchTouchHeight, modalWidth_, kDictionarySwitchTouchHeight};
+  }
+  const int columns = (oneRow ? 1 : 0) + (hasClippingRequest_ ? 2 : 1);
+  const int column = button == DictionaryButton::Switch ? 0 : button == DictionaryButton::AddTo ? columns - 1 : columns - 2;
+  const int left = modalWidth_ * column / columns;
+  return Rect{modalX_ + left, bottomY, modalWidth_ * (column + 1) / columns - left, kDictionarySwitchTouchHeight};
 }
 
-bool DictionaryDefinitionActivity::dictionaryAddToButtonContains(const int x, const int y) const {
-  const int buttonY = modalY_ + modalHeight_ - kDictionarySwitchTouchHeight;
-  const int left = hasClippingRequest_ ? modalX_ + modalWidth_ / 2 : modalX_;
-  return x >= left && x < modalX_ + modalWidth_ && y >= buttonY && y < buttonY + kDictionarySwitchTouchHeight;
+bool DictionaryDefinitionActivity::dictionaryButtonContains(const DictionaryButton button, const int x,
+                                                            const int y) const {
+  const Rect r = dictionaryButtonRect(button);
+  return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
 }
 
 bool DictionaryDefinitionActivity::modalContains(const int x, const int y) const {
@@ -1259,21 +1267,21 @@ void DictionaryDefinitionActivity::loop() {
 #if CROSSINK_APP_CAP_TOUCH
   int modalTouchX = 0;
   int modalTouchY = 0;
-  if (hasModalBackground() && mappedInput.hasTouch() && !controller.requiresBackgroundRedrawAfterOverlay() &&
-      mappedInput.wasScreenTapped(modalTouchX, modalTouchY) && !modalContains(modalTouchX, modalTouchY)) {
+  if (hasModalBackground() && mappedInput.hasTouch() && mappedInput.wasScreenTapped(modalTouchX, modalTouchY) &&
+      !modalContains(modalTouchX, modalTouchY)) {
     DictUtils::cancelAndFinish(*this);
     return;
   }
 #endif
 
-  // --- Controller active (LookingUp / AltFormPrompt / NotFound) ---
+  // --- Controller active (LookingUp / NotFound) ---
   if (controller.isActive()) {
 #if CROSSINK_APP_CAP_TOUCH
     int failureTouchX = 0;
     int failureTouchY = 0;
     if (hasModalBackground() && controller.hasFailureFeedback() && showTouchDictionarySwitch() &&
         mappedInput.wasScreenTapped(failureTouchX, failureTouchY) &&
-        dictionarySwitchButtonContains(failureTouchX, failureTouchY) &&
+        dictionaryButtonContains(DictionaryButton::Switch, failureTouchX, failureTouchY) &&
         controller.dismissFailureForDictionarySwitch()) {
       openDictionarySwitch();
       return;
@@ -1412,18 +1420,18 @@ void DictionaryDefinitionActivity::loop() {
   int touchX = 0;
   int touchY = 0;
   if (showTouchDictionarySwitch() && hasClippingRequest_ && mappedInput.wasScreenTapped(touchX, touchY) &&
-      dictionaryCreateClippingButtonContains(touchX, touchY)) {
+      dictionaryButtonContains(DictionaryButton::Highlight, touchX, touchY)) {
     setResult(ActivityResult{clippingRequest_});
     finish();
     return;
   }
   if (showTouchDictionarySwitch() && mappedInput.wasScreenTapped(touchX, touchY) &&
-      dictionaryAddToButtonContains(touchX, touchY)) {
+      dictionaryButtonContains(DictionaryButton::AddTo, touchX, touchY)) {
     openAddTo();
     return;
   }
   if (showTouchDictionarySwitch() && mappedInput.wasScreenTapped(touchX, touchY) &&
-      dictionarySwitchButtonContains(touchX, touchY)) {
+      dictionaryButtonContains(DictionaryButton::Switch, touchX, touchY)) {
     openDictionarySwitch();
     return;
   }
@@ -1515,18 +1523,6 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
     }
   }
 
-  // Alt-form confirmation intentionally owns the full screen. Leave the reader
-  // font unloaded while it is visible, then rebuild the background once after
-  // the controller returns to the modal flow.
-  if (hasModalBackground() && controller.requiresBackgroundRedrawAfterOverlay()) {
-    controller.render();
-    modalBackgroundNeedsRedraw_ = true;
-    modalCleanRefreshNeeded_ = true;
-    nextRenderMode_ = RenderMode::FullPage;
-    prevHighlightIdx_ = -1;
-    return;
-  }
-
   // Full repaint path. The framebuffer retains the book pixels outside the
   // opaque, stable modal, so ordinary definition page turns only repaint the
   // modal. Rebuild the book after another screen or overlay disturbed it.
@@ -1558,9 +1554,6 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
   const bool inlineFailureFeedback = hasModalBackground() && controller.hasFailureFeedback();
   if (!inlineFailureFeedback && controller.render()) {
     // Controller drew an overlay; framebuffer state is unknown.
-    if (hasModalBackground() && controller.requiresBackgroundRedrawAfterOverlay()) {
-      modalBackgroundNeedsRedraw_ = true;
-    }
     nextRenderMode_ = RenderMode::FullPage;
     prevHighlightIdx_ = -1;
     return;
@@ -1724,7 +1717,7 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
     const int footerLineHeight = renderer.getLineHeight(UI_10_FONT_ID);
 #if CROSSINK_APP_CAP_TOUCH
     const int switchButtonHeight =
-        showTouchDictionarySwitch() ? kDictionarySwitchTouchHeight * 2 : 0;
+        showTouchDictionarySwitch() ? kDictionarySwitchTouchHeight * dictionaryButtonRows() : 0;
 #else
     constexpr int switchButtonHeight = 0;
 #endif
@@ -1741,35 +1734,24 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
 
 #if CROSSINK_APP_CAP_TOUCH
   if (!isWordSelectMode && showTouchDictionarySwitch()) {
-    const Rect buttonRect{modalX_,
-                          modalY_ + modalHeight_ - kDictionarySwitchTouchHeight * 2,
-                          modalWidth_, kDictionarySwitchTouchHeight};
-    renderer.drawLine(buttonRect.x, buttonRect.y, buttonRect.x + buttonRect.width, buttonRect.y, true);
     onlinedict::Lang onlineLang;
     onlinedict::Provider onlineProvider;
     const char* label = OnlineDictionary::isStorePath(foundLocation.folderPath, onlineLang, onlineProvider)
                             ? tr(STR_TRY_ANOTHER_SOURCE)
                             : tr(STR_SWITCH_DICTIONARY);
-    const int labelX =
-        buttonRect.x + (buttonRect.width - renderer.getTextWidth(UI_10_FONT_ID, label, EpdFontFamily::BOLD)) / 2;
-    const int labelY = buttonRect.y + (buttonRect.height - renderer.getLineHeight(UI_10_FONT_ID)) / 2;
-    renderer.drawText(UI_10_FONT_ID, labelX, labelY, label, true, EpdFontFamily::BOLD);
-    // Bottom row: [Highlight | Add to...] (Add to alone when no highlight is possible).
-    const int rowY = modalY_ + modalHeight_ - kDictionarySwitchTouchHeight;
-    renderer.drawLine(modalX_, rowY, modalX_ + modalWidth_, rowY, true);
-    const auto drawRowLabel = [&](const int x, const int width, const char* rowLabel) {
-      const int textX = x + (width - renderer.getTextWidth(UI_10_FONT_ID, rowLabel, EpdFontFamily::BOLD)) / 2;
-      const int textY = rowY + (kDictionarySwitchTouchHeight - renderer.getLineHeight(UI_10_FONT_ID)) / 2;
-      renderer.drawText(UI_10_FONT_ID, textX, textY, rowLabel, true, EpdFontFamily::BOLD);
+    const auto drawButton = [this](const DictionaryButton button, const char* text) {
+      const Rect r = dictionaryButtonRect(button);
+      if (r.width <= 0) return;
+      renderer.drawLine(r.x, r.y, r.x + r.width, r.y, true);
+      if (r.x > modalX_) renderer.drawLine(r.x, r.y, r.x, r.y + r.height - 1, true);
+      const auto shown = renderer.truncatedText(UI_10_FONT_ID, text, r.width - 8, EpdFontFamily::BOLD);
+      const int textX = r.x + (r.width - renderer.getTextWidth(UI_10_FONT_ID, shown.c_str(), EpdFontFamily::BOLD)) / 2;
+      const int textY = r.y + (r.height - renderer.getLineHeight(UI_10_FONT_ID)) / 2;
+      renderer.drawText(UI_10_FONT_ID, textX, textY, shown.c_str(), true, EpdFontFamily::BOLD);
     };
-    if (hasClippingRequest_) {
-      const int half = modalWidth_ / 2;
-      renderer.drawLine(modalX_ + half, rowY, modalX_ + half, rowY + kDictionarySwitchTouchHeight - 1, true);
-      drawRowLabel(modalX_, half, tr(STR_SAVE_CLIPPING));
-      drawRowLabel(modalX_ + half, modalWidth_ - half, tr(STR_ADD_TO));
-    } else {
-      drawRowLabel(modalX_, modalWidth_, tr(STR_ADD_TO));
-    }
+    drawButton(DictionaryButton::Switch, label);
+    drawButton(DictionaryButton::Highlight, tr(STR_SAVE_CLIPPING));
+    drawButton(DictionaryButton::AddTo, tr(STR_ADD_TO));
   }
 #endif
 

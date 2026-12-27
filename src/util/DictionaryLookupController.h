@@ -114,8 +114,6 @@ class DictionaryLookupController {
   bool dismissFailureForDictionarySwitch();
   // Lets the reader pick another dictionary and looks the same word up in it.
   void openDictionarySwitch();
-  // No overlay needs it any more; kept while DictionaryDefinitionActivity still asks.
-  bool requiresBackgroundRedrawAfterOverlay() const { return false; }
   bool consumeFullScreenChildDisturbance() {
     const bool disturbed = fullScreenChildWasShown_;
     fullScreenChildWasShown_ = false;

@@ -17,6 +17,8 @@
 #include "util/LookupHistory.h"
 #include "util/WordSelectNavigator.h"
 
+struct Rect;
+
 class DictionaryDefinitionActivity final : public Activity {
  public:
   using BackgroundRenderFn = void (*)(void* context);
@@ -236,9 +238,10 @@ class DictionaryDefinitionActivity final : public Activity {
   uint16_t addToCategoryOnEnter_ = UINT16_MAX;
 #if CROSSINK_APP_CAP_TOUCH
   bool showTouchDictionarySwitch() const;
-  bool dictionarySwitchButtonContains(int x, int y) const;
-  bool dictionaryCreateClippingButtonContains(int x, int y) const;
-  bool dictionaryAddToButtonContains(int x, int y) const;
+  enum class DictionaryButton : uint8_t { Switch, Highlight, AddTo };
+  int dictionaryButtonRows() const;
+  Rect dictionaryButtonRect(DictionaryButton button) const;
+  bool dictionaryButtonContains(DictionaryButton button, int x, int y) const;
   bool modalContains(int x, int y) const;
 #endif
   int dictionaryFooterHeight() const;
