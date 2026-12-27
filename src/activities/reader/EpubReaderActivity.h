@@ -22,6 +22,7 @@
 #include "GlobalReadingStats.h"
 #include "ManualPageTurnQueue.h"
 #include "ReaderProgressSaveDebouncer.h"
+#include "ReadingPlaces.h"
 #include "SideButtonShortcuts.h"
 #include "activities/Activity.h"
 #include "activities/reader/TouchReaderPreviewModel.h"
@@ -292,13 +293,11 @@ class EpubReaderActivity final : public Activity {
   ReaderPinchGesture pinchFontGesture;
   FootnoteLinkTargets currentPageFootnoteTouchTargets{};
 #endif
-  struct SavedPosition {
-    int spineIndex;
-    int pageNumber;
-  };
-  static constexpr int MAX_FOOTNOTE_DEPTH = 3;
-  SavedPosition savedPositions[MAX_FOOTNOTE_DEPTH] = {};
-  int footnoteDepth = 0;
+  // Changed only while holding the render lock; kept in places.bin over sleep.
+  ReadingPlaces readingPlaces;
+  bool readingPlacesChanged = false;
+  // The page the next render shows was reached by following a link.
+  bool linkLandingPending = false;
 
   // Viewport of the last render(), captured so loop()'s lazy partial-extension start
   // builds with identical layout parameters to the pages already rendered.
@@ -353,8 +352,7 @@ class EpubReaderActivity final : public Activity {
   void drawClippingHighlights(const Page& page, int fontId, int orientedMarginTop, int orientedMarginLeft) const;
   void renderStatusBar() const;
   void refreshChapterGroupEstimate(uint16_t viewportWidth, uint16_t viewportHeight);
-  bool resolveChapterGroupPageProgress(int& currentPage, int& pageCount, float& chapterProgress,
-                                       bool& pageCountEstimated) const;
+  bool resolveChapterGroupPageProgress(int& currentPage, int& pageCount, bool& pageCountEstimated) const;
   bool isTocChapterDestination(int targetSpineIndex, const std::string& anchor) const;
   bool shouldUseFootnotePreview(int targetSpineIndex, const std::string& anchor) const;
   std::string footnotePreviewCacheSuffix(EpubRenderMode renderMode, const std::string& anchor) const;
@@ -418,7 +416,15 @@ class EpubReaderActivity final : public Activity {
   bool saveProgress(int spineIndex, int currentPage, int pageCount, bool allowDuringFootnotePreview = false);
   bool queueProgressSave(int spineIndex, int currentPage, int pageCount, bool forceSave = false);
   bool flushQueuedProgress();
-  bool saveFootnoteOriginProgress();
+  bool saveReadingProgress();
+  void loadReadingPlaces();
+  void saveReadingPlaces();
+  bool inFootnoteView() const { return activeFootnotePreview || !pendingFootnotePreviewAnchor.empty(); }
+  ReadingPlace currentPlace() const;
+  void beginJump();
+  void resetPendingPosition();
+  void goToPlace(const ReadingPlace& place);
+  void goToPreviousPlace();
   void cacheCurrentSectionPosition();
   void pauseReadingPaceTimer(const char* reason = "unknown");
   void resumeReadingPaceTimer(const char* reason = "unknown");
@@ -461,6 +467,8 @@ class EpubReaderActivity final : public Activity {
   static void endGlobalSettingsEditForBookReader(void* ctx);
   // Jump to a percentage of the book (0.0-100.0, two decimals meaningful), mapping it to spine and page.
   void jumpToPercent(float percent);
+  void goToLastPage();
+  void skipChapter(bool next);
   // Chapter (spine) and position within it for a book percent. Caller holds the render lock.
   bool resolvePercentTarget(float percent, int& spineIndex, float& spineProgress) const;
   // Go to % preview: chapter title and page for a percent (render lock held).
@@ -511,7 +519,7 @@ class EpubReaderActivity final : public Activity {
   void finishManualPageTurnBrakeIfReady();
   void cancelSilentNextChapterPrefetchForForwardTurn();
   void pageTurn(bool isForwardTurn, const char* source = "unknown");
-  float getCurrentBookProgressPercent() const;
+  float getCurrentBookProgressPercent(int decimals = 0) const;
   void initializeCompletionPromptTrigger();
   bool isAtOrPastCompletionTrigger() const;
   bool shouldQueueCompletionPromptOnChapterExit() const;
