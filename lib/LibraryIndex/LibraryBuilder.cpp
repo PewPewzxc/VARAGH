@@ -500,11 +500,19 @@ int findPrior(WalkState& st, const uint64_t pathHash) {
   if (!reuseSortKeys) {
     const size_t foldBytes = std::min(folded.size(), CLIX_FOLD_BYTES);
     entry.record.foldLen = static_cast<uint8_t>(utf8SafeTruncateBuffer(folded.data(), static_cast<int>(foldBytes)));
-    entry.record.authorKeyLen = static_cast<uint8_t>(std::min(key.size(), CLIX_AUTHOR_KEY_BYTES));
     memset(entry.record.fold, 0, sizeof(entry.record.fold));
     memset(entry.record.authorKey, 0, sizeof(entry.record.authorKey));
     memcpy(entry.record.fold, folded.data(), entry.record.foldLen);
-    memcpy(entry.record.authorKey, key.data(), entry.record.authorKeyLen);
+    entry.record.authorKeyLen = 0;
+    if (!key.empty()) {
+      // A hash of the whole name: twelve bytes of text are only six Persian letters, which put different people
+      // with the same first name into one group. The leading 1 keeps it apart from the "unknown" key.
+      const uint64_t hash = clixPathHash(key.data(), key.size());
+      static_assert(CLIX_AUTHOR_KEY_BYTES >= 1 + sizeof(hash));
+      entry.record.authorKey[0] = 1;
+      memcpy(entry.record.authorKey + 1, &hash, sizeof(hash));
+      entry.record.authorKeyLen = 1 + sizeof(hash);
+    }
   }
   memcpy(entry.name, name.data(), entry.record.nameLen);
 

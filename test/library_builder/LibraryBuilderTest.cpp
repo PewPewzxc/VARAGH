@@ -753,6 +753,21 @@ TEST_F(LibraryBuilderTest, PersianTitlesFollowThePersianAlphabet) {
   EXPECT_EQ(pathAt(index, SortOrder::TitleAsc, 2), "/a.epub");
 }
 
+TEST_F(LibraryBuilderTest, AuthorsWithTheSameFirstNameStaySeparate) {
+  fake::add("/c.epub");
+  bookMetadata["/a.epub"].author = "احمد شاملو";
+  bookMetadata["/b.epub"].author = "احمد شهریار";
+  bookMetadata["/c.epub"].author = "احمد شهریار";
+  initial();
+  LibraryIndexFile index;
+  ASSERT_TRUE(index.open(INDEX));
+  ClixRecord record{};
+  std::string author;
+  ASSERT_TRUE(recordAtPath(index, "/a.epub", record));
+  ASSERT_TRUE(index.readAuthor(record, author));
+  EXPECT_EQ(author, "احمد شاملو");
+}
+
 TEST_F(LibraryBuilderTest, FirstNameAndLastNameAuthorOrdersDiffer) {
   fake::add("/c.epub");
   bookMetadata["/a.epub"].author = "Zoe Adams";
