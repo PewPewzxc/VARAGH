@@ -15,6 +15,11 @@ OVERRIDES = f"""
 #endif
 #undef FP_MAX_BITS
 #define FP_MAX_BITS 8192
+/* Arduino-wolfSSL always turns its trace on: 35 to 39 KB of code and text nobody reads (CrossPoint #4213).
+   Build everything with -DFREEINK_WOLFSSL_DEBUG to get it back. */
+#ifndef FREEINK_WOLFSSL_DEBUG
+#undef DEBUG_WOLFSSL
+#endif
 /* AirDrop reuses the firmware TLS library instead of linking a second stack. */
 #if CROSSPOINT_AIRDROP
 #undef NO_WOLFSSL_SERVER
