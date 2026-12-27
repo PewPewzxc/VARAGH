@@ -39,6 +39,7 @@ inline int decodeResult = 1;
 inline int closeCalls = 0;
 inline int width = 320;
 inline int height = 240;
+inline int type = 0;
 // When set, decode() streams a synthetic image through the draw callback the
 // way JPEGDEC does: MCU rows top to bottom, each row as left-to-right runs of
 // `mcusPerDraw` MCUs, the last run padded to whole MCUs (iWidthUsed < iWidth).
@@ -55,6 +56,7 @@ inline void reset() {
   closeCalls = 0;
   width = 320;
   height = 240;
+  type = 0;
   emitBlocks = false;
   mcu = 16;
   mcusPerDraw = 3;
@@ -81,7 +83,7 @@ class JPEGDEC {
   int getLastError() const { return 77; }
   int getWidth() const { return jpegdec_test::width; }
   int getHeight() const { return jpegdec_test::height; }
-  int getJPEGType() const { return 0; }
+  int getJPEGType() const { return jpegdec_test::type; }
   void setPixelType(int) {}
   void setUserPointer(void* user) { user_ = user; }
   int decode(int, int, int scale) {

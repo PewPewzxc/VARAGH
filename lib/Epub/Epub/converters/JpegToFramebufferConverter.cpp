@@ -7,7 +7,9 @@
 #include <Logging.h>
 #include <Memory.h>
 #include <MemoryBudget.h>
+#include <ProgressiveJpeg.h>
 
+#include <algorithm>
 #include <cstddef>
 
 #include "DirectPixelWriter.h"
@@ -192,7 +194,7 @@ constexpr int32_t FP_MASK = FP_ONE - 1;
 // (raster MCU order), while error diffusion needs whole rows top to bottom. So
 // gather one MCU row across the full width, then pass its rows to the tone
 // mapper once the next MCU row starts or decoding ends.
-constexpr int JPEG_TONE_BAND_ROWS = 16;  // tallest MCU (4:2:0 luma) at 1:1 scale
+constexpr int MAX_BLOCK_ROWS = 16;  // tallest MCU (4:2:0 luma) at 1:1 scale
 
 void flushToneBand(JpegContext* ctx) {
   if (ctx->bandY < 0) return;
@@ -218,9 +220,9 @@ void addToneBlock(JpegContext* ctx, const uint8_t* pixels, const int stride, con
     flushToneBand(ctx);
     int rows = blockH;
     if (rows > ctx->scaledSrcHeight - blockY) rows = ctx->scaledSrcHeight - blockY;
-    if (rows > JPEG_TONE_BAND_ROWS) {
-      LOG_ERR("JPG", "MCU row taller than tone band (%d > %d); clipping", rows, JPEG_TONE_BAND_ROWS);
-      rows = JPEG_TONE_BAND_ROWS;
+    if (rows > MAX_BLOCK_ROWS) {
+      LOG_ERR("JPG", "MCU row taller than tone band (%d > %d); clipping", rows, MAX_BLOCK_ROWS);
+      rows = MAX_BLOCK_ROWS;
     }
     if (rows <= 0) return;
     ctx->bandY = blockY;
@@ -236,40 +238,21 @@ void addToneBlock(JpegContext* ctx, const uint8_t* pixels, const int stride, con
   }
 }
 
-int jpegDrawCallback(JPEGDRAW* pDraw) {
-  JpegContext* ctx = reinterpret_cast<JpegContext*>(pDraw->pUser);
-  if (!ctx || !ctx->config || !ctx->renderer) return 0;
-
-  ImageToFramebufferDecoder::yieldDuringDecode(ctx->lastYieldMs);
-
-  // In EIGHT_BIT_GRAYSCALE mode, pPixels contains 8-bit grayscale values
-  // Buffer is densely packed: stride = pDraw->iWidth, valid columns = pDraw->iWidthUsed
-  uint8_t* pixels = reinterpret_cast<uint8_t*>(pDraw->pPixels);
-  const int stride = pDraw->iWidth;
-  const int validW = pDraw->iWidthUsed;
-  const int blockH = pDraw->iHeight;
-
-  if (stride <= 0 || blockH <= 0 || validW <= 0) return 1;
-
-  if (ctx->tone) {
-    addToneBlock(ctx, pixels, stride, pDraw->x, pDraw->y, validW, blockH);
-    return 1;
-  }
-
+// Scales and draws one block of gray source pixels. With overlapLastRow the last row also belongs to the next
+// block and only smooths the seam.
+void drawGrayBlock(JpegContext* ctx, const uint8_t* pixels, const int stride, const int blockX, const int blockY,
+                   const int validW, const int blockH, const bool overlapLastRow = false) {
   const bool useDithering = ctx->config->useDithering;
-  bool caching = ctx->caching;
   const int32_t fineScaleFPX = ctx->fineScaleFPX;
-  const int32_t invScaleFPX = ctx->invScaleFPX;
   const int32_t fineScaleFPY = ctx->fineScaleFPY;
-  const int32_t invScaleFPY = ctx->invScaleFPY;
-  GfxRenderer& renderer = *ctx->renderer;
+  // Unsigned: a source position fits 16.16 up to 65535 pixels.
+  const uint32_t invScaleFPX = ctx->invScaleFPX;
+  const uint32_t invScaleFPY = ctx->invScaleFPY;
   const int cfgX = ctx->config->x;
   const int cfgY = ctx->config->y;
-  const int blockX = pDraw->x;
-  const int blockY = pDraw->y;
 
   // Determine destination pixel range covered by this source block
-  const int srcYEnd = blockY + blockH;
+  const int srcYEnd = blockY + blockH - overlapLastRow;
   const int srcXEnd = blockX + validW;
 
   int dstYStart = (int)((int64_t)blockY * fineScaleFPY >> FP_SHIFT);
@@ -288,11 +271,11 @@ int jpegDrawCallback(JPEGDRAW* pDraw) {
   if (dstXStart < -cfgX) dstXStart = -cfgX;
   if (dstXEnd > clampXMax) dstXEnd = clampXMax;
 
-  if (dstYStart >= dstYEnd || dstXStart >= dstXEnd) return 1;
+  if (dstYStart >= dstYEnd || dstXStart >= dstXEnd) return;
 
-  // Pre-compute orientation and render-mode state once per callback invocation
+  // Pre-compute orientation and render-mode state once per block
   DirectPixelWriter pw;
-  pw.init(renderer);
+  pw.init(*ctx->renderer);
 
   // The cache streams to disk one MCU-row band at a time. Flushing rows below
   // this block (raster order guarantees they are final) repositions the band;
@@ -301,180 +284,102 @@ int jpegDrawCallback(JPEGDRAW* pDraw) {
   // the partial file) rather than writing past the band buffer.
   DirectCacheWriter cw;
   int cacheOriginY = 0;
+  if (ctx->caching && !ctx->cache.advanceTo(dstYStart)) ctx->caching = false;
+  const bool caching = ctx->caching;
   if (caching) {
-    if (!ctx->cache.advanceTo(dstYStart)) {
-      caching = false;
-      ctx->caching = false;
-    } else {
-      cw.init(ctx->cache.buffer, ctx->cache.bytesPerRow, ctx->cache.bandRows, ctx->cache.originX);
-      cacheOriginY = ctx->config->y + ctx->cache.bandStart;
-    }
+    cw.init(ctx->cache.buffer, ctx->cache.bytesPerRow, ctx->cache.bandRows, ctx->cache.originX);
+    cacheOriginY = cfgY + ctx->cache.bandStart;
   }
+
+  const auto beginRow = [&](const int outY) {
+    pw.beginRow(outY);
+    if (caching) cw.beginRow(outY, cacheOriginY);
+  };
+  const auto writePixel = [&](const int outX, const int outY, const uint8_t gray) __attribute__((always_inline)) {
+    const uint8_t level = useDithering ? applyBayerDither4Level(gray, outX, outY) : gray / 85;
+    pw.writePixel(outX, level);
+    if (caching) cw.writePixel(outX, level);
+  };
 
   // === 1:1 fast path: no scaling math ===
   if (fineScaleFPX == FP_ONE && fineScaleFPY == FP_ONE) {
     for (int dstY = dstYStart; dstY < dstYEnd; dstY++) {
       const int outY = cfgY + dstY;
-      pw.beginRow(outY);
-      if (caching) cw.beginRow(outY, cacheOriginY);
+      beginRow(outY);
       const uint8_t* row = &pixels[(dstY - blockY) * stride];
-      for (int dstX = dstXStart; dstX < dstXEnd; dstX++) {
-        const int outX = cfgX + dstX;
-        uint8_t gray = row[dstX - blockX];
-        uint8_t dithered;
-        if (useDithering) {
-          dithered = applyBayerDither4Level(gray, outX, outY);
-        } else {
-          dithered = gray / 85;
-          if (dithered > 3) dithered = 3;
-        }
-        pw.writePixel(outX, dithered);
-        if (caching) cw.writePixel(outX, dithered);
-      }
+      for (int dstX = dstXStart; dstX < dstXEnd; dstX++) writePixel(cfgX + dstX, outY, row[dstX - blockX]);
     }
-    return 1;
+    return;
   }
 
-  // === Bilinear interpolation (upscale: fineScale > 1.0) ===
-  // Smooths block boundaries that would otherwise create visible banding
-  // on progressive JPEG DC-only decode (1/8 resolution upscaled to target).
-  if (fineScaleFPX > FP_ONE || fineScaleFPY > FP_ONE) {
-    // Pre-compute safe X range where lx0 and lx0+1 are both in [0, validW-1].
-    // Only the left/right edge pixels (typically 0-2 and 1-8 respectively) need clamping.
-    int safeXStart = (int)(((int64_t)blockX * fineScaleFPX + FP_MASK) >> FP_SHIFT);
-    int safeXEnd = (int)((int64_t)(blockX + validW - 1) * fineScaleFPX >> FP_SHIFT);
-    if (safeXStart < dstXStart) safeXStart = dstXStart;
-    if (safeXEnd > dstXEnd) safeXEnd = dstXEnd;
-    if (safeXStart > safeXEnd) safeXEnd = safeXStart;
-
-    for (int dstY = dstYStart; dstY < dstYEnd; dstY++) {
-      const int outY = cfgY + dstY;
-      pw.beginRow(outY);
-      if (caching) cw.beginRow(outY, cacheOriginY);
-      const int32_t srcFyFP = dstY * invScaleFPY;
-      const int32_t fy = srcFyFP & FP_MASK;
-      const int32_t fyInv = FP_ONE - fy;
-      int ly0 = (srcFyFP >> FP_SHIFT) - blockY;
-      int ly1 = ly0 + 1;
-      if (ly0 < 0) ly0 = 0;
-      if (ly0 >= blockH) ly0 = blockH - 1;
-      if (ly1 >= blockH) ly1 = blockH - 1;
-
-      const uint8_t* row0 = &pixels[ly0 * stride];
-      const uint8_t* row1 = &pixels[ly1 * stride];
-
-      // Left edge (with X boundary clamping)
-      for (int dstX = dstXStart; dstX < safeXStart; dstX++) {
-        const int outX = cfgX + dstX;
-        const int32_t srcFxFP = dstX * invScaleFPX;
-        const int32_t fx = srcFxFP & FP_MASK;
-        const int32_t fxInv = FP_ONE - fx;
-        int lx0 = (srcFxFP >> FP_SHIFT) - blockX;
-        int lx1 = lx0 + 1;
-        if (lx0 < 0) lx0 = 0;
-        if (lx1 < 0) lx1 = 0;
-        if (lx0 >= validW) lx0 = validW - 1;
-        if (lx1 >= validW) lx1 = validW - 1;
-
-        int top = ((int)row0[lx0] * fxInv + (int)row0[lx1] * fx) >> FP_SHIFT;
-        int bot = ((int)row1[lx0] * fxInv + (int)row1[lx1] * fx) >> FP_SHIFT;
-        uint8_t gray = (uint8_t)((top * fyInv + bot * fy) >> FP_SHIFT);
-
-        uint8_t dithered;
-        if (useDithering) {
-          dithered = applyBayerDither4Level(gray, outX, outY);
-        } else {
-          dithered = gray / 85;
-          if (dithered > 3) dithered = 3;
-        }
-        pw.writePixel(outX, dithered);
-        if (caching) cw.writePixel(outX, dithered);
-      }
-
-      // Interior (no X boundary checks — lx0 and lx0+1 guaranteed in bounds)
-      for (int dstX = safeXStart; dstX < safeXEnd; dstX++) {
-        const int outX = cfgX + dstX;
-        const int32_t srcFxFP = dstX * invScaleFPX;
-        const int32_t fx = srcFxFP & FP_MASK;
-        const int32_t fxInv = FP_ONE - fx;
-        const int lx0 = (srcFxFP >> FP_SHIFT) - blockX;
-
-        int top = ((int)row0[lx0] * fxInv + (int)row0[lx0 + 1] * fx) >> FP_SHIFT;
-        int bot = ((int)row1[lx0] * fxInv + (int)row1[lx0 + 1] * fx) >> FP_SHIFT;
-        uint8_t gray = (uint8_t)((top * fyInv + bot * fy) >> FP_SHIFT);
-
-        uint8_t dithered;
-        if (useDithering) {
-          dithered = applyBayerDither4Level(gray, outX, outY);
-        } else {
-          dithered = gray / 85;
-          if (dithered > 3) dithered = 3;
-        }
-        pw.writePixel(outX, dithered);
-        if (caching) cw.writePixel(outX, dithered);
-      }
-
-      // Right edge (with X boundary clamping)
-      for (int dstX = safeXEnd; dstX < dstXEnd; dstX++) {
-        const int outX = cfgX + dstX;
-        const int32_t srcFxFP = dstX * invScaleFPX;
-        const int32_t fx = srcFxFP & FP_MASK;
-        const int32_t fxInv = FP_ONE - fx;
-        int lx0 = (srcFxFP >> FP_SHIFT) - blockX;
-        int lx1 = lx0 + 1;
-        if (lx0 >= validW) lx0 = validW - 1;
-        if (lx1 >= validW) lx1 = validW - 1;
-
-        int top = ((int)row0[lx0] * fxInv + (int)row0[lx1] * fx) >> FP_SHIFT;
-        int bot = ((int)row1[lx0] * fxInv + (int)row1[lx1] * fx) >> FP_SHIFT;
-        uint8_t gray = (uint8_t)((top * fyInv + bot * fy) >> FP_SHIFT);
-
-        uint8_t dithered;
-        if (useDithering) {
-          dithered = applyBayerDither4Level(gray, outX, outY);
-        } else {
-          dithered = gray / 85;
-          if (dithered > 3) dithered = 3;
-        }
-        pw.writePixel(outX, dithered);
-        if (caching) cw.writePixel(outX, dithered);
-      }
-    }
-    return 1;
-  }
-
-  // === Nearest-neighbor (downscale: fineScale < 1.0) ===
+  // Enlarging blends the four neighbours, which hides the block edges of a 1/8 size progressive decode.
+  // Shrinking takes the nearest pixel.
+  const bool blend = fineScaleFPX > FP_ONE || fineScaleFPY > FP_ONE;
+  const auto mix = [](const int a, const int b, const int32_t part) { return a + (((b - a) * part) >> FP_SHIFT); };
   for (int dstY = dstYStart; dstY < dstYEnd; dstY++) {
     const int outY = cfgY + dstY;
-    pw.beginRow(outY);
-    if (caching) cw.beginRow(outY, cacheOriginY);
-    const int32_t srcFyFP = dstY * invScaleFPY;
-    int ly = (srcFyFP >> FP_SHIFT) - blockY;
-    if (ly < 0) ly = 0;
-    if (ly >= blockH) ly = blockH - 1;
-    const uint8_t* row = &pixels[ly * stride];
+    beginRow(outY);
+    const uint32_t srcFyFP = static_cast<uint32_t>(dstY) * invScaleFPY;
+    const int32_t fy = srcFyFP & FP_MASK;
+    const int ly = static_cast<int>(srcFyFP >> FP_SHIFT) - blockY;
+    const uint8_t* row0 = &pixels[std::clamp(ly, 0, blockH - 1) * stride];
+    const uint8_t* row1 = &pixels[std::clamp(ly + 1, 0, blockH - 1) * stride];
+    const bool blendRows = row0 != row1 && fy != 0;
 
-    for (int dstX = dstXStart; dstX < dstXEnd; dstX++) {
-      const int outX = cfgX + dstX;
-      const int32_t srcFxFP = dstX * invScaleFPX;
-      int lx = (srcFxFP >> FP_SHIFT) - blockX;
-      if (lx < 0) lx = 0;
-      if (lx >= validW) lx = validW - 1;
-      uint8_t gray = row[lx];
-
-      uint8_t dithered;
-      if (useDithering) {
-        dithered = applyBayerDither4Level(gray, outX, outY);
-      } else {
-        dithered = gray / 85;
-        if (dithered > 3) dithered = 3;
+    uint32_t srcFxFP = static_cast<uint32_t>(dstXStart) * invScaleFPX;
+    for (int dstX = dstXStart; dstX < dstXEnd; dstX++, srcFxFP += invScaleFPX) {
+      // The rounded scales can put the position a pixel outside the block, so each one is checked.
+      int lx0 = static_cast<int>(srcFxFP >> FP_SHIFT) - blockX;
+      int lx1 = lx0 + 1;
+      if (lx0 < 0 || lx1 >= validW) {
+        lx0 = std::clamp(lx0, 0, validW - 1);
+        lx1 = std::clamp(lx1, 0, validW - 1);
       }
-      pw.writePixel(outX, dithered);
-      if (caching) cw.writePixel(outX, dithered);
+      uint8_t gray = row0[lx0];
+      if (blend) {
+        const int32_t fx = srcFxFP & FP_MASK;
+        const int top = mix(gray, row0[lx1], fx);
+        gray = blendRows ? mix(top, mix(row1[lx0], row1[lx1], fx), fy) : top;
+      }
+      writePixel(cfgX + dstX, outY, gray);
     }
   }
+}
 
+int jpegDrawCallback(JPEGDRAW* pDraw) {
+  JpegContext* ctx = reinterpret_cast<JpegContext*>(pDraw->pUser);
+  if (!ctx || !ctx->config || !ctx->renderer) return 0;
+
+  ImageToFramebufferDecoder::yieldDuringDecode(ctx->lastYieldMs);
+
+  // In EIGHT_BIT_GRAYSCALE mode, pPixels contains 8-bit grayscale values
+  // Buffer is densely packed: stride = pDraw->iWidth, valid columns = pDraw->iWidthUsed
+  const auto* pixels = reinterpret_cast<const uint8_t*>(pDraw->pPixels);
+  if (pDraw->iWidth <= 0 || pDraw->iHeight <= 0 || pDraw->iWidthUsed <= 0) return 1;
+
+  if (ctx->tone) {
+    addToneBlock(ctx, pixels, pDraw->iWidth, pDraw->x, pDraw->y, pDraw->iWidthUsed, pDraw->iHeight);
+  } else {
+    drawGrayBlock(ctx, pixels, pDraw->iWidth, pDraw->x, pDraw->y, pDraw->iWidthUsed, pDraw->iHeight);
+  }
   return 1;
+}
+
+// Draws a whole decoded picture the way the JPEGDEC callback draws blocks.
+void drawGrayPicture(JpegContext* ctx, const GrayPicture& picture) {
+  if (ctx->tone) {
+    for (int y = 0; y < picture.height; ++y) {
+      ctx->tone->addSourceRow(picture.pixels.get() + static_cast<size_t>(y) * picture.width);
+    }
+    return;
+  }
+  for (int y = 0; y < picture.height; y += MAX_BLOCK_ROWS) {
+    ImageToFramebufferDecoder::yieldDuringDecode(ctx->lastYieldMs);
+    const bool overlap = y + MAX_BLOCK_ROWS < picture.height;
+    const int rows = overlap ? MAX_BLOCK_ROWS + 1 : picture.height - y;
+    drawGrayBlock(ctx, picture.pixels.get() + static_cast<size_t>(y) * picture.width, picture.width, 0, y,
+                  picture.width, rows, overlap);
+  }
 }
 
 }  // namespace
@@ -517,8 +422,15 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
 
   // Keep exactly one close after every attempted open, including malformed
   // JPEGs where JPEGDEC returns from JPEGInit without closing its file handle.
-  const auto closeJpeg = ScopedCleanup{[&jpeg] { jpeg->close(); }};
-  int rc = jpeg->open(imagePath.c_str(), jpegOpen, jpegClose, jpegRead, jpegSeek, jpegDrawCallback);
+  bool opened = false;
+  const auto closeJpeg = ScopedCleanup{[&] {
+    if (opened) jpeg->close();
+  }};
+  const auto openJpeg = [&] {
+    opened = true;
+    return jpeg->open(imagePath.c_str(), jpegOpen, jpegClose, jpegRead, jpegSeek, jpegDrawCallback);
+  };
+  int rc = openJpeg();
   if (rc != 1) {
     LOG_ERR("JPG", "Failed to open JPEG (err=%d): %s", jpeg->getLastError(), imagePath.c_str());
     return false;
@@ -537,9 +449,6 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
   }
 
   bool isProgressive = jpeg->getJPEGType() == JPEG_MODE_PROGRESSIVE;
-  if (isProgressive) {
-    LOG_INF("JPG", "Progressive JPEG detected - decoding DC coefficients only (lower quality)");
-  }
 
   // Calculate overall target scale
   float targetScale;
@@ -580,6 +489,21 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
 
   ctx.scaledSrcWidth = (srcWidth + jpegScaleDenom - 1) / jpegScaleDenom;
   ctx.scaledSrcHeight = (srcHeight + jpegScaleDenom - 1) / jpegScaleDenom;
+  GrayPicture picture;
+  if (isProgressive && psramHeapAvailable()) {
+    jpeg->close();
+    opened = false;
+    FsFile file;
+    if (Storage.openFileForRead("JPG", imagePath, file) && decodeProgressiveJpeg(file, destWidth, destHeight, picture)) {
+      ctx.scaledSrcWidth = picture.width;
+      ctx.scaledSrcHeight = picture.height;
+    }
+    file.close();
+    if (!picture.pixels && openJpeg() != 1) {
+      LOG_ERR("JPG", "Failed to reopen %s (err=%d)", imagePath.c_str(), jpeg->getLastError());
+      return false;
+    }
+  }
   ctx.dstWidth = destWidth;
   ctx.dstHeight = destHeight;
   if (ctx.scaledSrcWidth <= 0 || ctx.scaledSrcHeight <= 0) {
@@ -592,10 +516,6 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
   ctx.fineScaleFPY = (int32_t)((int64_t)destHeight * FP_ONE / ctx.scaledSrcHeight);
   ctx.invScaleFPX = (int32_t)((int64_t)ctx.scaledSrcWidth * FP_ONE / destWidth);
   ctx.invScaleFPY = (int32_t)((int64_t)ctx.scaledSrcHeight * FP_ONE / destHeight);
-
-  // Set pixel type to 8-bit grayscale (must be after open())
-  jpeg->setPixelType(EIGHT_BIT_GRAYSCALE);
-  jpeg->setUserPointer(&ctx);
 
   // Start streaming the pixel cache to disk. The band only needs to hold the
   // tallest single decode block: a JPEGDEC MCU cell is at most 16 scaled-source
@@ -614,7 +534,7 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
   ToneMappedImageWriter tone;
   HeapByteBuffer toneBand;
   if (ToneMappedImageWriter::shouldUse(config, ctx.scaledSrcWidth, ctx.scaledSrcHeight, destWidth, destHeight)) {
-    toneBand = makePsramByteBufferNoThrow(static_cast<size_t>(ctx.scaledSrcWidth) * JPEG_TONE_BAND_ROWS);
+    toneBand = makePsramByteBufferNoThrow(static_cast<size_t>(ctx.scaledSrcWidth) * MAX_BLOCK_ROWS);
     if (toneBand && tone.begin(renderer, config, &ctx.cache, &ctx.caching, ctx.scaledSrcWidth, ctx.scaledSrcHeight,
                                destWidth, destHeight)) {
       ctx.tone = &tone;
@@ -625,7 +545,14 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
 
   ctx.lastYieldMs = millis();
   const uint32_t decodeStarted = millis();
-  rc = jpeg->decode(0, 0, jpegScaleOption);
+  if (picture.pixels) {
+    drawGrayPicture(&ctx, picture);
+  } else {
+    // Set pixel type to 8-bit grayscale (must be after open())
+    jpeg->setPixelType(EIGHT_BIT_GRAYSCALE);
+    jpeg->setUserPointer(&ctx);
+    rc = jpeg->decode(0, 0, jpegScaleOption);
+  }
   LOG_DBG("JPG", "Decoded %s: ok=%d tone=%d time=%ums", imagePath.c_str(), rc == 1, ctx.tone != nullptr,
           static_cast<unsigned>(millis() - decodeStarted));
 

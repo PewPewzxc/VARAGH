@@ -1,6 +1,7 @@
 #include "ImageBlock.h"
 
 #include <FontCacheManager.h>
+#include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <Logging.h>
 #include <Memory.h>
@@ -35,26 +36,27 @@ void ImageBlock::setExtractor(void* context, ExtractFn extract, SeedCacheFn seed
 
 namespace {
 
-// Pixel caches written by the tone-mapped (area-average + error-diffusion)
-// decoders use a new extension, so images cached by the older ordered-dither
-// path are decoded again once instead of being reused. Same file format.
-constexpr char PIXEL_CACHE_EXTENSION[] = ".pxt";
-constexpr char LEGACY_PIXEL_CACHE_EXTENSION[] = ".pxc";
-
-std::string replaceExtension(const std::string& imagePath, const char* extension) {
-  size_t dotPos = imagePath.rfind('.');
-  if (dotPos != std::string::npos) {
-    return imagePath.substr(0, dotPos) + extension;
-  }
-  return imagePath + extension;
+// All caches share one file format; the extension says which decoder wrote it, so pictures cached by an older,
+// coarser one are decoded again once: .pxc ordered dither, .pxt tone-mapped, .pxj JPEGs on PSRAM boards, where
+// progressive ones now get their full detail.
+bool isFullDetailJpeg(const std::string& imagePath) {
+  return psramHeapAvailable() && FsHelpers::hasJpgExtension(imagePath);
 }
 
-std::string getCachePath(const std::string& imagePath) { return replaceExtension(imagePath, PIXEL_CACHE_EXTENSION); }
+std::string replaceExtension(const std::string& imagePath, const char* extension) {
+  return imagePath.substr(0, imagePath.rfind('.')) + extension;
+}
 
-// Drop the ordered-dither cache of an image that is about to be re-cached.
+std::string getCachePath(const std::string& imagePath) {
+  return replaceExtension(imagePath, isFullDetailJpeg(imagePath) ? ".pxj" : ".pxt");
+}
+
+// Drop the older caches of an image that is about to be re-cached.
 void removeLegacyCache(const std::string& imagePath) {
-  const std::string legacy = replaceExtension(imagePath, LEGACY_PIXEL_CACHE_EXTENSION);
-  if (Storage.exists(legacy.c_str())) Storage.remove(legacy.c_str());
+  for (const char* extension : {".pxc", ".pxt"}) {
+    const std::string legacy = replaceExtension(imagePath, extension);
+    if (legacy != getCachePath(imagePath) && Storage.exists(legacy.c_str())) Storage.remove(legacy.c_str());
+  }
 }
 
 // Half-open image-local bounds shared by retained and streamed PXC rendering.
@@ -164,10 +166,7 @@ void rememberImageFailure(const std::string& path) {
   failedImageHashes[failedImageCount++] = imagePathHash(path);
 }
 
-void clearRetainedPxcEntry(RetainedPxcEntry& entry) {
-  retainedPxcCapacity -= entry.capacity;
-  entry.pixels.reset();
-  entry.capacity = 0;
+void forgetRetainedPxcContent(RetainedPxcEntry& entry) {
   entry.payloadBytes = 0;
   entry.width = 0;
   entry.height = 0;
@@ -175,12 +174,11 @@ void clearRetainedPxcEntry(RetainedPxcEntry& entry) {
   entry.path.clear();
 }
 
-void forgetRetainedPxcContent(RetainedPxcEntry& entry) {
-  entry.payloadBytes = 0;
-  entry.width = 0;
-  entry.height = 0;
-  entry.lastUse = 0;
-  entry.path.clear();
+void clearRetainedPxcEntry(RetainedPxcEntry& entry) {
+  forgetRetainedPxcContent(entry);
+  retainedPxcCapacity -= entry.capacity;
+  entry.pixels.reset();
+  entry.capacity = 0;
 }
 
 void invalidateRetainedPxcPath(const std::string& cachePath) {
@@ -275,6 +273,23 @@ RetainedPxcEntry* prepareRetainedPxcEntry(const size_t pixelBytes) {
   return allocateRetainedPxcEntry(*empty, pixelBytes) ? empty : nullptr;
 }
 
+// Draws cached rows y0..y1, of which rows holds y0 first.
+void drawCachedRows(DirectPixelWriter& pw, const uint8_t* rows, const int bytesPerRow, const CachedImageClip& clip,
+                    const int y0, const int y1, const int x, const int y) {
+  for (int row = y0; row < y1; ++row, rows += bytesPerRow) {
+    pw.beginRow(y + row);
+    for (int col = clip.x0; col < clip.x1; ++col) {
+      const uint8_t packed = rows[col >> 2];
+      // White is never drawn, and neither is black on a gray plane: skip those four pixels at once.
+      if ((packed == 0xFF || (packed == 0 && pw.mode != GfxRenderer::BW)) && (col & 3) == 0) {
+        col += 3;
+        continue;
+      }
+      pw.writePixel(x + col, (packed >> (6 - (col & 3) * 2)) & 0x03);
+    }
+  }
+}
+
 bool renderCachedPixels(GfxRenderer& renderer, const uint8_t* pixels, const uint16_t cachedWidth,
                         const uint16_t cachedHeight, const int x, const int y) {
   if (!pixels) return false;
@@ -284,15 +299,7 @@ bool renderCachedPixels(GfxRenderer& renderer, const uint8_t* pixels, const uint
   const int bytesPerRow = (cachedWidth + 3) / 4;
   DirectPixelWriter pw;
   pw.init(renderer);
-  for (int row = clip.y0; row < clip.y1; ++row) {
-    const uint8_t* rowBuffer = pixels + static_cast<size_t>(row) * bytesPerRow;
-    pw.beginRow(y + row);
-    for (int col = clip.x0; col < clip.x1; ++col) {
-      const int byteIdx = col >> 2;
-      const int bitShift = 6 - (col & 3) * 2;
-      pw.writePixel(x + col, (rowBuffer[byteIdx] >> bitShift) & 0x03);
-    }
-  }
+  drawCachedRows(pw, pixels + static_cast<size_t>(clip.y0) * bytesPerRow, bytesPerRow, clip, clip.y0, clip.y1, x, y);
   return true;
 }
 
@@ -385,36 +392,17 @@ bool renderFromCache(GfxRenderer& renderer, const std::string& cachePath, int x,
     return false;
   }
 
-  int rowsInBuffer = 0;
-  int bufferRow = 0;
-  for (int row = clip.y0; row < clip.y1; row++) {
-    if (bufferRow >= rowsInBuffer) {
-      const int toRead = (clip.y1 - row < rowsPerRead) ? (clip.y1 - row) : rowsPerRead;
-      const size_t bytes = (size_t)toRead * bytesPerRowInt;
-      if (cacheFile.read(readBuffer, bytes) != static_cast<int>(bytes)) {
-        LOG_ERR("IMG", "Cache read error at row %d", row);
-        free(readBuffer);
-        cacheFile.close();
-        return false;
-      }
-      rowsInBuffer = toRead;
-      bufferRow = 0;
+  // Clipping before unpacking, including portrait strip columns, saves pixel work, not portrait SD bytes.
+  for (int row = clip.y0; row < clip.y1; row += rowsPerRead) {
+    const int rows = std::min(rowsPerRead, clip.y1 - row);
+    const size_t bytes = (size_t)rows * bytesPerRowInt;
+    if (cacheFile.read(readBuffer, bytes) != static_cast<int>(bytes)) {
+      LOG_ERR("IMG", "Cache read error at row %d", row);
+      free(readBuffer);
+      cacheFile.close();
+      return false;
     }
-
-    const uint8_t* rowBuffer = readBuffer + (size_t)bufferRow * bytesPerRowInt;
-    bufferRow++;
-
-    const int destY = y + row;
-    pw.beginRow(destY);
-    // Clip before unpacking, including portrait strip columns. Row reads stay
-    // sequential and batched; this reduces pixel work, not portrait SD bytes.
-    for (int col = clip.x0; col < clip.x1; col++) {
-      const int byteIdx = col >> 2;            // col / 4
-      const int bitShift = 6 - (col & 3) * 2;  // MSB first within byte
-      uint8_t pixelValue = (rowBuffer[byteIdx] >> bitShift) & 0x03;
-
-      pw.writePixel(x + col, pixelValue);
-    }
+    drawCachedRows(pw, readBuffer, bytesPerRowInt, clip, row, row + rows, x, y);
   }
 
   free(readBuffer);
@@ -465,17 +453,8 @@ void ImageBlock::clearSessionRenderFailures() {
 }
 
 void ImageBlock::releaseSessionPixelCache() {
-  retainedPxcCapacity = 0;
+  for (auto& entry : retainedPxcEntries) clearRetainedPxcEntry(entry);
   retainedPxcUseClock = 0;
-  for (auto& entry : retainedPxcEntries) {
-    entry.pixels.reset();
-    entry.capacity = 0;
-    entry.payloadBytes = 0;
-    entry.width = 0;
-    entry.height = 0;
-    entry.lastUse = 0;
-    entry.path.clear();
-  }
 }
 
 void ImageBlock::renderPlaceholder(GfxRenderer& renderer, const int x, const int y, const bool foregroundBlack) const {

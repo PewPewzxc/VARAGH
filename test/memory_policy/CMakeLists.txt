@@ -6,11 +6,12 @@ gtest_discover_tests(MemoryPoolPolicyTest PROPERTIES ENVIRONMENT "UBSAN_OPTIONS=
 
 add_executable(JpegDecoderPolicyTest JpegDecoderPolicyTest.cpp
   ${REPO_ROOT}/lib/Epub/Epub/converters/JpegToFramebufferConverter.cpp
+  ${REPO_ROOT}/lib/ProgressiveJpeg/ProgressiveJpeg.cpp
   ${REPO_ROOT}/lib/Epub/Epub/converters/ToneMappedImage.cpp
   ${REPO_ROOT}/lib/Epub/Epub/converters/ImageToFramebufferDecoder.cpp)
 target_include_directories(JpegDecoderPolicyTest PRIVATE jpeg_decoder_stubs stubs
   ${REPO_ROOT}/lib/Epub/Epub/converters ${REPO_ROOT}/lib/Epub ${REPO_ROOT}/lib/Memory
-  ${REPO_ROOT}/lib/MemoryBudget)
+  ${REPO_ROOT}/lib/MemoryBudget ${REPO_ROOT}/lib/ProgressiveJpeg)
 target_compile_definitions(JpegDecoderPolicyTest PRIVATE ARDUINO_ARCH_ESP32=1 CROSSINK_MEMORY_TEST=1)
 target_link_libraries(JpegDecoderPolicyTest PRIVATE crosspoint_test_common GTest::gtest_main)
 gtest_discover_tests(JpegDecoderPolicyTest PROPERTIES ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
@@ -74,11 +75,12 @@ gtest_discover_tests(ToneMappedImageTest PROPERTIES ENVIRONMENT "UBSAN_OPTIONS=h
 
 add_executable(JpegTonePathTest JpegTonePathTest.cpp
   ${REPO_ROOT}/lib/Epub/Epub/converters/JpegToFramebufferConverter.cpp
+  ${REPO_ROOT}/lib/ProgressiveJpeg/ProgressiveJpeg.cpp
   ${REPO_ROOT}/lib/Epub/Epub/converters/ImageToFramebufferDecoder.cpp
   ${REPO_ROOT}/lib/Epub/Epub/converters/ToneMappedImage.cpp)
 target_include_directories(JpegTonePathTest PRIVATE jpeg_decoder_stubs stubs
   ${REPO_ROOT}/lib/Epub/Epub/converters ${REPO_ROOT}/lib/Epub ${REPO_ROOT}/lib/Memory
-  ${REPO_ROOT}/lib/MemoryBudget)
+  ${REPO_ROOT}/lib/MemoryBudget ${REPO_ROOT}/lib/ProgressiveJpeg)
 target_compile_definitions(JpegTonePathTest PRIVATE ARDUINO_ARCH_ESP32=1 CROSSINK_MEMORY_TEST=1)
 target_link_libraries(JpegTonePathTest PRIVATE crosspoint_test_common GTest::gtest_main)
 gtest_discover_tests(JpegTonePathTest PROPERTIES ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
