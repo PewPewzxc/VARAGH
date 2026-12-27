@@ -268,6 +268,23 @@ bool coverFailedBefore(const RecentBook& book) {
   return false;
 }
 
+// A cover that crashes the reader would do so at every start, because Home makes missing covers. The book being
+// worked on is kept in memory that outlives the crash, and gets no cover the next time.
+RTC_NOINIT_ATTR uint32_t coverInWork;
+
+struct CoverCrashGuard {
+  explicit CoverCrashGuard(const RecentBook& book) { coverInWork = std::hash<std::string>{}(book.path); }
+  ~CoverCrashGuard() { coverInWork = 0; }
+};
+
+bool skipAfterCoverCrash(RecentBook& book) {
+  if (coverInWork != static_cast<uint32_t>(std::hash<std::string>{}(book.path))) return false;
+  LOG_ERR("HOME", "The cover of %s crashed the reader; it is left out", book.path.c_str());
+  coverInWork = 0;
+  markCoverMissing(book);
+  return true;
+}
+
 // VARAGH: the apps work by touch, and on button readers with a button pointer.
 bool homeShowsApps() { return true; }
 
@@ -727,6 +744,7 @@ void HomeActivity::loadCoverGridThumbnails() {
   for (size_t i = 0; i < recentBooks.size(); ++i) {
     auto& book = recentBooks[i];
     if (book.coverState == RecentBook::CoverState::Missing || !Storage.exists(book.path.c_str())) continue;
+    if (skipAfterCoverCrash(book)) continue;
     const int width = coverGridUi->thumbWidthFor(i);
     const int height = coverGridUi->thumbHeightFor(i);
     if (book.coverBmpPath.empty()) {
@@ -754,6 +772,7 @@ void HomeActivity::loadCoverGridThumbnails() {
     } else {
       GUI.fillPopupProgress(renderer, popupRect, static_cast<int>(100 * i / std::max<size_t>(1, recentBooks.size())));
     }
+    const CoverCrashGuard crashGuard(book);
     if (FsHelpers::hasEpubExtension(book.path)) {
       auto epub = makeUniqueNoThrow<Epub>(book.path, "/.crosspoint");
       if (!epub) {
@@ -830,7 +849,7 @@ bool HomeActivity::loadRecentCovers(int coverHeight, const bool checkOnly) {
       progress++;
       continue;
     }
-    ensureReusableCoverPath(book);
+    if (!skipAfterCoverCrash(book)) ensureReusableCoverPath(book);
     if (!book.coverBmpPath.empty()) {
       if (isCarouselTheme) {
         // For carousel: generate exact-size thumbnails for the center image rect and side slots.
@@ -847,6 +866,7 @@ bool HomeActivity::loadRecentCovers(int coverHeight, const bool checkOnly) {
           return true;
         }
         if (centerMissing || sideMissing) {
+          const CoverCrashGuard crashGuard(book);
           if (FsHelpers::hasEpubExtension(book.path)) {
             Epub epub(book.path, "/.crosspoint");
             showLoadingProgress(10 + progress * progressIncrement);
@@ -908,6 +928,7 @@ bool HomeActivity::loadRecentCovers(int coverHeight, const bool checkOnly) {
         const bool coverMissing = coverPath.empty() || !Storage.exists(coverPath.c_str());
         if (checkOnly && coverMissing && supportsExactHomeThumb && !coverFailedBefore(book)) return true;
         if (coverMissing) {
+          const CoverCrashGuard crashGuard(book);
           if (FsHelpers::hasEpubExtension(book.path)) {
             Epub epub(book.path, "/.crosspoint");
             showLoadingProgress(10 + progress * progressIncrement);
@@ -1456,10 +1477,7 @@ bool HomeActivity::saveCarouselFrameToDisk(uint64_t cacheKeyHash, int bookCount,
     return false;
   }
 
-  if (Storage.exists(cachePath.c_str())) {
-    Storage.remove(cachePath.c_str());
-  }
-  if (!Storage.rename(CAROUSEL_CACHE_TMP_PATH, cachePath.c_str())) {
+  if (!Storage.replaceFile(CAROUSEL_CACHE_TMP_PATH, cachePath.c_str())) {
     Storage.remove(CAROUSEL_CACHE_TMP_PATH);
     LOG_ERR("HOME", "carousel: failed to promote SD cache snapshot");
     return false;
