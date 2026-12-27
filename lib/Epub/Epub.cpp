@@ -1007,6 +1007,7 @@ bool Epub::loadChapterCss(const std::string& htmlPath, const std::string& chapte
     const std::string dir = chapterCssDir + name;
     cssParser->setCachePath(dir);
     if (cssParser->hasCache() && cssParser->loadFromCache()) return true;
+    cssParser->clear();
     Storage.mkdir(dir.c_str());
     if (compileCssFiles(sheets, false) == CssParseStatus::Complete && cssParser->loadFromCache()) return true;
     LOG_ERR("EBP", "No rules for this chapter alone, using those of the whole book");
