@@ -112,6 +112,34 @@ TEST(ClipTextBuilder, JoinsInsertedHyphenAcrossParagraphBoundary) {
   EXPECT_EQ(result.text, "hyphenated");
 }
 
+TEST(ClipTextBuilder, KeepsTheSpaceAfterAnAuthoredHyphen) {
+  ClipWordStore store;
+  int x = 0;
+  // "Vor- und" on one line; "mother-" + "in-law" and "Haupt-" + "und" broken across lines.
+  const auto add = [&](const char* text, const int y, const bool spaceBefore) {
+    WordRef word;
+    word.x = x;
+    word.y = y;
+    word.w = 40;
+    word.h = 20;
+    word.pageWordIndex = static_cast<uint16_t>(store.words.size());
+    word.textOffset = static_cast<uint16_t>(store.textPool.size());
+    word.textLength = static_cast<uint16_t>(strlen(text));
+    word.hasSpaceBefore = spaceBefore;
+    store.textPool.append(text, strlen(text) + 1);
+    store.words.push_back(word);
+    x += 50;
+  };
+  add("Vor-", 0, false);
+  add("und", 0, false);  // the gap on the line is enough
+  add("mother-", 0, true);
+  add("in-law", 20, false);
+  add("Haupt-", 20, true);
+  add("und", 40, true);
+  const uint16_t order[] = {0, 1, 2, 3, 4, 5};
+  EXPECT_EQ(ClipTextBuilder::build(store, order, 0, 5, 0, 1).text, "Vor- und mother-in-law Haupt- und");
+}
+
 TEST(ClipTextBuilder, AppliesDictionaryFragmentBoundsToTheirOwnPages) {
   ClipWordStore store;
   WordRef first;

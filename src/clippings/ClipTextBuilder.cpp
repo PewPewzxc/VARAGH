@@ -73,6 +73,14 @@ bool areWordsVisuallyAttached(const WordRef& previousWord, const WordRef& word) 
   return previousWord.x <= word.x + word.w + 2;
 }
 
+bool hasSpaceBetween(const WordRef& previousWord, const WordRef& word) {
+  if (word.pageIdx != previousWord.pageIdx) return false;
+  if (word.y == previousWord.y && !areWordsVisuallyAttached(previousWord, word)) return true;
+  // A right-to-left row is read backwards, but the flag follows the layout order.
+  if (previousWord.pageWordIndex + 1 == word.pageWordIndex) return word.hasSpaceBefore;
+  return word.pageWordIndex + 1 == previousWord.pageWordIndex && previousWord.hasSpaceBefore;
+}
+
 std::string selectedWordText(const ClipWordStore& wordStore, const WordRef& word,
                              const SelectionBounds* selectionBounds) {
   const bool isFirstBound = selectionBounds && word.pageIdx == selectionBounds->firstPageIdx &&
@@ -146,7 +154,9 @@ ClippingResult build(const ClipWordStore& wordStore, const uint16_t* wordOrder, 
         previousWord && word.pageIdx == previousWord->pageIdx && word.y > previousWord->y + previousWord->h;
     const bool paragraphStart = previousWord && (hasEmSpace(wordStore.text(word)) || word.paragraphStart || yGap);
 
-    if (previousWord && !text.empty() && !paragraphStart) {
+    // "Vor- und Nachteile" keeps its space, "mother-in-law" broken at the hyphen gets none.
+    const bool spaced = previousWord && hasSpaceBetween(*previousWord, word);
+    if (previousWord && !text.empty() && !paragraphStart && !spaced) {
       if (!previousClean.empty() && previousClean.back() == '-' &&
           !std::isspace(static_cast<unsigned char>(wordText[0])) &&
           !std::ispunct(static_cast<unsigned char>(wordText[0]))) {
@@ -161,7 +171,7 @@ ClippingResult build(const ClipWordStore& wordStore, const uint16_t* wordOrder, 
       text += '\n';
     } else if (!text.empty()) {
       const bool attached = previousWord && areWordsVisuallyAttached(*previousWord, word);
-      if (!attached) {
+      if (spaced || !attached) {
         text += ' ';
       }
     }

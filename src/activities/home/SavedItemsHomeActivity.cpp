@@ -307,30 +307,32 @@ void SavedItemsHomeActivity::showSavedBookActionMenu(const int bookIndex, const 
         const auto* actionResult = std::get_if<FileBrowserActionResult>(&result.data);
         if (!result.isCancelled && actionResult) {
           switch (static_cast<FileBrowserAction>(actionResult->action)) {
-            case FileBrowserAction::DeleteBookmarks: {
+            case FileBrowserAction::DeleteBookmarks:
+            case FileBrowserAction::DeleteClippings: {
+              const bool bookmarks =
+                  static_cast<FileBrowserAction>(actionResult->action) == FileBrowserAction::DeleteBookmarks;
               auto confirmation = makeUniqueNoThrow<ConfirmationActivity>(
-                  renderer, mappedInput, BookActions::confirmationHeading(StrId::STR_DELETE_BOOKMARKS),
+                  renderer, mappedInput,
+                  BookActions::confirmationHeading(bookmarks ? StrId::STR_DELETE_BOOKMARKS
+                                                             : StrId::STR_DELETE_CLIPPINGS),
                   entry.bookTitle);
               if (!confirmation) {
-                LOG_ERR("SVA", "OOM: bookmark clear ConfirmationActivity");
-                reloadSavedBooks();
-                requestUpdate();
-                return;
+                LOG_ERR("SVA", "OOM: clear ConfirmationActivity");
+                break;
               }
-              startActivityForResult(std::move(confirmation), [this, entry](const ActivityResult& confirmation) {
-                if (!confirmation.isCancelled) {
+              startActivityForResult(std::move(confirmation), [this, entry, bookmarks](const ActivityResult& answer) {
+                if (!answer.isCancelled && bookmarks) {
                   BOOKMARKS.loadForBook(entry.bookPath, entry.bookTitle, entry.bookAuthor, entry.bookType);
                   BOOKMARKS.clearAll();
+                } else if (!answer.isCancelled) {
+                  CLIPPINGS.loadForBook(entry.bookPath, entry.bookTitle, entry.bookAuthor, entry.bookType);
+                  CLIPPINGS.clearAll();
                 }
                 reloadSavedBooks();
                 requestUpdate();
               });
               return;
             }
-            case FileBrowserAction::DeleteClippings:
-              CLIPPINGS.loadForBook(entry.bookPath, entry.bookTitle, entry.bookAuthor, entry.bookType);
-              CLIPPINGS.clearAll();
-              break;
             default:
               break;
           }

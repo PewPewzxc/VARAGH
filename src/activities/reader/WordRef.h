@@ -22,6 +22,7 @@ struct WordRef {
   bool paragraphStart = false;
   bool endsWithInsertedHyphen = false;
   bool lineIsRtl = false;
+  bool hasSpaceBefore = false;  // in the book's text, also for the first word of a wrapped line
 };
 
 static_assert(std::is_trivially_copyable_v<WordRef>, "Clip word metadata must stay allocation-free");

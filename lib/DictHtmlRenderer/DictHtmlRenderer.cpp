@@ -1,10 +1,12 @@
 #include "DictHtmlRenderer.h"
 
+#include <Epub/htmlEntities.h>
 #include <HalStorage.h>
 #include <Logging.h>
 
 #include <cstring>
 #include <string>
+#include <string_view>
 
 // ---------------------------------------------------------------------------
 // Tag classification
@@ -524,38 +526,15 @@ void XMLCALL DictHtmlRenderer::onText(void* ud, const XML_Char* s, int len) {
 // HTML entity resolver — feeds definition to expat incrementally
 // ---------------------------------------------------------------------------
 
-// Returns the UTF-8 replacement for a known HTML named entity (matched by
-// in-place strncmp — no copy, no stack buffer). Returns nullptr for unknowns.
-// Empty string ("") means the entity should be silently dropped (zero-width chars).
-static const char* lookupHtmlEntity(const char* name, int nameLen) {
-  struct E {
-    const char* n;
-    int nLen;
-    const char* utf8;
-  };
-  static constexpr E kTable[] = {
-      {"lsqb", 4, "["},
-      {"rsqb", 4, "]"},
-      {"nbsp", 4, " "},
-      {"ndash", 5, "\xE2\x80\x93"},   // –
-      {"mdash", 5, "\xE2\x80\x94"},   // —
-      {"hellip", 6, "\xE2\x80\xA6"},  // …
-      {"bull", 4, "\xE2\x80\xA2"},    // •
-      {"dagger", 6, "\xE2\x80\xA0"},  // †
-      {"sect", 4, "\xC2\xA7"},        // §
-      {"para", 4, "\xC2\xB6"},        // ¶
-      {"prime", 5, "\xE2\x80\xB2"},   // ′
-      {"Prime", 5, "\xE2\x80\xB3"},   // ″
-      {"times", 5, "\xC3\x97"},       // ×
-      {"minus", 5, "\xE2\x88\x92"},   // −
-      {"middot", 6, "\xC2\xB7"},      // ·
-      {"lrm", 3, ""},                 // LEFT-TO-RIGHT MARK — zero-width, drop
-      {"rlm", 3, ""},                 // RIGHT-TO-LEFT MARK — zero-width, drop
-  };
-  for (const auto& e : kTable) {
-    if (e.nLen == nameLen && strncmp(name, e.n, nameLen) == 0) return e.utf8;
-  }
-  return nullptr;
+// The UTF-8 text of a named entity; `name` lies between the '&' and the ';' of the source text.
+// nullptr: unknown. "": drop it.
+static const char* dictionaryEntity(const char* name, const int nameLen) {
+  const std::string_view entity(name, static_cast<size_t>(nameLen));
+  if (entity == "lsqb") return "[";
+  if (entity == "rsqb") return "]";
+  if (entity == "nbsp") return " ";  // a definition may wrap there
+  if (entity == "lrm" || entity == "rlm") return "";
+  return lookupHtmlEntity(name - 1, entity.size() + 2);
 }
 
 void DictHtmlRenderer::normalizeHtmlChunk(const char* buf, int len, bool isLast) {
@@ -710,7 +689,7 @@ const std::vector<StyledSpan>& DictHtmlRenderer::render(const char* html, int le
             break;
           }
         } else {
-          const char* repl = lookupHtmlEntity(nameStart, nameLen);
+          const char* repl = dictionaryEntity(nameStart, nameLen);
           if (repl && repl[0] != '\0') {
             if (XML_Parse(parser, repl, static_cast<int>(strlen(repl)), 0) != XML_STATUS_OK) {
               parseError = true;
@@ -811,7 +790,7 @@ void DictHtmlRenderer::feedEntityResolved(const char* buf, int len, bool isLast,
           return;
         }
       } else {
-        const char* repl = lookupHtmlEntity(nameStart, nameLen);
+        const char* repl = dictionaryEntity(nameStart, nameLen);
         if (repl && repl[0] != '\0') {
           if (XML_Parse(parser, repl, static_cast<int>(strlen(repl)), 0) != XML_STATUS_OK) {
             parseError = true;
@@ -911,7 +890,7 @@ void DictHtmlRenderer::feedPlainText(const char* buf, int len, bool isLast, char
     if (nameLen == 2 && strncmp(name, "gt", 2) == 0) replacement = ">";
     if (nameLen == 4 && strncmp(name, "quot", 4) == 0) replacement = "\"";
     if (nameLen == 4 && strncmp(name, "apos", 4) == 0) replacement = "'";
-    if (!replacement) replacement = lookupHtmlEntity(name, nameLen);
+    if (!replacement) replacement = dictionaryEntity(name, nameLen);
 
     if (replacement) {
       emitText(replacement, static_cast<int>(strlen(replacement)));
