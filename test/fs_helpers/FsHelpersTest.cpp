@@ -62,4 +62,11 @@ TEST(SanitizePathComponentForFat32, DoesNotSplitLetterAtBufferLimit) {
   EXPECT_EQ(sanitize(kTitle2103), "Богиня-глюкозы.-Нормализуйте-уров");
 }
 
+TEST(FsHelpersTest, FirmwareRootItems) {
+  EXPECT_TRUE(FsHelpers::isFirmwareRootItem("/My Clippings.txt"));
+  EXPECT_TRUE(FsHelpers::isFirmwareRootItem("/Dictionaries"));
+  EXPECT_FALSE(FsHelpers::isFirmwareRootItem("/books/crash_report.txt"));
+  EXPECT_FALSE(FsHelpers::isFirmwareRootItem("/fonts and type.epub"));
+}
+
 }  // namespace

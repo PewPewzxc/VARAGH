@@ -580,6 +580,7 @@ void walk(WalkState& st, const std::string& path, const int depth) {
 
     if (st.nameBuf[0] == '\0' || isHiddenOrSidecar(st.nameBuf)) continue;
     const std::string name(st.nameBuf);
+    if (depth == 0 && FsHelpers::isFirmwareRootItem(joinLibraryPath(path, name))) continue;
 
     if (isDir) {
       const size_t resumePosition = dir.position();

@@ -9,6 +9,7 @@ inline bool checkFileExtension(const std::string& path, const char* extension) {
 inline bool hasEpubExtension(const std::string& path) { return checkFileExtension(path, ".epub"); }
 inline bool hasXtcExtension(const std::string& path) { return checkFileExtension(path, ".xtc"); }
 inline bool hasTxtExtension(const std::string& path) { return checkFileExtension(path, ".txt"); }
+inline bool isFirmwareRootItem(const std::string& path) { return path == "/fonts" || path == "/crash_report.txt"; }
 inline bool directoryIterationFailed(const HalFile& directory) {
   return directory.allocationFailed() || directory.iterationFailed();
 }

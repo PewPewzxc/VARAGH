@@ -220,6 +220,14 @@ bool checkFileExtension(std::string_view fileName, const char* extension) {
   return true;
 }
 
+bool isFirmwareRootItem(const std::string_view path) {
+  for (const char* item :
+       {"/fonts", "/dictionaries", "/sleep", "/sleep-overlay", "/my clippings.txt", "/crash_report.txt"}) {
+    if (path.length() == strlen(item) && checkFileExtension(path, item)) return true;
+  }
+  return false;
+}
+
 bool hasJpgExtension(std::string_view fileName) {
   return checkFileExtension(fileName, ".jpg") || checkFileExtension(fileName, ".jpeg");
 }

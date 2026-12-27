@@ -172,6 +172,16 @@ TEST_F(LibraryBuilderTest, FolderHeavyUnchangedReconciliationIoScalesLinearly) {
   EXPECT_LT(largeIo, smallIo * 3u);
 }
 
+TEST_F(LibraryBuilderTest, FirmwareFoldersAndReportsAreNotBooks) {
+  fake::add("/crash_report.txt");
+  fake::add("/fonts/readme.txt");
+  fake::add("/books/crash_report.txt");
+  initial();
+  LibraryIndexFile index;
+  ASSERT_TRUE(index.open(INDEX));
+  EXPECT_EQ(index.bookCount(), 3);
+}
+
 TEST_F(LibraryBuilderTest, DirectoryEntriesAreEnumeratedOnce) {
   fake::add("/folder/c.txt");
 

@@ -68,6 +68,7 @@ std::vector<std::string> NextBookFinder::findNextBooks(const std::string& curren
       continue;
     }
     std::string name{nameBuffer.get()};
+    if (folder == "/" && FsHelpers::isFirmwareRootItem(folder + name)) continue;
     // Keep only files ordering strictly after the current one; equal names (the book
     // itself, or a case-variant of it) compare "not less" both ways and drop out here.
     if (!FsHelpers::naturalLess(currentName, name)) {

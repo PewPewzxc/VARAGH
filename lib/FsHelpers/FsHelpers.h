@@ -28,6 +28,10 @@ DirectoryEntryVisibility directoryEntryVisibility(const char* directoryPath, con
 // writes its on-disk path to resolvedPath.
 bool resolveRootDirectoryIgnoreCase(const char* expectedPath, char* resolvedPath, size_t resolvedPathSize);
 
+// The firmware's own folders and text files in the root of the card: they hold no books.
+// `path` is absolute; an entry inside such a folder does not count.
+bool isFirmwareRootItem(std::string_view path);
+
 std::string decodeUriEscapes(const std::string& path);
 
 std::string normalisePath(const std::string& path);
