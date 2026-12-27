@@ -10,15 +10,11 @@ ConfirmationActivity::ConfirmationActivity(GfxRenderer& renderer, MappedInputMan
                                            bool ignoreInitialConfirmRelease, bool overrideDisabledReaderTouchscreen,
                                            uint32_t autoCancelMs)
     : Activity("Confirmation", renderer, mappedInput),
+      popupTitle(heading.empty() ? body : heading),
+      popupText(heading.empty() ? std::string() : body),
       ignoreConfirmRelease(ignoreInitialConfirmRelease),
       overrideDisabledReaderTouchscreen(overrideDisabledReaderTouchscreen),
       autoCancelMs(autoCancelMs) {
-  popupTitle.reserve(heading.size() + body.size() + 1);
-  popupTitle = heading;
-  if (!heading.empty() && !body.empty() && heading.back() != ' ') {
-    popupTitle += ' ';
-  }
-  popupTitle += body;
 }
 
 void ConfirmationActivity::onEnter() {
@@ -29,12 +25,15 @@ void ConfirmationActivity::onEnter() {
   }
 
   const char* options[] = {I18N.get(StrId::STR_CANCEL), I18N.get(StrId::STR_CONFIRM)};
-  confirmPopup.show(popupTitle.c_str(), options, 2, 0, [this](int idx) {
-    ActivityResult res;
-    res.isCancelled = (idx != 1);
-    setResult(std::move(res));
-    finish();
-  });
+  confirmPopup.show(
+      popupTitle.c_str(), options, 2, 0,
+      [this](int idx) {
+        ActivityResult res;
+        res.isCancelled = (idx != 1);
+        setResult(std::move(res));
+        finish();
+      },
+      popupText.empty() ? OptionPopup::Note{} : OptionPopup::Note{nullptr, popupText.c_str()});
   confirmPopup.setPrimaryOptionIndex(1);
 
   requestUpdate(true);

@@ -8,6 +8,7 @@
 class ConfirmationActivity : public Activity {
  private:
   std::string popupTitle;
+  std::string popupText;
   OptionPopup confirmPopup;
   bool ignoreConfirmRelease = false;
   bool overrideDisabledReaderTouchscreen = false;

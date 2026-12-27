@@ -27,7 +27,7 @@ class OptionPopup {
     const char* boldLabel;
     const char* body;
 
-    bool visible() const { return boldLabel && body; }
+    bool visible() const { return body != nullptr; }
   };
 
   void show(StrId titleId, const StrId* optionIds, int optionCount, int currentIndex, std::function<void(int)> onSelect,
@@ -267,12 +267,23 @@ class OptionPopup {
     layout = OptionSheet();
     layout.bigButtons = touch && primaryOptionIndex >= 0 && optionCount == 2;
 
+    const int rowHeight = layout.bigButtons ? TouchActionButtons::kDefaultHeight
+                                            : std::max<int>(renderer.getLineHeight(optionFontId) + 16,
+                                                            touch ? uiTouchRowHeight() : 44);
+    const int gap = layout.bigButtons ? TouchActionButtons::kDefaultGap : 0;
+    const int edge = layout.bigButtons ? 16 : 0;  // air above and below the buttons
+
     const int textWidth = std::max(1, pageWidth - side * 2);
     layout.titleLines =
         renderer.wrappedText(UI_12_FONT_ID, title.c_str(), textWidth, 4, EpdFontFamily::BOLD);
     if (popupNote.visible()) {
-      const std::string note = std::string(popupNote.boldLabel) + " " + popupNote.body;
-      layout.noteLines = renderer.wrappedText(UI_10_FONT_ID, note.c_str(), textWidth, 2);
+      const std::string note =
+          popupNote.boldLabel ? std::string(popupNote.boldLabel) + " " + popupNote.body : popupNote.body;
+      // Two rows must stay visible below the text, also in landscape.
+      const int room = bottom - 60 - 42 - edge * 2 - rowHeight * 2 - gap -
+                       static_cast<int>(layout.titleLines.size()) * renderer.getLineHeight(UI_12_FONT_ID);
+      layout.noteLines = renderer.wrappedText(UI_10_FONT_ID, note.c_str(), textWidth,
+                                              std::clamp(room / renderer.getLineHeight(UI_10_FONT_ID), 1, 8));
     }
     const int headHeight = 20 + static_cast<int>(layout.titleLines.size()) * renderer.getLineHeight(UI_12_FONT_ID) +
                            static_cast<int>(layout.noteLines.size()) * renderer.getLineHeight(UI_10_FONT_ID) +
@@ -281,11 +292,6 @@ class OptionPopup {
     const bool hasIcons = std::any_of(icons.begin(), icons.end(), [](const freeink::Icon* i) { return i != nullptr; });
     layout.textX = hasIcons ? side + 52 : side;
 
-    const int rowHeight = layout.bigButtons ? TouchActionButtons::kDefaultHeight
-                                            : std::max<int>(renderer.getLineHeight(optionFontId) + 16,
-                                                            touch ? uiTouchRowHeight() : 44);
-    const int gap = layout.bigButtons ? TouchActionButtons::kDefaultGap : 0;
-    const int edge = layout.bigButtons ? 16 : 0;  // air above and below the buttons
     // Leave a strip of the screen behind, so the sheet still reads as one.
     const int listRoom = std::max(rowHeight, bottom - 60 - headHeight - edge * 2);
     // A list of values never grows over the whole screen; the bar at its side says there is more.

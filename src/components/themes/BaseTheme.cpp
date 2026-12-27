@@ -1,5 +1,6 @@
 #include "BaseTheme.h"
 
+#include <BidiUtils.h>
 #include <FreeInkUIGfxRenderer.h>
 #include <GfxRenderer.h>
 #include <HalClock.h>
@@ -1152,8 +1153,10 @@ void BaseTheme::drawOptionPopup(const GfxRenderer& renderer, const OptionSheet& 
     renderer.drawText(UI_12_FONT_ID, box.x + side, y, line.c_str(), true, EpdFontFamily::BOLD);
     y += titleLineHeight;
   }
+  const bool rtlNote = !sheet.noteLines.empty() && BidiUtils::startsWithRtl(sheet.noteLines.front().c_str());
   for (const auto& line : sheet.noteLines) {
-    renderer.drawText(UI_10_FONT_ID, box.x + side, y + 4, line.c_str());
+    const int x = rtlNote ? box.x + box.width - side - renderer.getTextWidth(UI_10_FONT_ID, line.c_str()) : box.x + side;
+    renderer.drawText(UI_10_FONT_ID, x, y + 4, line.c_str());
     y += renderer.getLineHeight(UI_10_FONT_ID);
   }
   renderer.fillRect(box.x, y + (sheet.noteLines.empty() ? 16 : 20), box.width, 2, true);

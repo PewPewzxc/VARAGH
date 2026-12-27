@@ -309,4 +309,19 @@ TEST(OptionPopup, SwipeKeepsDisabledDestinationUnselectableWithoutWrapping) {
   EXPECT_EQ(selectedIndex, page + 1);
 }
 
+TEST(OptionPopup, LongTextBelowTheTitleLeavesBothButtonsVisible) {
+  GfxRenderer renderer;
+  OptionPopup popup;
+  const std::string text(30, '\n');
+  popup.show("Question", std::vector<std::string>{"Cancel", "Confirm"}, 0, [](int) {},
+             OptionPopup::Note{nullptr, text.c_str()});
+  popup.setPrimaryOptionIndex(1);
+  popup.render(renderer);
+  const auto& sheet = GUI.getLastSheet();
+  EXPECT_EQ(sheet.titleLines.size(), 1u);
+  EXPECT_GT(sheet.noteLines.size(), 2u);
+  EXPECT_EQ(sheet.rows.size(), 2u);
+  EXPECT_GE(sheet.sheet.y, 0);
+}
+
 }  // namespace

@@ -22,7 +22,17 @@ class GfxRenderer {
   std::vector<std::string> wrappedText(int, const char* text, int, int maxLines,
                                        EpdFontFamily::Style = EpdFontFamily::REGULAR) const {
     if (maxLines <= 0 || text == nullptr || text[0] == '\0') return {};
-    return {text};
+    std::vector<std::string> lines{""};
+    for (const char* c = text; *c; ++c) {
+      if (*c != '\n') {
+        lines.back() += *c;
+      } else if (static_cast<int>(lines.size()) == maxLines) {
+        break;
+      } else {
+        lines.emplace_back();
+      }
+    }
+    return lines;
   }
   void displayBuffer() const {}
   void drawLine(int, int, int, int) const { ++drawnLines; }
