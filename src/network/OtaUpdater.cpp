@@ -51,7 +51,7 @@ constexpr char OTA_STAGE_PATH[] = "/.crosspoint/ota-update.bin";
 struct ParsedVersion {
   int segments[VERSION_SEGMENT_COUNT] = {0, 0, 0, 0};
   bool valid = false;
-  bool releaseCandidate = false;
+  bool preRelease = false;
 };
 
 bool isDigit(const char c) { return c >= '0' && c <= '9'; }
@@ -60,16 +60,6 @@ bool startsWithNumberAfterOptionalV(const char* version) {
   if (version == nullptr) return false;
   if ((version[0] == 'v' || version[0] == 'V') && isDigit(version[1])) return true;
   return isDigit(version[0]);
-}
-
-bool containsRcMarker(const char* version) {
-  if (version == nullptr) return false;
-  for (const char* p = version; p[0] != '\0' && p[1] != '\0' && p[2] != '\0'; ++p) {
-    if (p[0] == '-' && (p[1] == 'r' || p[1] == 'R') && (p[2] == 'c' || p[2] == 'C')) {
-      return true;
-    }
-  }
-  return false;
 }
 
 ParsedVersion parseVersion(const char* version) {
@@ -96,7 +86,7 @@ ParsedVersion parseVersion(const char* version) {
   }
 
   parsed.valid = true;
-  parsed.releaseCandidate = containsRcMarker(version);
+  parsed.preRelease = *p == '-';  // 1.6.0-rc1, 1.6.0-test2: older than 1.6.0
   return parsed;
 }
 
@@ -111,7 +101,7 @@ int compareVersions(const char* latestVersion, const char* currentVersion) {
     }
   }
 
-  if (current.releaseCandidate && !latest.releaseCandidate) return 1;
+  if (current.preRelease && !latest.preRelease) return 1;
   return 0;
 }
 

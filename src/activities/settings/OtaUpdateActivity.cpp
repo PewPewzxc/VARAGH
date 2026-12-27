@@ -72,7 +72,7 @@ void OtaUpdateActivity::onWifiSelectionComplete(const bool success) {
     LOG_DBG("OTA", "Update check failed: %d", res);
     {
       RenderLock lock(*this);
-      failureMessage = failureMessageFor(res);
+      failureMessage = StrId::STR_UPDATE_CHECK_FAILED;
       state = FAILED;
     }
     requestUpdate(true);
@@ -148,7 +148,7 @@ void OtaUpdateActivity::render(RenderLock&&) {
   const auto top = (pageHeight - height) / 2;
 
   float updaterProgress = 0;
-  if (state == UPDATE_IN_PROGRESS) {
+  if (state == UPDATE_IN_PROGRESS && updater.getTotalSize() > 0) {
     updaterProgress = static_cast<float>(updater.getProcessedSize()) / static_cast<float>(updater.getTotalSize());
     // Only update every 2% at the most
     if (static_cast<int>(updaterProgress * 50) == lastUpdaterPercentage / 2) {
@@ -195,7 +195,9 @@ void OtaUpdateActivity::render(RenderLock&&) {
     const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   } else if (state == FAILED) {
-    renderer.drawCenteredText(UI_10_FONT_ID, top, I18n::getInstance().get(failureMessage), true, EpdFontFamily::BOLD);
+    const Rect bounds{metrics.contentSidePadding, top, pageWidth - metrics.contentSidePadding * 2, pageHeight - top};
+    UITheme::drawCenteredWrappedText(renderer, bounds, UI_10_FONT_ID, top, I18n::getInstance().get(failureMessage), 3,
+                                     true, EpdFontFamily::BOLD);
     const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   } else if (state == FINISHED) {

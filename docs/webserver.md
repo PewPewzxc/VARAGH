@@ -27,7 +27,7 @@ networks or in hotspot mode when you control who is connected.
 | -------------------- | ---------------------------------------------------------------------- |
 | **Join Network**     | You want the reader to join an existing Wi-Fi network.                 |
 | **Calibre Wireless** | You want to receive books from the CrossPoint Calibre plugin workflow. |
-| **Create Hotspot**   | You want the reader to create its own open Wi-Fi network.              |
+| **Create Hotspot**   | You want the reader to create its own Wi-Fi network.                   |
 
 ## Join Network Mode
 
@@ -53,7 +53,8 @@ Use either URL from a phone, tablet, or computer on the same network.
 ## Create Hotspot Mode
 
 1. Select **Create Hotspot**.
-2. Connect your phone or computer to the open Wi-Fi network:
+2. Connect your phone or computer to the Wi-Fi network below, with the password on the screen
+   (or scan the first QR code):
 
 ```text
 VARAGH-Reader
@@ -146,7 +147,9 @@ after the font registry refreshes.
 - There is no authentication.
 - Anyone on the same network can access the web interface while it is running.
 - The server stops when you exit File Transfer or Calibre Wireless mode.
-- Hotspot mode creates an open network for connectivity fallback; disconnect when done.
+- The hotspot has a password of its own for each reader. To get a new one, delete
+  `/.crosspoint/hotspot.txt` on the SD card.
+- Pages of other websites cannot send requests to the reader; apps and browser extensions can.
 
 ## Tips
 

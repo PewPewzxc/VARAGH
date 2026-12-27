@@ -25,6 +25,7 @@
 #include "components/UIThemeTokens.h"
 #include "components/UiAppHelpers.h"
 #include "fontIds.h"
+#include "network/TcpDontFragment.h"
 #include "util/ClockNetSync.h"
 
 namespace fui = freeink::ui;
@@ -757,6 +758,7 @@ void WifiSelectionActivity::checkConnectionStatus() {
 
     // Keep the clock (and, when automatic, the time zone) right on every connect, at most hourly.
     clocksync::onWifiConnected();
+    enableTcpDontFragment();
 
     // Save this as the last connected network - SD card operations need lock as
     // we use SPI for both

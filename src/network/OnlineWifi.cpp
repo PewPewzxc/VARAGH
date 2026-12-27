@@ -11,6 +11,7 @@
 
 #include "CrossPointSettings.h"
 #include "WifiCredentialStore.h"
+#include "network/TcpDontFragment.h"
 #include "network/WifiUtils.h"
 
 namespace {
@@ -142,6 +143,7 @@ void tick() {
   if (hasActiveStationWifiConnection()) {
     if (holding && !loggedUp) {
       loggedUp = true;
+      enableTcpDontFragment();
       // ms = join to connected; a = free heap in KB once connected.
       SpeedLog::recordNamed("wifi.up", millis() - joinedMs, static_cast<int32_t>(ESP.getFreeHeap() / 1024));
     }
