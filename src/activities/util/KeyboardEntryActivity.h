@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <string>
 #include <utility>
 
@@ -40,6 +41,7 @@ class KeyboardEntryActivity : public Activity {
  private:
   std::string title;
   std::string text;
+  std::mutex textMutex;  // render() copies text and cursorPos while loop() keeps taking keys
   size_t maxLength;
   InputType inputType;
   size_t minLength;
@@ -116,7 +118,7 @@ class KeyboardEntryActivity : public Activity {
   void onComplete(std::string text);
   void onCancel();
   InputFieldTouchTarget inputFieldTouchTargetFromPoint(int x, int y, size_t& position) const;
-  std::string displayTextForCurrentState() const;
+  std::string displayTextFor(const std::string& text, size_t cursorPos) const;
   // Advance of s[start, end) measured in place by temporarily null-terminating
   // at `end` — avoids a substr temporary per measurement.
   int measureRange(std::string& s, int start, int end) const;
@@ -140,6 +142,7 @@ class KeyboardEntryActivity : public Activity {
 
   void insertUtf8(const char* out);
   bool backspaceUtf8();
+  void clearText();
   static size_t utf8Prev(const std::string& s, size_t pos);
   static size_t utf8Next(const std::string& s, size_t pos);
 

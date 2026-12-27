@@ -277,6 +277,7 @@ void KeyboardEntryActivity::insertUtf8(const char* out) {
   if (!out || !*out) return;
   const size_t n = strlen(out);
   if (maxLength != 0 && text.length() + n > maxLength) return;
+  std::lock_guard<std::mutex> lock(textMutex);
   if (cursorPos > text.length()) cursorPos = text.length();
   text.insert(cursorPos, out, n);
   cursorPos += n;
@@ -284,10 +285,17 @@ void KeyboardEntryActivity::insertUtf8(const char* out) {
 
 bool KeyboardEntryActivity::backspaceUtf8() {
   if (text.empty() || cursorPos == 0) return false;
+  std::lock_guard<std::mutex> lock(textMutex);
   const size_t prev = utf8Prev(text, cursorPos);
   text.erase(prev, cursorPos - prev);
   cursorPos = prev;
   return true;
+}
+
+void KeyboardEntryActivity::clearText() {
+  std::lock_guard<std::mutex> lock(textMutex);
+  text.clear();
+  cursorPos = 0;
 }
 
 bool KeyboardEntryActivity::activateValue(const int16_t value, const bool longPress) {
@@ -342,8 +350,7 @@ bool KeyboardEntryActivity::activateValue(const int16_t value, const bool longPr
       return false;
     case fui::QWERTY_KEY_BACKSPACE:
       if (longPress) {
-        text.clear();
-        cursorPos = 0;
+        clearText();
         return true;
       }
       delPressCount++;
@@ -377,8 +384,7 @@ bool KeyboardEntryActivity::clearAllOrAltOnSelected() {
   const fui::KeyboardKey* key = selectedKey();
   if (!key) return false;
   if (key->value == fui::QWERTY_KEY_BACKSPACE) {
-    text.clear();
-    cursorPos = 0;
+    clearText();
     return true;
   }
   // Explicit alts and the letter case-flip, same as touch long-press.
@@ -390,7 +396,7 @@ bool KeyboardEntryActivity::clearAllOrAltOnSelected() {
   return false;
 }
 
-std::string KeyboardEntryActivity::displayTextForCurrentState() const {
+std::string KeyboardEntryActivity::displayTextFor(const std::string& text, const size_t cursorPos) const {
   std::string displayText = text;
   if (inputType != InputType::Password || passwordVisible) {
     return displayText;
@@ -481,7 +487,7 @@ KeyboardEntryActivity::InputFieldTouchTarget KeyboardEntryActivity::inputFieldTo
   const int textAreaWidth = pageWidth - 2 * effectiveMargin - toggleReserve;
   const int maxLineWidth = textAreaWidth;
   const bool centerText = metrics.keyboardCenteredText;
-  std::string displayText = displayTextForCurrentState();
+  std::string displayText = displayTextFor(text, cursorPos);
 
   int lineStartIdx = 0;
   int lineY = inputStartY;
@@ -824,7 +830,14 @@ void KeyboardEntryActivity::render(RenderLock&&) {
                           metrics.verticalSpacing + metrics.verticalSpacing * 4 + metrics.keyboardVerticalOffset;
   int inputHeight = 0;
 
-  std::string displayText = displayTextForCurrentState();
+  std::string text;
+  size_t cursorPos;
+  {
+    std::lock_guard<std::mutex> lock(textMutex);
+    text = this->text;
+    cursorPos = std::min(this->cursorPos, text.length());
+  }
+  std::string displayText = displayTextFor(text, cursorPos);
 
   const bool isPassword = (inputType == InputType::Password);
   int availableWidth = pageWidth;
