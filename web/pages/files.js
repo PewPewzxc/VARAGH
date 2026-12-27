@@ -4941,7 +4941,14 @@ function getWsUrl() {
 // Upload file via WebSocket (faster, binary protocol)
 function uploadFileWebSocket(file, onProgress, onComplete, onError) {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(getWsUrl());
+    let ws;
+    try {
+      ws = new WebSocket(getWsUrl());
+    } catch (err) {
+      // Some browsers refuse at once; the caller then uploads over HTTP. (CrossPoint c23953e)
+      reject(new Error("WebSocket connection failed"));
+      return;
+    }
     currentUploadWs = ws;
     let uploadStarted = false;
     let sendingChunks = false;
@@ -4952,7 +4959,7 @@ function uploadFileWebSocket(file, onProgress, onComplete, onError) {
     ws.onopen = function () {
       console.log("[WS] Connected, starting upload:", file.name);
       // Send start message: START:<filename>:<size>:<path>
-      ws.send(`START:${file.name}:${file.size}:${currentPath}`);
+      ws.send(`START:${file.name.replaceAll(":", "_")}:${file.size}:${currentPath}`);
     };
 
     ws.onmessage = async function (event) {
@@ -5359,11 +5366,6 @@ async function uploadFile() {
         return;
       }
       console.error("Upload error:", error);
-      // Log upload error if conversion succeeded but upload failed
-      if (conversionSucceeded) {
-        logError(`Upload failed: ${error.message}`);
-      }
-
       if (useWebSocket && error.message === "WebSocket connection failed") {
         // Fall back to HTTP for all subsequent uploads
         console.log("WebSocket failed, falling back to HTTP");
@@ -5373,9 +5375,15 @@ async function uploadFile() {
           await uploadFileHTTP(file, onProgress, null, null);
           onComplete();
         } catch (httpError) {
+          if (operationCancelled) {
+            if (uploadGeneration === myGeneration) restoreAfterCancel();
+            return;
+          }
+          if (conversionSucceeded) logError(`Upload failed: ${httpError.message}`);
           onError(httpError.message);
         }
       } else {
+        if (conversionSucceeded) logError(`Upload failed: ${error.message}`);
         onError(error.message);
       }
     }

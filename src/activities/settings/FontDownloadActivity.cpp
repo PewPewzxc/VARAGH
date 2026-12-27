@@ -291,7 +291,10 @@ bool FontDownloadActivity::fetchAndParseManifest() {
   manifestOptions.shouldCancel = [this]() { return pollCancelInput(false); };
   // The font list is fetched again after individual updates. Release registry
   // memory on every manifest load, not only when entering Manage Fonts.
-  sdFontSystem.releaseForNetwork(renderer);
+  {
+    RenderLock lock(*this);  // The last repaint may still draw with these fonts.
+    sdFontSystem.releaseForNetwork(renderer);
+  }
 
   Storage.remove(MANIFEST_TMP);
   HttpDownloader::DownloadError result = HttpDownloader::HTTP_ERROR;
@@ -520,6 +523,9 @@ bool FontDownloadActivity::installedFilesMatch(const ManifestFamily& family, boo
   hasUpdate = false;
   const SdCardFontFamilyInfo* installedFamily = findInstalledFamilyCandidate(family.name);
   if (!installedFamily) return false;
+  if (resolvedFamilyName) *resolvedFamilyName = installedFamily->name;
+  // The reader's own TrueType font of that name is not an older copy of ours: never replace it. (CrossInk bdb26637)
+  if (installedFamily->isScalable()) return true;
 
   for (size_t i = 0; i < family.fileCount; ++i) {
     const ManifestFile& file = manifestFiles_[family.fileStart + i];
@@ -540,9 +546,6 @@ bool FontDownloadActivity::installedFilesMatch(const ManifestFamily& family, boo
     if (actual != file.size) {
       hasUpdate = true;
     }
-  }
-  if (resolvedFamilyName) {
-    *resolvedFamilyName = installedFamily->name;
   }
   return true;
 }

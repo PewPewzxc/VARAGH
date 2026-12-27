@@ -141,6 +141,13 @@ class WifiSelectionActivity final : public Activity {
 
   void startWifiScan(bool autoScan = false);
   void releaseWifiForNetworkList();
+  // A scan the radio refuses is asked for again this many times before the list is shown without it.
+  static constexpr uint8_t SCAN_RETRIES = 3;
+  static constexpr unsigned long SCAN_RETRY_DELAY_MS = 500;
+  static constexpr unsigned long SCAN_REFUSED_WITHIN_MS = 5000;
+  uint8_t scanRetriesLeft = 0;
+  unsigned long scanRequestedAt = 0;
+  void requestScan();
   void showWifiScanFailure();
   void processWifiScanResults();
   void appendHiddenNetworkEntry();

@@ -346,8 +346,13 @@ void WifiSelectionActivity::startWifiScan(const bool autoScan) {
   networkStatuses.clear();
   networks.clear();
   requestUpdate();
+  scanRetriesLeft = SCAN_RETRIES;
+  requestScan();
+}
 
-  // Set WiFi mode to station
+// From CrossPoint e0f8fa1.
+void WifiSelectionActivity::requestScan() {
+  scanRequestedAt = millis();
   LOG_INF("WIFI", "Starting WiFi scan (mode=%d status=%d/%s heap=%u maxAlloc=%u)", static_cast<int>(WiFi.getMode()),
           static_cast<int>(WiFi.status()), wifiStatusName(WiFi.status()), ESP.getFreeHeap(), ESP.getMaxAllocHeap());
   if (!WiFi.mode(WIFI_STA)) {
@@ -361,10 +366,6 @@ void WifiSelectionActivity::startWifiScan(const bool autoScan) {
   // Start async scan
   const int scanStartResult = WiFi.scanNetworks(true);  // true = async scan
   LOG_INF("WIFI", "WiFi scan requested (result=%d)", scanStartResult);
-  if (scanStartResult != WIFI_SCAN_RUNNING) {
-    LOG_ERR("WIFI", "WiFi scan did not start (result=%d)", scanStartResult);
-    showWifiScanFailure();
-  }
 }
 
 void WifiSelectionActivity::processWifiScanResults() {
@@ -376,6 +377,15 @@ void WifiSelectionActivity::processWifiScanResults() {
   }
 
   if (scanResult == WIFI_SCAN_FAILED) {
+    // The radio refuses a scan at once while it is still busy with a join that just failed; the list
+    // would stay empty and the other saved networks untried. One that ran and timed out is not repeated.
+    const unsigned long sinceRequest = millis() - scanRequestedAt;
+    if (scanRetriesLeft > 0 && sinceRequest < SCAN_REFUSED_WITHIN_MS) {
+      if (sinceRequest < SCAN_RETRY_DELAY_MS) return;
+      scanRetriesLeft--;
+      requestScan();
+      return;
+    }
     LOG_INF("WIFI", "WiFi scan failed");
     showWifiScanFailure();
     return;
@@ -800,7 +810,9 @@ void WifiSelectionActivity::checkConnectionStatus() {
   }
 
   // Check for timeout
-  const unsigned long timeoutMs = autoConnecting ? AUTO_CONNECTION_TIMEOUT_MS : CONNECTION_TIMEOUT_MS;
+  // The first automatic try gets the full time: it is the usual network, and some routers are slow.
+  const bool laterAutoAttempt = autoConnecting && autoAttemptedSsids.size() > 1;
+  const unsigned long timeoutMs = laterAutoAttempt ? AUTO_CONNECTION_TIMEOUT_MS : CONNECTION_TIMEOUT_MS;
   if (millis() - connectionStartTime > timeoutMs) {
     WiFi.disconnect();
     connectionError = tr(STR_ERROR_CONNECTION_TIMEOUT);
