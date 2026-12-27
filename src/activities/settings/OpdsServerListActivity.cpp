@@ -273,17 +273,22 @@ void OpdsServerListActivity::buildListScreen(UiApp::ScreenType& screen) {
     item.label = servers[i].name.empty() ? servers[i].url.c_str() : servers[i].name.c_str();
     if (!servers[i].name.empty()) item.subtitle = servers[i].url.c_str();
     item.actionValue = static_cast<int16_t>(i);
+    item.value = ">";
+    item.opens = true;
     items.push_back(item);
   }
   fui::ListItem addServer;
   addServer.label = tr(STR_ADD_SERVER);
   addServer.actionValue = static_cast<int16_t>(serverCount);
+  addServer.value = ">";
+  addServer.opens = true;
   items.push_back(addServer);
 
   if (!pickerMode) {
     fui::ListItem folder;
     folder.label = tr(STR_OPDS_DOWNLOAD_FOLDER);
-    folder.subtitle = SETTINGS.opdsDownloadFolder[0] ? SETTINGS.opdsDownloadFolder : tr(STR_OPDS_SD_ROOT);
+    folder.value = SETTINGS.opdsDownloadFolder[0] ? SETTINGS.opdsDownloadFolder : tr(STR_OPDS_SD_ROOT);
+    folder.opens = true;
     folder.actionValue = static_cast<int16_t>(serverCount + 1);
     items.push_back(folder);
   }

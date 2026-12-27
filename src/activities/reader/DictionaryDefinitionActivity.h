@@ -115,6 +115,7 @@ class DictionaryDefinitionActivity final : public Activity {
   // Tallest box allowed, and where a box of that height goes.
   int modalMaxHeight() const;
   int modalTopFor(int height) const;
+  bool modalIsBelow() const;
   // Chained definitions may grow this frame but never shrink it. Keeping old
   // modal pixels covered avoids a reader-background redraw and the associated
   // reader/dictionary SD-font swap for ordinary lookup chaining.

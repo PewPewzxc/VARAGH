@@ -1,0 +1,2 @@
+# round 3 page look
+@settings wait-screen wait:2 @set-library wait:4 touch:150,566 wait:5 touch:150,246 wait:4 shot:idle

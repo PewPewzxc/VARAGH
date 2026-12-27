@@ -16,9 +16,10 @@ class ClearCacheActivity final : public Activity {
   void render(RenderLock&&) override;
 
  private:
-  enum State { WARNING, CLEARING, SUCCESS, FAILED };
+  enum State { CLEARING, SUCCESS, FAILED };
 
-  State state = WARNING;
+  State state = CLEARING;
+  bool clearStarted = false;
 
   void goBack() { finish(); }
 

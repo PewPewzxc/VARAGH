@@ -1237,7 +1237,17 @@ void SettingsActivity::toggleCurrentSetting() {
             });
         break;
       case SettingAction::ClearCache:
-        startActivityForResult(std::make_unique<ClearCacheActivity>(renderer, mappedInput), resultHandler);
+        startActivityForResult(
+            std::make_unique<ConfirmationActivity>(
+                renderer, mappedInput, tr(STR_CLEAR_READING_CACHE),
+                std::string(tr(STR_CLEAR_CACHE_WARNING_1)) + " " + tr(STR_CLEAR_CACHE_WARNING_2)),
+            [this, resultHandler](const ActivityResult& result) {
+              if (result.isCancelled) {
+                requestUpdate();
+                return;
+              }
+              startActivityForResult(std::make_unique<ClearCacheActivity>(renderer, mappedInput), resultHandler);
+            });
         break;
       case SettingAction::CheckForUpdates:
         silentRestartToNetwork(NetworkBootTarget::OTA);
@@ -1408,23 +1418,30 @@ void SettingsActivity::openFrontlightScheduleTimePicker(uint16_t CrossPointSetti
 }
 
 void SettingsActivity::openIdleTimeThresholdPicker() {
-  startActivityForResult(
-      std::make_unique<IntervalSelectionActivity>(
-          renderer, mappedInput, "IdleTimeThresholdInterval", StrId::STR_IDLE_TIME_THRESHOLD,
-          SETTINGS.getReadingIdleTimeThresholdSeconds(), CrossPointSettings::MIN_READING_IDLE_TIME_THRESHOLD_SECONDS,
-          CrossPointSettings::MAX_READING_IDLE_TIME_THRESHOLD_SECONDS,
-          CrossPointSettings::READING_IDLE_TIME_THRESHOLD_UNIT_SECONDS, 60, StrId::STR_SECONDS_VALUE_FORMAT,
-          /*readerActivity=*/false, /*allowPowerAsConfirm=*/false, /*ignoreInitialConfirmRelease=*/false,
-          /*showPercentValue=*/false, StrId::STR_NONE_OPT, /*overrideDisabledReaderTouchscreen=*/false,
-          /*showTouchHeaderBackButton=*/true),
-      [this](const ActivityResult& result) {
-        if (!result.isCancelled) {
-          SETTINGS.readingIdleTimeThresholdUnits = CrossPointSettings::readingIdleTimeThresholdUnitsForSeconds(
-              static_cast<uint16_t>(std::get<IntervalResult>(result.data).value));
-          SETTINGS.saveToFile();
-        }
-        requestUpdate();
-      });
+  const uint16_t current = SETTINGS.getReadingIdleTimeThresholdSeconds();
+  std::vector<uint16_t> seconds;
+  for (const uint16_t s : {30, 60, 90, 120, 180, 240, 300, 420, 600}) {
+    if (s >= CrossPointSettings::MIN_READING_IDLE_TIME_THRESHOLD_SECONDS &&
+        s <= CrossPointSettings::MAX_READING_IDLE_TIME_THRESHOLD_SECONDS) {
+      seconds.push_back(s);
+    }
+  }
+  // A value saved earlier that is not in the list stays selectable.
+  if (std::find(seconds.begin(), seconds.end(), current) == seconds.end()) {
+    seconds.push_back(current);
+    std::sort(seconds.begin(), seconds.end());
+  }
+  std::vector<std::string> options;
+  for (const uint16_t s : seconds) options.push_back(formatCompactDuration(s));
+  const int index = static_cast<int>(std::find(seconds.begin(), seconds.end(), current) - seconds.begin());
+  optionPopup.show(StrId::STR_IDLE_TIME_THRESHOLD, options, index, [this, seconds](const int selected) {
+    SETTINGS.readingIdleTimeThresholdUnits =
+        CrossPointSettings::readingIdleTimeThresholdUnitsForSeconds(seconds[static_cast<size_t>(selected)]);
+    SETTINGS.saveToFile();
+    rebuildSettingsLists();
+    requestUpdate();
+  });
+  requestUpdate();
 }
 
 std::string SettingsActivity::settingValueText(const SettingInfo& setting) {

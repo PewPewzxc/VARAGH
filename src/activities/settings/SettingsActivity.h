@@ -232,7 +232,6 @@ inline bool settingValueHasScreen(const SettingInfo& setting) {
           setting.valuePtr == &CrossPointSettings::lineHeightPercent ||
           setting.valuePtr == &CrossPointSettings::screenMarginVertical ||
           setting.valuePtr == &CrossPointSettings::screenMarginHorizontal ||
-          setting.valuePtr == &CrossPointSettings::readingIdleTimeThresholdUnits ||
           setting.valuePtr == &CrossPointSettings::clockUtcOffsetQ);
 }
 

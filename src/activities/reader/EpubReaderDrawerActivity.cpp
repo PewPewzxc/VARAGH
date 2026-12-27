@@ -205,13 +205,14 @@ void drawReaderSliderRow(fui::Screen<MaxInteractions>& screen, const ReaderSlide
   slider.max = row.max;
   slider.action = row.sliderAction;
   slider.inputMask = fui::InputTouch | fui::InputDrag;
-  slider.trackHeight = 3;
-  slider.knobWidth = 10;
-  slider.knobHeight = 22;
+  // Same look as the Control Center sliders: a round knob on a thin track.
+  slider.trackHeight = 6;
+  slider.knobWidth = 28;
+  slider.knobHeight = 28;
   slider.horizontalPadding = 0;
   slider.minTouchSize = screen.theme().minTouchSize;
-  slider.radius = 0;
-  slider.border = fui::Paint::none();
+  slider.radius = 14;
+  slider.border = fui::Paint::solid(fui::Color::Black);
   slider.enabled = row.enabled;
 
   if (row.value) {
@@ -1064,7 +1065,7 @@ void EpubReaderDrawerActivity::buildRootRows(UiApp::ScreenType& screen) {
     props.drawChevron = rowShowsNavigationCaret(row);
     props.drawPicker = !props.drawChevron && props.value != nullptr;
     props.labelText = screen.theme().bodyText;
-    props.valueText = screen.theme().smallText;
+    props.valueText = screen.theme().bodyText;
     if (buttonDevice) props.minTouchSize = rowHeight;
     setDrawerSelectionStyle(props.styles);
     props.state = isReaderDrawerRowFocused(buttonFocusActive, state.selectedIndex, static_cast<int16_t>(top + i))
@@ -1101,7 +1102,7 @@ void EpubReaderDrawerActivity::buildSimplePane(UiApp::ScreenType& screen) {
     props.drawChevron = rowShowsNavigationCaret(rows[i]);
     props.drawPicker = !props.drawChevron && props.value != nullptr;
     props.labelText = screen.theme().bodyText;
-    props.valueText = screen.theme().smallText;
+    props.valueText = screen.theme().bodyText;
     if (buttonDevice) props.minTouchSize = rowHeight;
     setDrawerSelectionStyle(props.styles);
     props.state = isReaderDrawerRowFocused(buttonFocusActive, state.selectedIndex, static_cast<int16_t>(i))
@@ -2951,7 +2952,7 @@ void EpubReaderDrawerActivity::render(RenderLock&&) {
 const char* EpubReaderDrawerActivity::paneTitle() const {
   switch (state.pane) {
     case ReaderDrawerPane::ReaderFont:
-      return tr(STR_READER_FONT);
+      return tr(STR_FONT_AND_SIZE);
     case ReaderDrawerPane::DictionaryFont:
       return tr(STR_DICTIONARY_FONT);
     case ReaderDrawerPane::FontFamily:
@@ -2987,7 +2988,7 @@ const char* EpubReaderDrawerActivity::paneTitle() const {
 const char* EpubReaderDrawerActivity::rowLabel(const RowId row) const {
   switch (row) {
     case RowId::ReaderFont:
-      return tr(STR_READER_FONT);
+      return tr(STR_FONT_AND_SIZE);
     case RowId::TtfRendering:
       return tr(STR_TTF_RENDERING);
     case RowId::DictionaryFont:

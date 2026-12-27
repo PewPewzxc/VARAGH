@@ -424,21 +424,45 @@ bool DictionaryDefinitionActivity::modalContains(const int x, const int y) const
 // Layout helpers — shared setup
 // ---------------------------------------------------------------------------
 
-// With a selection to keep in view the box takes at most 58% of an upright screen, on
-// the side with more room; without one (no page to read behind it) it stays centred.
+// With a selection to keep in view the box goes on the half of the screen the words are not
+// in (words in the top half: box below, and the other way round) and is never taller than the
+// free space on that side, so it cannot cover them; the rest of the entry is reached by swiping
+// inside it. Without a selection (no page to read behind it) it stays centred.
+static constexpr int kSelectionGap = 12;  // clear space kept between the words and the box
+
 int DictionaryDefinitionActivity::modalMaxHeight() const {
   const auto metrics = UITheme::getInstance().getMetrics();
   const int margin = metrics.optionPopupDialogSideMargin;
   const int screen = renderer.getScreenHeight();
   const int full = screen - metrics.buttonHintsHeight - metrics.verticalSpacing - margin * 2;
   if (selectionBottom_ < 0) return full;
-  const int room = std::max(full - selectionBottom_, selectionTop_ - margin * 2);
+  const int bottomLimit = screen - metrics.buttonHintsHeight - metrics.verticalSpacing - margin;
+  const int room =
+      modalIsBelow() ? bottomLimit - selectionBottom_ - kSelectionGap : selectionTop_ - kSelectionGap - margin;
   // A sideways page is only 480 px tall: there the box may use all the room beside the words.
   const int cap = renderer.getScreenWidth() > screen ? full : screen * 58 / 100;
-  // Never so short that the meaning cannot be read, even if that covers some of the page.
-  const int fourLines = metrics.optionPopupInnerPadding * 2 + renderer.getLineHeight(getDefinitionFontId()) +
-                        metrics.optionPopupTitleGap + 4 * getLineHeight() + dictionaryFooterHeight();
-  return std::min(full, std::max(fourLines, std::clamp(room, screen * 2 / 5, cap)));
+  // Title, one line and the footer at the least; only a selection filling nearly the whole
+  // screen can make the box that small.
+  const int oneLine = metrics.optionPopupInnerPadding * 2 + renderer.getLineHeight(getDefinitionFontId()) +
+                      metrics.optionPopupTitleGap + getLineHeight() + dictionaryFooterHeight();
+  return std::min(full, std::min(cap, std::max(oneLine, room)));
+}
+
+// Below the words when they are in the top half, above when they are in the bottom half; the
+// other side only when this one has no room for a few lines and the other has more.
+bool DictionaryDefinitionActivity::modalIsBelow() const {
+  const auto metrics = UITheme::getInstance().getMetrics();
+  const int margin = metrics.optionPopupDialogSideMargin;
+  const int screen = renderer.getScreenHeight();
+  const int bottomLimit = screen - metrics.buttonHintsHeight - metrics.verticalSpacing - margin;
+  const int below = bottomLimit - selectionBottom_ - kSelectionGap;
+  const int above = selectionTop_ - kSelectionGap - margin;
+  const int fewLines = metrics.optionPopupInnerPadding * 2 + renderer.getLineHeight(getDefinitionFontId()) +
+                       metrics.optionPopupTitleGap + 3 * getLineHeight() + dictionaryFooterHeight();
+  const bool preferBelow = (selectionTop_ + selectionBottom_) / 2 < screen / 2;
+  const int preferred = preferBelow ? below : above;
+  const int other = preferBelow ? above : below;
+  return (preferred >= fewLines || preferred >= other) ? preferBelow : !preferBelow;
 }
 
 int DictionaryDefinitionActivity::modalTopFor(const int height) const {
@@ -447,8 +471,7 @@ int DictionaryDefinitionActivity::modalTopFor(const int height) const {
   const int screen = renderer.getScreenHeight();
   if (selectionBottom_ < 0) return (screen - height) / 2;
   const int bottomLimit = screen - metrics.buttonHintsHeight - metrics.verticalSpacing - margin;
-  const bool below = bottomLimit - selectionBottom_ >= selectionTop_ - margin;
-  return below ? bottomLimit - height : margin;
+  return modalIsBelow() ? bottomLimit - height : margin;
 }
 
 void DictionaryDefinitionActivity::wrapText() {

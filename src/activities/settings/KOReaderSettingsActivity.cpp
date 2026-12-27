@@ -205,23 +205,16 @@ void KOReaderSettingsActivity::buildListScreen(UiApp::ScreenType& screen) {
     } else if (i == 1) {
       values[i] = KOREADER_STORE.getPassword().empty() ? tr(STR_NOT_SET) : "******";
     } else if (i == 2) {
+      // The address of the default server is long and would squeeze the label.
       values[i] = KOREADER_STORE.getServerUrl();
-      if (values[i].empty()) {
-        // Show which server the default actually is, scheme stripped for space
-        std::string defaultUrl = KOREADER_STORE.getBaseUrl();
-        const auto schemeEnd = defaultUrl.find("://");
-        if (schemeEnd != std::string::npos) {
-          defaultUrl.erase(0, schemeEnd + 3);
-        }
-        values[i] = std::string(tr(STR_DEFAULT_VALUE)) + ": " + defaultUrl;
-      }
+      if (values[i].empty()) values[i] = tr(STR_DEFAULT_VALUE);
     } else if (i == 3) {
       values[i] = KOREADER_STORE.getMatchMethod() == DocumentMatchMethod::FILENAME ? tr(STR_FILENAME) : tr(STR_BINARY);
     } else if (i == 5) {
       values[i] =
           KOREADER_STORE.getSyncBehavior() == KOReaderSyncBehavior::SMART ? tr(STR_SMART_SYNC) : tr(STR_ASK_EVERY_TIME);
     } else {
-      values[i] = KOREADER_STORE.hasCredentials() ? "" : std::string("[") + tr(STR_SET_CREDENTIALS_FIRST) + "]";
+      values[i] = KOREADER_STORE.hasCredentials() ? "" : tr(STR_SET_CREDENTIALS_FIRST);
     }
   }
 
@@ -234,6 +227,7 @@ void KOReaderSettingsActivity::buildListScreen(UiApp::ScreenType& screen) {
     item.toggle = i == 4;
     item.toggleChecked = KOREADER_STORE.getSendMetadata();
     item.picker = i == 3 || i == 5;  // opens the sheet of values
+    item.opens = i == 0 || i == 1 || i == 2 || i >= 6;  // opens a keyboard or another page
     item.actionValue = static_cast<int16_t>(i);
     items.push_back(item);
   }
