@@ -84,6 +84,7 @@ void NearbyStatsSyncActivity::setState(const State state) {
 #include "components/TouchActionButtons.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/AtomicFile.h"
 
 namespace {
 
@@ -167,39 +168,7 @@ bool readSmallFile(const char* path, std::array<uint8_t, MAX_STATS_BYTES>& out, 
 }
 
 bool writeSyncedStatsFile(const std::string& path, const uint8_t* data, const uint8_t size) {
-  if (!isValidStatsPayload(data, size) || !ensureSyncedStatsDirectory()) return false;
-
-  const std::string tmpPath = path + ".part";
-  if (Storage.exists(tmpPath.c_str())) Storage.remove(tmpPath.c_str());
-
-  FsFile file;
-  if (!Storage.openFileForWrite(LOG_TAG, tmpPath, file)) return false;
-  const size_t written = file.write(data, size);
-  if (written != size) {
-    file.close();
-    Storage.remove(tmpPath.c_str());
-    return false;
-  }
-  file.flush();
-  if (!file.sync()) {
-    file.close();
-    Storage.remove(tmpPath.c_str());
-    return false;
-  }
-  if (!file.close()) {
-    Storage.remove(tmpPath.c_str());
-    return false;
-  }
-
-  if (Storage.exists(path.c_str()) && !Storage.remove(path.c_str())) {
-    Storage.remove(tmpPath.c_str());
-    return false;
-  }
-  if (!Storage.rename(tmpPath.c_str(), path.c_str())) {
-    Storage.remove(tmpPath.c_str());
-    return false;
-  }
-  return true;
+  return isValidStatsPayload(data, size) && ensureSyncedStatsDirectory() && writeFileAtomic(LOG_TAG, path, data, size);
 }
 
 void onEspNowReceive(const esp_now_recv_info_t* info, const uint8_t* data, int length) {

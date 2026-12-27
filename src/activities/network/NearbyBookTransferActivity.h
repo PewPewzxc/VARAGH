@@ -92,7 +92,6 @@ class NearbyBookTransferActivity final : public Activity {
   std::string destinationFolder_;
   std::string finalPath_;
   std::string tempPath_;
-  std::string backupPath_;
   std::string errorMessage_;
 
   ButtonNavigator buttonNavigator_;

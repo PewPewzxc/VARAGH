@@ -418,7 +418,6 @@ bool NearbyBookTransferActivity::acceptOffer(const bool keepBoth) {
   }
   const std::string finalName = fileNameFromPath(finalPath_);
   tempPath_ = joinPath(destinationFolder_, "." + finalName + ".crossink-part");
-  backupPath_ = joinPath(destinationFolder_, "." + finalName + ".crossink-backup");
   if (Storage.exists(tempPath_.c_str())) Storage.remove(tempPath_.c_str());
   if (!Storage.openFileForWrite(LOG_TAG, tempPath_, receiveFile_)) {
     setError(tr(STR_NEARBY_TRANSFER_WRITE_FAILED));
@@ -500,22 +499,12 @@ bool NearbyBookTransferActivity::finishReceivedFile(const uint64_t expectedBytes
     setError(tr(STR_NEARBY_TRANSFER_WRITE_FAILED));
     return false;
   }
-  const bool replacing = Storage.exists(finalPath_.c_str());
-  if (replacing) {
-    if (Storage.exists(backupPath_.c_str())) Storage.remove(backupPath_.c_str());
-    if (!Storage.rename(finalPath_.c_str(), backupPath_.c_str())) {
-      Storage.remove(tempPath_.c_str());
-      setError(tr(STR_NEARBY_TRANSFER_REPLACE_FAILED));
-      return false;
-    }
-  }
-  if (!Storage.rename(tempPath_.c_str(), finalPath_.c_str())) {
-    if (replacing) Storage.rename(backupPath_.c_str(), finalPath_.c_str());
+  if (!(Storage.exists(finalPath_.c_str()) ? Storage.replaceFile(tempPath_.c_str(), finalPath_.c_str())
+                                           : Storage.rename(tempPath_.c_str(), finalPath_.c_str()))) {
     Storage.remove(tempPath_.c_str());
     setError(tr(STR_NEARBY_TRANSFER_REPLACE_FAILED));
     return false;
   }
-  if (replacing) Storage.remove(backupPath_.c_str());
   ImageFolderIndex::invalidateForPath(finalPath_.c_str());
   sdFontSystem.markRegistryDirtyForPath(finalPath_.c_str());
   return true;
