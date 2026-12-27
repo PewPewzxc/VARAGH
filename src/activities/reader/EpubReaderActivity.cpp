@@ -8198,7 +8198,7 @@ std::string EpubReaderActivity::footnotePreviewCacheSuffix(const EpubRenderMode 
                                                            const std::string& anchor) const {
   const uint64_t anchorHash = hashFootnotePreviewAnchor(anchor);
   char previewSuffix[32];
-  snprintf(previewSuffix, sizeof(previewSuffix), "_fn_%08lx%08lx", static_cast<unsigned long>(anchorHash >> 32),
+  snprintf(previewSuffix, sizeof(previewSuffix), "_fn2_%08lx%08lx", static_cast<unsigned long>(anchorHash >> 32),
            static_cast<unsigned long>(anchorHash & 0xffffffffULL));
   return std::string(sectionCacheSuffixForRenderMode(renderMode)) + previewSuffix;
 }
@@ -8358,7 +8358,8 @@ void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool s
   std::string anchor;
   const auto hashPos = hrefStr.find('#');
   if (hashPos != std::string::npos && hashPos + 1 < hrefStr.size()) {
-    anchor = hrefStr.substr(hashPos + 1);
+    // Ids in the text are plain; a link to a Persian one is often written with %D9%81...
+    anchor = FsHelpers::decodeUriEscapes(hrefStr.substr(hashPos + 1));
   }
 
   // Check for same-file anchor reference (#anchor only)
@@ -8368,7 +8369,7 @@ void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool s
   if (sameFile) {
     targetSpineIndex = currentSpineIndex;
   } else {
-    targetSpineIndex = epub->resolveHrefToSpineIndex(hrefStr);
+    targetSpineIndex = epub->resolveHrefToSpineIndex(hrefStr, currentSpineIndex);
   }
 
   if (targetSpineIndex < 0) {
@@ -8380,8 +8381,6 @@ void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool s
   // be tapped. A destination declared in the book TOC is a chapter jump,
   // though: it must replace the current chapter instead of opening a preview.
   const bool chapterDestination = isTocChapterDestination(targetSpineIndex, anchor);
-  // Ids in the text are plain; a link to a Persian one is often written with %D9%81...
-  anchor = FsHelpers::decodeUriEscapes(anchor);
   // A link clicked in a contents document is a chapter jump, not a footnote.
   // Serialize its source scan with rendering: real SD cards allow only one
   // reader, and ZIP inflation borrows the framebuffer's storage.

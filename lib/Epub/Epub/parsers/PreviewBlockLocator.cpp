@@ -48,17 +48,19 @@ void XMLCALL PreviewBlockLocator::handleStartElement(void* userData, const XML_C
     }
   }
 
+  // One wrapper can hold many notes, each in its own <aside>.
+  const bool isPreviewBoundary = strcmp(name, "aside") == 0 || self->isBlockTag_(name);
   if (id && strcmp(id, self->anchorId_) == 0) {
     // A block that carries the anchor itself is already the right starting point. An inline anchor
     // resolves outwards to its innermost enclosing block so that block's leading text is kept.
-    self->startOrdinal_ = (self->isBlockTag_(name) || self->openBlockCount_ == 0)
+    self->startOrdinal_ = (isPreviewBoundary || self->openBlockCount_ == 0)
                               ? self->ordinal_
                               : self->openBlockOrdinals_[self->openBlockCount_ - 1];
     XML_StopParser(self->parser_, XML_FALSE);
     return;
   }
 
-  if (self->isBlockTag_(name) && self->openBlockCount_ < MAX_BLOCK_NESTING) {
+  if (isPreviewBoundary && self->openBlockCount_ < MAX_BLOCK_NESTING) {
     self->openBlockOrdinals_[self->openBlockCount_] = self->ordinal_;
     self->openBlockDepths_[self->openBlockCount_] = self->depth_;
     self->openBlockCount_ += 1;

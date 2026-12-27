@@ -222,7 +222,7 @@ class Epub {
                                  uint16_t sourceSiblingIndex, int& currentSpineIndex,
                                  uint16_t& currentSiblingIndex) const;
   CssParser* getCssParser() const { return cssParser.get(); }
-  int resolveHrefToSpineIndex(const std::string& href) const;
+  int resolveHrefToSpineIndex(const std::string& href, int sourceSpineIndex) const;
 
  private:
   std::string getCachedCoverImagePath(const std::string& coverImageHref) const;

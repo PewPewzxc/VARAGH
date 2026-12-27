@@ -2377,26 +2377,36 @@ bool Epub::resolveReferencePageTarget(const uint32_t page, int& spineIndex, floa
   return resolved;
 }
 
-int Epub::resolveHrefToSpineIndex(const std::string& href) const {
+int Epub::resolveHrefToSpineIndex(const std::string& href, const int sourceSpineIndex) const {
   if (!bookMetadataCache || !bookMetadataCache->isLoaded()) return -1;
 
   // Split before decoding so escaped '#' characters in filenames stay part of the path.
   const size_t hashPos = href.find('#');
   const std::string rawTarget = hashPos != std::string::npos ? href.substr(0, hashPos) : href;
-  const std::string target = FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(rawTarget));
+  const std::string decodedPath = FsHelpers::decodeUriEscapes(rawTarget);
+  const std::string target = FsHelpers::normalisePath(decodedPath);
 
   // Same-file reference (anchor-only)
   if (target.empty()) return -1;
 
-  // The target may lack the leading folders: accept a match of its whole path at the end of a
-  // chapter's path at once, and remember the first one that shares only the file name.
+  // A link is relative to the file it stands in; the looser matches below are for careless books.
+  std::string relativeTarget;
+  if (sourceSpineIndex >= 0 && sourceSpineIndex < getSpineItemsCount() && decodedPath.front() != '/') {
+    const std::string source = getSpineItem(sourceSpineIndex).href;
+    relativeTarget = FsHelpers::normalisePath(source.substr(0, source.rfind('/') + 1) + decodedPath);
+  }
+
+  // The target may lack the leading folders: prefer a match of its whole path at the end of a
+  // chapter's path over one that shares only the file name.
   const std::string pathEnd = "/" + target;
   const std::string nameEnd = pathEnd.substr(pathEnd.find_last_of('/'));
+  int samePathEnd = -1;
   int sameName = -1;
   for (int i = 0; i < getSpineItemsCount(); i++) {
     const std::string spinePath = "/" + getSpineItem(i).href;
-    if (spinePath.ends_with(pathEnd)) return i;
+    if (!relativeTarget.empty() && spinePath.compare(1, std::string::npos, relativeTarget) == 0) return i;
+    if (samePathEnd < 0 && spinePath.ends_with(pathEnd)) samePathEnd = i;
     if (sameName < 0 && spinePath.ends_with(nameEnd)) sameName = i;
   }
-  return sameName;
+  return samePathEnd >= 0 ? samePathEnd : sameName;
 }

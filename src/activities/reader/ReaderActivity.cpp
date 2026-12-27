@@ -120,8 +120,13 @@ ReaderActivity::EpubOpenResult ReaderActivity::loadEpub(const std::string& path)
 
 void ReaderActivity::queueEpubOpenAlert(const Epub::OpenFailure failure) {
   const bool outOfMemory = failure == Epub::OpenFailure::OutOfMemory;
-  const char* title = outOfMemory ? tr(STR_MEMORY_ERROR) : tr(STR_INDEX_FAILED);
-  const char* body = outOfMemory ? tr(STR_EPUB_OPEN_MEMORY_BODY) : tr(STR_EPUB_OPEN_FAILED_BODY);
+  const bool copyProtected = failure == Epub::OpenFailure::CopyProtected;
+  const char* title = outOfMemory     ? tr(STR_MEMORY_ERROR)
+                      : copyProtected ? tr(STR_EPUB_PROTECTED)
+                                      : tr(STR_INDEX_FAILED);
+  const char* body = outOfMemory     ? tr(STR_EPUB_OPEN_MEMORY_BODY)
+                     : copyProtected ? tr(STR_EPUB_PROTECTED_BODY)
+                                     : tr(STR_EPUB_OPEN_FAILED_BODY);
   snprintf(APP_STATE.pendingAlertTitle, sizeof(APP_STATE.pendingAlertTitle), "%s", title);
   snprintf(APP_STATE.pendingAlertBody, sizeof(APP_STATE.pendingAlertBody), "%s", body);
   APP_STATE.pendingAlertGoHomeOnBack.store(false, std::memory_order_relaxed);
@@ -217,6 +222,7 @@ void ReaderActivity::onEnter() {
   }
 
   if (shouldShowLoadingPopup(initialBookPath)) {
+    RenderLock lock(*this);
     GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
   }
 

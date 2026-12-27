@@ -65,6 +65,16 @@ TEST(PreviewBlockLocatorTest, BlockAnchorResolvesToItself) {
   EXPECT_EQ(locate(xml, "note"), 5u);
 }
 
+TEST(PreviewBlockLocatorTest, NotesInOneWrapperStartAtTheirOwnAside) {
+  const std::string xml =
+      R"(<html><body><div><aside id="n1"><p>one</p></aside><aside><p><a id="n2"/>two</p></aside>)"
+      R"(<aside>lead <span id="n3"/></aside></div></body></html>)";
+  // html=1, body=2, div=3, aside=4, p=5, aside=6, p=7, a=8, aside=9
+  EXPECT_EQ(locate(xml, "n1"), 4u);
+  EXPECT_EQ(locate(xml, "n2"), 7u);
+  EXPECT_EQ(locate(xml, "n3"), 9u);
+}
+
 TEST(PreviewBlockLocatorTest, PicksInnermostEnclosingBlock) {
   const std::string xml = R"(<html><body><div><blockquote><span id="a"/></blockquote></div></body></html>)";
   // html=1, body=2, div=3, blockquote=4
