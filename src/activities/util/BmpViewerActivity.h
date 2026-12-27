@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <functional>
 #include <string>
 
@@ -13,10 +14,14 @@ class BmpViewerActivity final : public Activity {
   void onEnter() override;
   void onExit() override;
   void loop() override;
+  void render(RenderLock&&) override;
+  void onFrontlightPanelClosed() override { requestImageRedraw(); }
 
  private:
+  void requestImageRedraw();
+  void drawImage();
   void loadSiblingImages();
-  bool renderPngImage();
+  void drawPngImage();
   void doSetSleepCover();
   void showContextMenu();
   void promptDeleteImage();
@@ -28,4 +33,7 @@ class BmpViewerActivity final : public Activity {
   std::string filePath;
   std::vector<std::string> siblingImages;
   int currentImageIndex = -1;
+  // On entry, for another image, and after a menu or panel drew over it. Other updates (battery, USB)
+  // must not decode the image again.
+  std::atomic<bool> needsImageRedraw{true};
 };

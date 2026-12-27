@@ -33,9 +33,9 @@ std::string imageDisplayName(const std::string& path) {
   return path.substr(filenameStart, extensionStart - filenameStart);
 }
 
-void drawImageError(GfxRenderer& renderer, const MappedInputManager& mappedInput, const char* message) {
+void drawImageError(GfxRenderer& renderer, const MappedInputManager& mappedInput) {
   renderer.clearScreen();
-  renderer.drawCenteredText(UI_10_FONT_ID, renderer.getScreenHeight() / 2, message);
+  renderer.drawCenteredText(UI_10_FONT_ID, renderer.getScreenHeight() / 2, tr(STR_IMAGE_OPEN_FAILED));
   const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), "", "", "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   renderer.displayBuffer(HalDisplay::HALF_REFRESH);
@@ -87,11 +87,11 @@ void BmpViewerActivity::loadSiblingImages() {
   }
 }
 
-bool BmpViewerActivity::renderPngImage() {
+void BmpViewerActivity::drawPngImage() {
   ImageDimensions dims;
   if (!PngToFramebufferConverter::getDimensionsStatic(filePath, dims)) {
-    drawImageError(renderer, mappedInput, "Invalid PNG File");
-    return false;
+    drawImageError(renderer, mappedInput);
+    return;
   }
 
   const auto pageWidth = renderer.getScreenWidth();
@@ -121,8 +121,8 @@ bool BmpViewerActivity::renderPngImage() {
   PngToFramebufferConverter converter;
   renderer.clearScreen();
   if (!converter.decodeToFramebuffer(filePath, renderer, config)) {
-    drawImageError(renderer, mappedInput, "Invalid PNG File");
-    return false;
+    drawImageError(renderer, mappedInput);
+    return;
   }
   renderer.preserveImagePolarity(x, y, drawWidth, drawHeight);
 
@@ -134,7 +134,6 @@ bool BmpViewerActivity::renderPngImage() {
                                             (hasPrevious ? "<" : nullptr), (hasNext ? ">" : nullptr));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
-  return true;
 }
 
 void BmpViewerActivity::onEnter() {
@@ -143,7 +142,19 @@ void BmpViewerActivity::onEnter() {
   if (siblingImages.empty() && !filePath.empty()) {
     loadSiblingImages();
   }
+  requestImageRedraw();
+}
 
+void BmpViewerActivity::requestImageRedraw() {
+  needsImageRedraw = true;
+  requestUpdate();
+}
+
+void BmpViewerActivity::render(RenderLock&&) {
+  if (needsImageRedraw.exchange(false)) drawImage();
+}
+
+void BmpViewerActivity::drawImage() {
   HalFile file;
 
   const auto pageWidth = renderer.getScreenWidth();
@@ -152,7 +163,7 @@ void BmpViewerActivity::onEnter() {
   GUI.fillPopupProgress(renderer, popupRect, 20);  // Initial 20% progress
 
   if (FsHelpers::hasPngExtension(filePath)) {
-    renderPngImage();
+    drawPngImage();
     return;
   }
 
@@ -228,18 +239,18 @@ void BmpViewerActivity::onEnter() {
       }
       if (!success) {
         LOG_ERR("BMP", "Failed to render complete BMP image");
-        drawImageError(renderer, mappedInput, tr(STR_FAILED_LOWER));
+        drawImageError(renderer, mappedInput);
       }
 
     } else {
       // Handle file parsing error
-      drawImageError(renderer, mappedInput, "Invalid BMP File");
+      drawImageError(renderer, mappedInput);
     }
 
     file.close();
   } else {
     // Handle file open error
-    drawImageError(renderer, mappedInput, "Could not open file");
+    drawImageError(renderer, mappedInput);
   }
 }
 
@@ -250,6 +261,7 @@ void BmpViewerActivity::onExit() {
 }
 
 void BmpViewerActivity::doSetSleepCover() {
+  RenderLock lock;
   GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
 
   APP_STATE.favoriteSleepImagePath = filePath;
@@ -274,8 +286,10 @@ void BmpViewerActivity::doSetSleepCover() {
     GUI.drawPopup(renderer, tr(STR_FAILED_LOWER));
   }
 
+  lock.unlock();
+
   delay(1000);
-  onEnter();
+  requestImageRedraw();
 }
 
 void BmpViewerActivity::pinSleepFavorite() {
@@ -325,6 +339,7 @@ void BmpViewerActivity::unpinBootFavorite() {
 
 void BmpViewerActivity::promptDeleteImage() {
   const std::string path = filePath;
+  needsImageRedraw = true;
   startActivityForResult(
       std::make_unique<ConfirmationActivity>(renderer, mappedInput, BookActions::confirmationHeading(StrId::STR_DELETE),
                                              imageDisplayName(path)),
@@ -362,6 +377,7 @@ void BmpViewerActivity::showContextMenu() {
                      isBootPinned ? StrId::STR_CLEAR_BOOT_SCREEN : StrId::STR_SET_AS_BOOT_SCREEN});
   }
 
+  needsImageRedraw = true;
   startActivityForResult(std::make_unique<FileBrowserActionActivity>(renderer, mappedInput, imageDisplayName(filePath),
                                                                      std::move(items), false, false),
                          [this](const ActivityResult& result) {
@@ -379,6 +395,7 @@ void BmpViewerActivity::showContextMenu() {
                                return;
                              case FileBrowserAction::PinFavorite:
                                if (FsHelpers::hasPngExtension(filePath)) {
+                                 needsImageRedraw = true;
                                  startActivityForResult(std::make_unique<ConfirmationActivity>(
                                                             renderer, mappedInput, "", tr(STR_PIN_PNG_WARNING)),
                                                         [this](const ActivityResult& confirmation) {
@@ -430,11 +447,14 @@ void BmpViewerActivity::loop() {
     if (siblingImages.size() <= 1 || nextIndex < 0 || nextIndex >= static_cast<int>(siblingImages.size())) {
       return false;
     }
-    currentImageIndex = nextIndex;
     std::string dirPath = FsHelpers::extractFolderPath(filePath);
     if (dirPath.back() != '/') dirPath += "/";
-    filePath = dirPath + siblingImages[currentImageIndex];
-    onEnter();
+    {
+      RenderLock lock;  // render() reads both
+      currentImageIndex = nextIndex;
+      filePath = dirPath + siblingImages[currentImageIndex];
+    }
+    requestImageRedraw();
     return true;
   };
 
