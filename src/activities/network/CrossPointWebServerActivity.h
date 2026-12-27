@@ -47,6 +47,7 @@ class CrossPointWebServerActivity final : public Activity {
   std::string connectedIP;
   std::string connectedSSID;  // For STA mode: network name, For AP mode: AP name
   std::string apPassword;
+  bool leaveRequested = false;  // Back or Home, seen while an upload holds the server
 
   // Performance monitoring
   unsigned long lastHandleClientTime = 0;

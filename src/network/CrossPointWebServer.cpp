@@ -11,6 +11,7 @@
 #include <HalStorage.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <Utf8.h>
 #include <WiFi.h>
 #include <esp_efuse.h>
 #include <esp_efuse_table.h>
@@ -302,6 +303,9 @@ bool isProtectedPath(const String& path, const bool includeParents = false) {
   return protectedpaths::isSensitivePath(path.c_str(), includeParents) ||
          protectedpaths::hasProtectedName(path.c_str(), SETTINGS.showHiddenFiles, SETTINGS.showHiddenFiles);
 }
+
+// macOS sends "ü" as two characters; one spelling keeps lists, search and name checks right.
+String cleanFileName(const char* name) { return StringUtils::sanitizeFilename(utf8ComposeNfc(name)).c_str(); }
 
 String joinPath(const String& folder, const String& name) {
   return folder.endsWith("/") ? folder + name : folder + "/" + name;
@@ -901,6 +905,12 @@ void CrossPointWebServer::handleDownload() const {
   file.close();
 }
 
+bool CrossPointWebServer::dropUploadIfCancelled() const {
+  if (!uploadCancelCheck || !uploadCancelCheck()) return false;
+  server->client().stop();  // The next read of the body fails, which arrives here as UPLOAD_FILE_ABORTED.
+  return true;
+}
+
 void CrossPointWebServer::handleUpload(UploadState& state) const {
   if (!running || !server) return;
 
@@ -909,7 +919,7 @@ void CrossPointWebServer::handleUpload(UploadState& state) const {
   if (upload.status == UPLOAD_FILE_START) {
     state.success = false;
     state.error = "";
-    state.fileName = StringUtils::sanitizeFilename(upload.filename.c_str()).c_str();
+    state.fileName = cleanFileName(upload.filename.c_str());
     // A query parameter, because multipart form fields arrive only after the file.
     state.filePath = joinPath(server->hasArg("path") ? normalizeWebPath(server->arg("path")) : "/", state.fileName);
     LOG_DBG("WEB", "Upload: %s (free heap %d)", state.filePath.c_str(), ESP.getFreeHeap());
@@ -924,6 +934,7 @@ void CrossPointWebServer::handleUpload(UploadState& state) const {
       state.error = "Failed to create file on SD card";
     }
   } else if (upload.status == UPLOAD_FILE_WRITE) {
+    if (dropUploadIfCancelled()) return;
     if (state.error.isEmpty() && !state.file.write(upload.buf, upload.currentSize)) {
       state.file.discard();
       state.error = "Failed to write to SD card - disk may be full";
@@ -1055,7 +1066,7 @@ void CrossPointWebServer::handleRename() const {
   }
 
   String itemPath = normalizeWebPath(server->arg("path"));
-  String newName = StringUtils::sanitizeFilename(server->arg("name").c_str()).c_str();
+  String newName = cleanFileName(server->arg("name").c_str());
 
   if (itemPath.isEmpty() || itemPath == "/") {
     server->send(400, "text/plain", "Invalid path");
@@ -1947,7 +1958,7 @@ void CrossPointWebServer::onWebSocketEvent(uint8_t num, WStype_t type, uint8_t* 
         int secondColon = msg.indexOf(':', firstColon + 1);
 
         if (firstColon > 0 && secondColon > 0) {
-          wsUploadFileName = StringUtils::sanitizeFilename(msg.substring(6, firstColon).c_str()).c_str();
+          wsUploadFileName = cleanFileName(msg.substring(6, firstColon).c_str());
           String sizeToken = msg.substring(firstColon + 1, secondColon);
           bool sizeValid = sizeToken.length() > 0;
           int digitStart = (sizeValid && sizeToken[0] == '+') ? 1 : 0;
@@ -2162,7 +2173,7 @@ void CrossPointWebServer::handleFontUploadData() {
     }
 
     case UPLOAD_FILE_WRITE: {
-      if (!fontUpload.valid) break;
+      if (dropUploadIfCancelled() || !fontUpload.valid) break;
 #if CROSSINK_SCALABLE_FONTS
       const bool tooLarge = FsHelpers::checkFileExtension(fontUpload.filePath, ".ttf") &&
                             fontUpload.file.size() + upload.currentSize > 2 * 1024 * 1024;

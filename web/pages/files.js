@@ -5520,7 +5520,9 @@ function openRenameModal(name, path) {
   setTimeout(() => {
     const input = document.getElementById("renameNewName");
     input.focus();
-    input.select();
+    // Without the extension, so that typing a new name keeps it.
+    const dot = name.lastIndexOf(".");
+    input.setSelectionRange(0, dot > 0 ? dot : name.length);
   }, 50);
 }
 

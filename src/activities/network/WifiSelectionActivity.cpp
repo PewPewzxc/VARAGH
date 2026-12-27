@@ -635,6 +635,9 @@ void WifiSelectionActivity::handleAutoConnectFailure() {
     return;
   }
 
+  // The quick try before the scan can fail while the radio is still settling, so the scan may
+  // pick that network once more. (CrossInk b293e2b2)
+  autoAttemptedSsids.clear();
   startWifiScan(true);
 }
 

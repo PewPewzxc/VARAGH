@@ -5,6 +5,7 @@
 #include <WebServer.h>
 #include <WebSocketsServer.h>
 
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -51,6 +52,10 @@ class CrossPointWebServer {
   // Call this periodically to handle client requests
   void handleClient();
 
+  // An HTTP upload stays inside handleClient() until the whole file has arrived, so this is asked for
+  // every piece of it. True ends the upload. (CrossPoint #3732)
+  void setUploadCancelCheck(std::function<bool()> check) { uploadCancelCheck = std::move(check); }
+
   // Check if server is running
   bool isRunning() const { return running; }
 
@@ -82,6 +87,8 @@ class CrossPointWebServer {
 
   // Sent by a page of another website, not by our own pages or an app
   bool isForeignRequest() const;
+  std::function<bool()> uploadCancelCheck;
+  bool dropUploadIfCancelled() const;
 
   // Request handlers
   void handleRoot() const;

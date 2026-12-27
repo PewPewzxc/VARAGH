@@ -332,6 +332,11 @@ void CrossPointWebServerActivity::startAccessPoint() {
 void CrossPointWebServerActivity::startWebServer() {
   // Create the web server instance
   webServer.reset(new CrossPointWebServer());
+  webServer->setUploadCancelCheck([this] {
+    mappedInput.update();
+    leaveRequested = leaveRequested || exitRequested();
+    return leaveRequested;
+  });
   webServer->begin();
 
   if (webServer->isRunning()) {
@@ -447,6 +452,10 @@ void CrossPointWebServerActivity::loop() {
       constexpr int MAX_ITERATIONS = 500;
       for (int i = 0; i < MAX_ITERATIONS && webServer->isRunning(); i++) {
         webServer->handleClient();
+        if (leaveRequested) {
+          exitToOrigin();
+          return;
+        }
         // Yield and check for exit button every 64 iterations
         if ((i & 0x3F) == 0x3F) {
           yield();

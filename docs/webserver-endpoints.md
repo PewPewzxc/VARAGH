@@ -469,7 +469,7 @@ OPTIONS, GET, HEAD, PUT, DELETE, PROPFIND, MKCOL, MOVE, COPY, LOCK, UNLOCK
 
 Notes:
 
-- `PUT` writes to a temporary `.davtmp` file first, then renames it into place.
+- `PUT` writes to a temporary file in `/.crosspoint` first, then renames it into place.
 - Protected paths are rejected.
 - `LOCK` and `UNLOCK` are accepted for client compatibility only. The server
   does not implement full WebDAV Class 2 locking semantics such as persistent
