@@ -48,6 +48,16 @@ constexpr CharMap EXPLICIT_MAP[] = {
     {0x0027, "'"},   // ' — kept, not turned into a space, so "O'Brien" stays one word
     {0x2019, "'"},   // ' — and so the curly form folds to the same thing
     {0x2018, "'"},   // '
+    // Persian and Arabic keyboards write the same letters differently.
+    {0x0622, "ا"},
+    {0x0623, "ا"},
+    {0x0625, "ا"},
+    {0x0624, "و"},
+    {0x0629, "ه"},
+    {0x06C0, "ه"},
+    {0x0643, "ک"},
+    {0x0649, "ی"},
+    {0x064A, "ی"},
 };
 
 const char* explicitMapping(const uint32_t cp) {

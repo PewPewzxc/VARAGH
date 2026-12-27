@@ -94,6 +94,11 @@ TEST(LibraryFold, PreservesHebrewLettersAndDropsNiqqud) {
   EXPECT_FALSE(authorKey("עמוס עוז").empty());
 }
 
+TEST(LibraryFold, PersianAndArabicKeyboardsAgree) {
+  EXPECT_EQ(library::fold("كتاب علي"), library::fold("کتاب علی"));
+  EXPECT_TRUE(library::matchesQuery(library::fold("آتش بدون دود"), library::fold("اتش")));
+}
+
 TEST(LibraryFold, GroupInitialUsesUnicodeLettersAndBucketsNumbers) {
   EXPECT_EQ(library::foldedGroupInitial(fold("Alpha")), static_cast<uint32_t>('a'));
   EXPECT_EQ(library::foldedGroupInitial(fold("שלום")), 0x05E9u);
