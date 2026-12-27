@@ -59,6 +59,8 @@ void QrUtils::drawQrCode(const GfxRenderer& renderer, const Rect& bounds, const 
         }
       }
     }
+    // Phones cannot read an inverted code: keep it black on white in dark mode too (CrossPoint #4848).
+    renderer.preserveImagePolarity(xOff - 4 * px, yOff - 4 * px, qrDisplaySize + 8 * px, qrDisplaySize + 8 * px);
   } else {
     // If it fails (e.g. text too large), log an error
     LOG_ERR("QR", "Text too large for QR Code version %d", version);

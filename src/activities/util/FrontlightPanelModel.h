@@ -29,14 +29,8 @@ constexpr bool hasFrontlightActiveReaderBook(const bool isReaderActivity, const 
   return isReaderActivity && currentBookValid;
 }
 
-constexpr bool shouldShowStickyReaderDetails(const bool hasStickyReaderDetailsPanel, const bool hasFrontlight,
-                                             const bool activeReaderBook) {
-  return hasStickyReaderDetailsPanel && !hasFrontlight && activeReaderBook;
-}
-
-constexpr bool supportsFrontlightDrawer(const bool hasTouchHardware, const bool hasFrontlight,
-                                        const bool hasReaderDetailsPanel = false) {
-  return hasTouchHardware && (hasFrontlight || hasReaderDetailsPanel);
+constexpr bool supportsFrontlightDrawer(const bool hasTouchHardware, const bool hasFrontlight) {
+  return hasTouchHardware && hasFrontlight;
 }
 
 // VARAGH Control Center light slider: the left half covers 0-20 % in 1 %
@@ -61,16 +55,6 @@ constexpr int lightPermilleFromPercent(const uint8_t percent) {
   return percent <= 20 ? percent * 500 / 20 : 500 + (percent > 100 ? 80 : percent - 20) * 500 / 80;
 }
 
-struct FrontlightPanelBookDetails {
-  std::string title;
-  std::string author;
-  std::string chapter;
-  uint32_t chapterPage = 0;
-  uint32_t chapterPageCount = 0;
-  bool chapterPageCountEstimated = false;
-  int progressPercent = 0;
-};
-
 struct FrontlightDrawerState {
   int8_t selectedAction = 0;
   bool syncDialogOpen = false;
@@ -90,11 +74,9 @@ struct FrontlightPanelContext {
   // and Home navigation; EPUB-only actions remain gated by activeEpub.
   bool activeReaderBook = false;
   bool activeEpub = false;
-  bool showReaderDetails = false;
   bool showReadingStatsAction = true;
   std::string bookTitle;
   std::string bookPath;
-  FrontlightPanelBookDetails bookDetails;
   std::unique_ptr<Activity> readingStatsActivity;
   FrontlightDrawerState drawerState{};
 };

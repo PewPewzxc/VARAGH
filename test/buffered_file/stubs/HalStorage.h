@@ -20,6 +20,7 @@ class HalFile {
   size_t seeks = 0;
 
   size_t position() const { return cursor; }
+  size_t fileSize() const { return bytes.size(); }
   int read(void* output, size_t length) {
     ++reads;
     if (readError) return -1;

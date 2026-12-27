@@ -226,19 +226,10 @@ TEST(FrontlightPanelModel, ActiveReaderBookRequiresReaderAndExistingBook) {
   EXPECT_FALSE(hasFrontlightActiveReaderBook(true, false));
 }
 
-TEST(FrontlightPanelModel, StickyReaderDetailsRequireAnOpenReaderWithoutFrontlight) {
-  EXPECT_TRUE(shouldShowStickyReaderDetails(true, false, true));
-  EXPECT_FALSE(shouldShowStickyReaderDetails(false, false, true));
-  EXPECT_FALSE(shouldShowStickyReaderDetails(true, true, true));
-  EXPECT_FALSE(shouldShowStickyReaderDetails(true, false, false));
-}
-
-TEST(FrontlightPanelModel, TouchDrawerSupportsFrontlightOrReaderDetails) {
+TEST(FrontlightPanelModel, DrawerNeedsTouchAndFrontlight) {
   EXPECT_TRUE(supportsFrontlightDrawer(true, true));
   EXPECT_FALSE(supportsFrontlightDrawer(true, false));
   EXPECT_FALSE(supportsFrontlightDrawer(false, true));
-  EXPECT_TRUE(supportsFrontlightDrawer(true, false, true));
-  EXPECT_FALSE(supportsFrontlightDrawer(false, false, true));
 }
 
 TEST(ReaderDrawerModel, PercentStepsDoNotBecomeSettingsChanges) {

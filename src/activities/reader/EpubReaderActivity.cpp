@@ -4673,30 +4673,6 @@ std::unique_ptr<Activity> EpubReaderActivity::createFrontlightReadingStatsActivi
   return activity;
 }
 
-bool EpubReaderActivity::getFrontlightPanelBookDetails(FrontlightPanelBookDetails& details) {
-  RenderLock lock(*this);
-  if (!epub) return false;
-
-  details.title = epub->getTitle();
-  details.author = epub->getAuthor();
-  details.chapter.clear();
-  const int tocIndex = epub->getTocIndexForSpineIndex(currentSpineIndex);
-  if (tocIndex >= 0 && tocIndex < epub->getTocItemsCount()) {
-    details.chapter = epub->getTocItem(tocIndex).title;
-  }
-  details.progressPercent = clampPercent(static_cast<int>(getCurrentBookProgressPercent() + 0.5f));
-  int chapterPage = section ? section->currentPage + 1 : 0;
-  int chapterPageCount = section ? section->estimatedTotalPages() : 0;
-  bool chapterPageCountEstimated = section && (section->isBuilding() || section->isPartial());
-  if (section && !activeFootnotePreview) {
-    resolveChapterGroupPageProgress(chapterPage, chapterPageCount, chapterPageCountEstimated);
-  }
-  details.chapterPage = static_cast<uint32_t>(chapterPage);
-  details.chapterPageCount = static_cast<uint32_t>(chapterPageCount);
-  details.chapterPageCountEstimated = chapterPageCountEstimated;
-  return true;
-}
-
 void EpubReaderActivity::onFrontlightPanelOpened() {
   clearPendingManualPageTurns();
   pauseReadingPaceTimer("frontlight_panel");

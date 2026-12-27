@@ -133,7 +133,6 @@ class XtcReaderActivity final : public Activity {
   }
   std::string getCurrentBookPath() const override { return xtc ? xtc->getPath() : std::string{}; }
   std::string getCurrentBookTitle() const override { return xtc ? xtc->getTitle() : std::string{}; }
-  bool getFrontlightPanelBookDetails(FrontlightPanelBookDetails& details) override;
   std::unique_ptr<Activity> createFrontlightReadingStatsActivity() override;
   void onFrontlightPanelOpened() override { pauseReadingStatsTimer("frontlight_panel"); }
   void onFrontlightPanelClosed() override;

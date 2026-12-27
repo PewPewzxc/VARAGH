@@ -1550,12 +1550,6 @@ void setup() {
   }
   logBootHeap("storage ready");
 
-#if !FREEINK_MCU_S3
-  CrossPointSettings::freeCatalogAfterUse =
-      snapshotTarget == static_cast<uint32_t>(NetworkBootTarget::OTA) ||
-      snapshotTarget == static_cast<uint32_t>(NetworkBootTarget::MANAGE_FONTS) ||
-      snapshotTarget == static_cast<uint32_t>(NetworkBootTarget::LANGUAGE_PACK);
-#endif
   SETTINGS.loadFromFile();
   blepager::begin();
   halClock.setDaylightSavingRuleSource(&SETTINGS.clockDstRule);

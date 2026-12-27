@@ -834,21 +834,6 @@ float XtcReaderActivity::getCurrentBookProgressPercent() const {
   return static_cast<float>(xtc->calculateProgress(clampedPage));
 }
 
-bool XtcReaderActivity::getFrontlightPanelBookDetails(FrontlightPanelBookDetails& details) {
-  RenderLock lock(*this);
-  if (!xtc || xtc->getPageCount() == 0) return false;
-
-  const uint32_t pageCount = xtc->getPageCount();
-  const uint32_t page = std::min(currentPage, pageCount - 1);
-  details.title = xtc->getTitle();
-  details.author = xtc->getAuthor();
-  details.chapter.clear();
-  xtc::ChapterInfo chapter{};
-  if (xtc->getChapterForPage(page, chapter)) details.chapter = chapter.name;
-  details.progressPercent = xtc->calculateProgress(page);
-  return true;
-}
-
 std::unique_ptr<Activity> XtcReaderActivity::createFrontlightReadingStatsActivity() {
   if (!xtc || !statsTrackingActive) return {};
 

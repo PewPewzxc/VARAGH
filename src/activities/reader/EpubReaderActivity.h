@@ -613,7 +613,6 @@ class EpubReaderActivity final : public Activity {
   }
   std::string getCurrentBookPath() const override { return epub ? epub->getPath() : std::string{}; }
   std::string getCurrentBookTitle() const override { return epub ? epub->getTitle() : std::string{}; }
-  bool getFrontlightPanelBookDetails(FrontlightPanelBookDetails& details) override;
   std::unique_ptr<Activity> createFrontlightReadingStatsActivity() override;
   void onFrontlightPanelOpened() override;
   void onFrontlightPanelClosed() override;
