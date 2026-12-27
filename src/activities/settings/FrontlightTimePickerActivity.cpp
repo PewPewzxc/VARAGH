@@ -125,6 +125,7 @@ void FrontlightTimePickerActivity::selectNextField(const int delta) {
 }
 
 void FrontlightTimePickerActivity::complete() {
+  if (activeField == Field::Minute && numericEntryDigits == 1) minute = numericEntry;  // "5" means :05
   setResult(IntervalResult{FrontlightSchedule::minutesFromTimeOfDay(hour12, minute, isPm)});
   finish();
 }
@@ -197,6 +198,12 @@ void FrontlightTimePickerActivity::handleKeyboardValue(const int16_t value) {
 void FrontlightTimePickerActivity::loop() {
   if (TouchHeaderBackButton::wasTapped(mappedInput, renderer) ||
       mappedInput.wasPressed(MappedInputManager::Button::Back)) {
+    // Back keeps a changed time; an untouched one stays as it was (maybe not set at all).
+    const auto before = FrontlightSchedule::timeOfDayFromMinutes(initialTimeOfDay);
+    if (hour12 != before.hour12 || minute != before.minute || isPm != before.isPm || numericEntryDigits != 0) {
+      complete();
+      return;
+    }
     ActivityResult result;
     result.isCancelled = true;
     setResult(std::move(result));

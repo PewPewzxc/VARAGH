@@ -93,7 +93,8 @@ class IntervalSelectionActivity final : public Activity {
   void adjustValue(int delta);
   int clampedValue(int candidate) const;
   int tappedValue(int candidate) const;
-  bool usesTextTouchStepControls() const;
+  void accept();
+  void goBack();  // a setting keeps the new value; the auto page turn question is cancelled
   void drawStepHintLine(int y, StrId labelId, int step);
   void renderReaderPreview(const Rect& area);
 };

@@ -29,19 +29,11 @@ namespace fui = freeink::ui;
 #endif
 
 namespace {
-constexpr int TOUCH_STEP_BUTTON_SIZE = 56;
-constexpr int TOUCH_STEP_BUTTON_GAP = 32;
 constexpr int TOUCH_STEP_LABEL_HEIGHT = 56;
 #if CROSSINK_APP_CAP_TOUCH
 constexpr int16_t READER_SLIDER_CONTROL_HEIGHT = 30;
 constexpr int16_t READER_SLIDER_SCALE_GAP = 4;
 #endif
-
-Rect touchStepButtonRect(const Rect& screen, const int index) {
-  const int totalWidth = TOUCH_STEP_BUTTON_SIZE * 4 + TOUCH_STEP_BUTTON_GAP * 3;
-  const int x = screen.x + (screen.width - totalWidth) / 2 + index * (TOUCH_STEP_BUTTON_SIZE + TOUCH_STEP_BUTTON_GAP);
-  return Rect{x, 220, TOUCH_STEP_BUTTON_SIZE, TOUCH_STEP_BUTTON_SIZE};
-}
 
 Rect touchStepLabelRect(const Rect& screen, const int index) {
   constexpr int top = 176;
@@ -156,9 +148,20 @@ void IntervalSelectionActivity::formatEndpoint(const int endpoint, char* const b
 }
 #endif
 
-bool IntervalSelectionActivity::usesTextTouchStepControls() const {
-  return titleId == StrId::STR_TIME_TO_SLEEP || titleId == StrId::STR_AUTO_TURN_INTERVAL_SECONDS ||
-         titleId == StrId::STR_LINE_SPACING || titleId == StrId::STR_TOP_BOTTOM || titleId == StrId::STR_LEFT_RIGHT;
+void IntervalSelectionActivity::accept() {
+  setResult(IntervalResult{static_cast<uint32_t>(value)});
+  finish();
+}
+
+void IntervalSelectionActivity::goBack() {
+  if (useReaderSlider) {
+    accept();
+    return;
+  }
+  ActivityResult result;
+  result.isCancelled = true;
+  setResult(std::move(result));
+  finish();
 }
 
 #if CROSSINK_APP_CAP_TOUCH
@@ -171,9 +174,8 @@ void IntervalSelectionActivity::buildSliderScreen(UiApp::ScreenType& screen) {
   const fui::Rect safe = screen.frame().safeRect();
   const Rect touchScreen = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
-  const auto actions = touchActionLayout(touchScreen);
   const int contentTop = header.y + header.height + metrics.verticalSpacing;
-  const int contentBottom = actions.buttons[0].y - metrics.verticalSpacing;
+  const int contentBottom = touchScreen.y + touchScreen.height - metrics.verticalSpacing;
   screen.setContentMargin(fui::Insets{static_cast<int16_t>(std::max(0, contentTop - safe.y)), 0,
                                       static_cast<int16_t>(std::max(0, safe.bottom() - contentBottom)), 0});
 
@@ -401,10 +403,7 @@ void IntervalSelectionActivity::loop() {
   }
 
   if (showTouchHeaderBackButton && TouchHeaderBackButton::wasTapped(mappedInput, renderer)) {
-    ActivityResult result;
-    result.isCancelled = true;
-    setResult(std::move(result));
-    finish();
+    goBack();
     return;
   }
 
@@ -472,38 +471,30 @@ void IntervalSelectionActivity::loop() {
   // Cancel and Confirm act on touch-down. Unlike the adjustment controls, these
   // are terminal actions, so waiting for a release can make a perfectly still
   // tap feel ignored while the controller settles its release event.
-  if (mappedInput.hasTouch() && mappedInput.wasScreenTouchDown(tx, ty)) {
+  if (mappedInput.hasTouch() && !usesReaderSlider() && mappedInput.wasScreenTouchDown(tx, ty)) {
     const auto actions = touchActionLayout(touchScreen);
     const int touchedAction = TouchActionButtons::indexAt(actions, tx, ty);
     if (touchedAction == 0) {
       // This activity closes on touch-down, so keep its matching release from
       // activating a settings row or gesture after the parent resumes.
       mappedInput.suppressCurrentTouchContact();
-      setResult(IntervalResult{static_cast<uint32_t>(value)});
-      finish();
+      accept();
       return;
     }
     if (touchedAction == 1) {
       mappedInput.suppressCurrentTouchContact();
-      ActivityResult result;
-      result.isCancelled = true;
-      setResult(std::move(result));
-      finish();
+      goBack();
       return;
     }
   }
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
-    ActivityResult result;
-    result.isCancelled = true;
-    setResult(std::move(result));
-    finish();
+    goBack();
     return;
   }
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
-    setResult(IntervalResult{static_cast<uint32_t>(value)});
-    finish();
+    accept();
     return;
   }
 
@@ -523,32 +514,14 @@ void IntervalSelectionActivity::loop() {
       return;
     }
 
-    if (mappedInput.hasTouch()) {
-      for (int index = 0; index < 4; ++index) {
-        const Rect stepRect = usesTextTouchStepControls() ? touchStepLabelRect(touchScreen, index)
-                                                          : touchStepButtonRect(touchScreen, index);
-        if (!contains(stepRect, tx, ty)) continue;
-        constexpr int deltas[] = {-1, -1, 1, 1};
-        const int step = (index == 0 || index == 3) ? largeStep : smallStep;
-        adjustValue(deltas[index] * step);
-        return;
-      }
-
+    for (int index = 0; index < 4; ++index) {
+      if (!contains(touchStepLabelRect(touchScreen, index), tx, ty)) continue;
+      constexpr int deltas[] = {-1, -1, 1, 1};
+      const int step = (index == 0 || index == 3) ? largeStep : smallStep;
+      adjustValue(deltas[index] * step);
       return;
     }
-
-    if (ty >= renderer.getScreenHeight() - 80) {
-      if (tx < screenWidth / 3) {
-        ActivityResult result;
-        result.isCancelled = true;
-        setResult(std::move(result));
-        finish();
-      } else if (tx > screenWidth * 2 / 3) {
-        setResult(IntervalResult{static_cast<uint32_t>(value)});
-        finish();
-      }
-      return;
-    }
+    return;
   }
 #endif
 
@@ -582,9 +555,6 @@ void IntervalSelectionActivity::render(RenderLock&&) {
 
     const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
     TouchHeaderBackButton::draw(renderer, header, I18N.get(titleId), readerActivity);
-    const auto actions = touchActionLayout(touchScreen);
-    const char* labels[] = {tr(STR_CONFIRM), tr(STR_CANCEL)};
-    TouchActionButtons::draw(renderer, actions, labels, 0, -1, UI_10_FONT_ID);
     renderer.displayBuffer();
     return;
   }
@@ -630,46 +600,14 @@ void IntervalSelectionActivity::render(RenderLock&&) {
   }
 
   if (mappedInput.hasTouch()) {
-    if (usesTextTouchStepControls()) {
-      char labels[4][12];
-      snprintf(labels[0], sizeof(labels[0]), "%+d", -largeStep);
-      snprintf(labels[1], sizeof(labels[1]), "%+d", -smallStep);
-      snprintf(labels[2], sizeof(labels[2]), "%+d", smallStep);
-      snprintf(labels[3], sizeof(labels[3]), "%+d", largeStep);
-      for (int index = 0; index < 4; ++index) {
-        const Rect rect = touchStepLabelRect(touchScreen, index);
-        const int textWidth = renderer.getTextWidth(UI_10_FONT_ID, labels[index]);
-        const int textY = rect.y + (rect.height - renderer.getLineHeight(UI_10_FONT_ID)) / 2;
-        renderer.drawText(UI_10_FONT_ID, rect.x + (rect.width - textWidth) / 2, textY, labels[index]);
-      }
-    } else {
-      auto drawButton = [&](const Rect& rect) {
-        renderer.fillRectDither(rect.x, rect.y, rect.width, rect.height, Color::White);
-        renderer.drawRect(rect.x, rect.y, rect.width, rect.height, true);
-      };
-      auto drawChevron = [&](const Rect& rect, const bool pointsRight, const bool doubleChevron) {
-        const int centreY = rect.y + rect.height / 2;
-        const int halfHeight = 12;
-        const int firstX = rect.x + (doubleChevron ? 13 : 20);
-        const int spacing = 14;
-        const int chevronCount = doubleChevron ? 2 : 1;
-        for (int i = 0; i < chevronCount; ++i) {
-          const int x = firstX + i * spacing;
-          if (pointsRight) {
-            renderer.drawLine(x, centreY - halfHeight, x + 12, centreY, 2, true);
-            renderer.drawLine(x + 12, centreY, x, centreY + halfHeight, 2, true);
-          } else {
-            renderer.drawLine(x + 12, centreY - halfHeight, x, centreY, 2, true);
-            renderer.drawLine(x, centreY, x + 12, centreY + halfHeight, 2, true);
-          }
-        }
-      };
-
-      for (int index = 0; index < 4; ++index) {
-        const Rect rect = touchStepButtonRect(touchScreen, index);
-        drawButton(rect);
-        drawChevron(rect, index >= 2, index == 0 || index == 3);
-      }
+    const int steps[] = {-largeStep, -smallStep, smallStep, largeStep};
+    for (int index = 0; index < 4; ++index) {
+      char label[12];
+      snprintf(label, sizeof(label), "%+d", steps[index]);
+      const Rect rect = touchStepLabelRect(touchScreen, index);
+      const int textWidth = renderer.getTextWidth(UI_10_FONT_ID, label);
+      const int textY = rect.y + (rect.height - renderer.getLineHeight(UI_10_FONT_ID)) / 2;
+      renderer.drawText(UI_10_FONT_ID, rect.x + (rect.width - textWidth) / 2, textY, label);
     }
 
     const auto actions = touchActionLayout(touchScreen);
