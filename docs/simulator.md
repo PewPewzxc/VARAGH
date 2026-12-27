@@ -5,7 +5,7 @@ nav_order: 15
 
 # Development Device Simulator
 
-CrossInk can run in the [CrossPoint simulator](https://github.com/uxjulia/crosspoint-simulator), which renders the e-ink display in an SDL2 window. Use it for quick sanity checks without flashing firmware every time.
+To try VARAGH without building anything, use the [Reader Simulator](https://pewpewzxc.github.io/reader-simulator/) in the browser. For development, it can also run in the [CrossPoint simulator](https://github.com/uxjulia/crosspoint-simulator), which renders the e-ink display in an SDL2 window. Use it for quick sanity checks without flashing firmware every time.
 
 ## Platform Support
 

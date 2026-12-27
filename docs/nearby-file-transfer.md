@@ -6,12 +6,12 @@ nav_order: 7.5
 # Nearby File Transfer
 
 Nearby File Transfer sends one supported file directly between two nearby
-CrossInk readers. It uses ESP-NOW, so it does not need a Wi-Fi network,
+VARAGH readers. It uses ESP-NOW, so it does not need a Wi-Fi network,
 internet connection, account, or computer.
 
 ## Requirements
 
-- Both readers must run compatible CrossInk builds and be nearby.
+- Both readers must run compatible VARAGH builds and be nearby.
 - The receiving reader needs enough free SD-card space for the complete file.
 - Supported file types are EPUB, TXT, XTC, XTCH, PNG, and BMP.
 
@@ -21,14 +21,14 @@ internet connection, account, or computer.
 2. Select **Start receiving**. The screen stays open while it waits for a
    sender.
 3. To change where received files are saved, select **Change folder** before
-   starting. CrossInk remembers this folder; the default is the SD-card root.
+   starting. VARAGH remembers this folder; the default is the SD-card root.
 4. When the incoming-file prompt appears, check the sender name, file name,
    and size, then select **Accept**. Use **Cancel** or **Back** to decline it.
 5. Wait for the receiving progress screen to finish. After verification, select
    **Read** for a book or **Open** for an image, or use **Back** to return.
 
 If a file with the same name already exists in the destination folder,
-CrossInk asks whether to **Replace** it, **Keep both**, or cancel. **Keep both**
+VARAGH asks whether to **Replace** it, **Keep both**, or cancel. **Keep both**
 creates a separate copy with a numbered suffix.
 
 ## Send a File
@@ -46,7 +46,7 @@ The receiver must accept the offer before the file starts sending. Press
 
 ## Transfer Safety
 
-CrossInk writes incoming data to a temporary file and verifies its size and
+VARAGH writes incoming data to a temporary file and verifies its size and
 contents before making it available at the chosen destination. A cancelled or
 failed transfer does not replace an existing file and does not leave a usable
 partial book or image behind.
@@ -56,7 +56,7 @@ partial book or image behind.
 **No receiving device appears**
 
 Make sure the receiver has selected **Start receiving**, both readers are close
-together, and both run compatible CrossInk builds. Exit and reopen the transfer
+together, and both run compatible VARAGH builds. Exit and reopen the transfer
 screens on both readers, then try again.
 
 **Unsupported file type**

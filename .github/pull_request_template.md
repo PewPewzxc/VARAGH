@@ -1,12 +1,4 @@
-## What does this change?
+<!-- VARAGH is finished and no longer maintained: this pull request may never be looked at.
+     To carry the project on, please publish a fork (see CONTRIBUTING.md). -->
 
-<!-- One or two sentences. Link the issue or discussion if there is one. -->
-
-## How was it tested?
-
-- [ ] Builds with `pio run -e x4-pro`
-- [ ] Tried on an X4 Pro (or in the simulator — say which)
-
-## Screenshots
-
-<!-- For anything you can see on the screen. -->
+## What does this change, and how was it tested?

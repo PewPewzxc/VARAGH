@@ -964,7 +964,7 @@ Hardware acceptance: clear only the test book's cache, open legacy/PXC2 variants
 with SD font and AA, visit/revisit image pages and sleep, compare portrait and
 landscape output, and record internal free/largest heap blocks and low-water
 marks. Repeat corrupt sidecars, full/read-only SD, interrupted writes and book
-replacement at the same path on X3/X4, Sticky (SPI SD) and X4 Pro (SDMMC).
+replacement at the same path on X3/X4 (SPI SD) and X4 Pro (SDMMC).
 
 ### CSS rules cache revision 18
 

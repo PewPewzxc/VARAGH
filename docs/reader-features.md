@@ -33,7 +33,7 @@ for the tab map and button controls.
 
 EPUB layout choices such as font size and margins can be saved for that book
 and take precedence over matching global defaults. Status bar settings are global. See [Global settings and individual
-books](./user-guide.md#362-reader) for how to restore a book's layout choices
+books](./user-guide.md#362-reading) for how to restore a book's layout choices
 to the global defaults.
 
 For books that are slow to index or fail because of complex publisher styling,
@@ -49,7 +49,7 @@ stay engaged with the text and reduces mind-wandering.
 
 ### Enabling Focus Reading
 
-1. Open **Settings > Reader**.
+1. Open **Settings > Reading**.
 2. Toggle **Focus Reading** on.
 
 Persian and Arabic books get it too (VARAGH 1.3.1): the first 40 % of each word's
@@ -84,7 +84,7 @@ headings and emphasis, is left unchanged.
 
 ## Font Sizes And Downloadable Font Ranges
 
-CrossInk adds a wider range of reader font-sizes, including smaller and larger point sizes for users who want denser pages or much larger text.
+VARAGH adds a wider range of reader font-sizes, including smaller and larger point sizes for users who want denser pages or much larger text.
 
 The reader can also use SD-card font packs with selectable font-size ranges. This lets you keep the installed firmware smaller while still using extra sizes or custom fonts from the SD card.
 
@@ -107,8 +107,7 @@ See [Scalable Fonts](./scalable-fonts.md) for installation details and limits.
 
 ## Reader Status Bars
 
-Customize top and bottom status bars separately from **Settings > Reader >
-Status Bars**, or from the EPUB Reader Menu's **Settings > Status Bars**.
+Customize top and bottom status bars separately from **Settings > Reading > Status Bars**, or from the EPUB Reader Menu's **Settings > Status Bars**.
 Each bar has three left slots, one center slot, and three right slots. Choose
 items such as titles, page counts, progress, battery, or Time Left, and configure
 a book/chapter progress bar. The editor previews each bar where it appears
@@ -118,13 +117,13 @@ books; the available information varies by format.
 ## Dark Reader Mode
 
 Dark Mode reverses the display colors so text is shown light-on-dark in the
-reader and menus. Toggle it from **Settings > Display > Dark Mode**.
+reader and menus. Toggle it from **Settings > Screen & Light > Dark Mode**.
 
 Dark Reader Mode can also be assigned to shortcut actions, so it can be switched without opening the full settings menu.
 
 ## Line Spacing
 
-CrossInk supports adjustable reader line spacing from compact to wide spacing.
+VARAGH supports adjustable reader line spacing from compact to wide spacing.
 
 Use this when a book feels visually cramped, or when larger fonts need more vertical room to stay comfortable.
 
@@ -142,12 +141,12 @@ TXT books.
 
 Publisher Page Numbers show page labels supplied by the EPUB, such as the
 printed page numbers from a physical edition. When the book includes labeled
-page-break markers, CrossInk displays those labels in the reader margin beside
+page-break markers, VARAGH displays those labels in the reader margin beside
 the matching content.
 
 To enable them, open the reader menu and select **Layout > Publisher Page
 Numbers**. If an EPUB does not contain labeled page-break markers, there
-are no publisher page numbers for CrossInk to display.
+are no publisher page numbers for VARAGH to display.
 
 Publisher page markers are preserved by **CrossInk Default** and **Balanced**
 render modes. **Light** and **Safe Mode** omit them when simplifying a difficult
@@ -167,8 +166,8 @@ To enable them:
 3. Select **Top Status Bar** or **Bottom Status Bar**.
 4. Choose a left, center, or right slot, then select **Stable Page Numbers**.
 
-The item shows a page number only when the current EPUB contains valid CrossInk
-reference metadata. To create that metadata, optimize the EPUB in the CrossInk web
+The item shows a page number only when the current EPUB contains valid VARAGH
+reference metadata. To create that metadata, optimize the EPUB in the VARAGH web
 interface or with [Inky](https://inky.crossink.dev) before uploading it to the reader.
 In the optimizer's settings, the **Characters per Page** controls the reference-page size; the default
 is 1,500 characters. Lower values create more reference pages, while higher
@@ -202,13 +201,13 @@ Toggle it from **Reader settings**.
 
 Auto Page Turn can advance pages on a timer while reading.
 
-CrossInk adds a custom interval picker, so the interval is not limited to the built-in presets. The reader can also remember a different Auto Page Turn interval per book.
+VARAGH adds a custom interval picker, so the interval is not limited to the built-in presets. The reader can also remember a different Auto Page Turn interval per book.
 
 Open the reader menu's **More** tab and select **Auto Page Turn** to configure it.
 
 ## Time Left
 
-CrossInk can show estimated time left in the current chapter or book.
+VARAGH can show estimated time left in the current chapter or book.
 
 The estimate is based on your recent forward-page reading pace. Non-linear jumps such as chapter skips, bookmark jumps, and footnote navigation are handled separately so they do not immediately distort the normal reading estimate.
 
@@ -216,7 +215,7 @@ Use **Reset Reading Pace** in the EPUB Reader Menu's **Settings** tab if the est
 
 ## Bookmarks
 
-CrossInk supports EPUB bookmarks from the reader.
+VARAGH supports EPUB bookmarks from the reader.
 
 You can:
 
@@ -228,14 +227,14 @@ You can:
 
 ## Clippings And Highlights
 
-CrossInk supports EPUB text clippings from the reader. Use **Create Clipping**
+VARAGH supports EPUB text clippings from the reader. Use **Create Clipping**
 from the reader menu or a configured shortcut, select text, and save it.
 
 On button devices, move the cursor with the direction buttons, press **Select**
 at the first word, move to the last word, then press **Done**. On touchscreen
 devices, a tap saves the single word you touch. To save a range, touch and hold
 the first word until range selection begins, drag to the last word, then lift
-your finger; CrossInk saves the clipping immediately. A touch drag does not
+your finger; VARAGH saves the clipping immediately. A touch drag does not
 turn pages, so use the direction buttons if a clipping must extend to another
 page.
 
@@ -246,7 +245,7 @@ A saved clipping is used in three ways:
 - It is appended to `/My Clippings.txt` on the SD card in a Kindle-style text format
 
 The in-app clipping list is stored separately from the text export. Deleting a
-clipping from CrossInk removes the saved clipping and highlight from the device
+clipping from VARAGH removes the saved clipping and highlight from the device
 UI, but it does not rewrite old entries that were already appended to
 `/My Clippings.txt`.
 
@@ -260,14 +259,14 @@ clipping and its highlight, not an entry already exported to
 
 ## Reading Stats
 
-CrossInk tracks per-book reading stats automatically and aggregates them into
+VARAGH tracks per-book reading stats automatically and aggregates them into
 global stats for EPUB and XTC files. With tracking enabled for the device and
 book, you can view that book's **Reading Stats** directly from its **Library**
 or **Browse Files** action menu without opening it first.
 
 ### Turn tracking on or off
 
-The device-wide switch is in **Settings > System > Reading Stats > Track Reading Stats**. When it is off, CrossInk stops recording new per-book and all-time stats. It does not delete saved stats or saved Time Left pace estimates. Turning tracking back on makes the saved history available again and resumes recording for books whose own tracking is enabled. Reading time and pages from the period when tracking was off are not added later.
+The device-wide switch is in **Settings > Library > Reading Stats > Track Reading Stats**. When it is off, VARAGH stops recording new per-book and all-time stats. It does not delete saved stats or saved Time Left pace estimates. Turning tracking back on makes the saved history available again and resumes recording for books whose own tracking is enabled. Reading time and pages from the period when tracking was off are not added later.
 
 While device-wide tracking is off, recorded-stat actions and displays are hidden from the menus and home themes that normally show them. The Dashboard can still show a saved Time Left estimate when one is available. The **Reading Stats** and **Minimal Stats** sleep screens fall back to the regular Minimal sleep screen when tracking is off device-wide or for the recent book. The tracking switch remains available in Settings so it can be turned back on.
 
@@ -281,7 +280,7 @@ Tracked stats include:
 - Average session time
 - All-time reading stats, including total books read
 
-Recent CrossInk versions expanded this into a larger stats system, including synced totals, richer X3 stats screens, reading-streak and time charts, editable stat dates, idle-time filtering, reset controls, and all-time stats backup options.
+Recent VARAGH versions expanded this into a larger stats system, including synced totals, richer X3 stats screens, reading-streak and time charts, editable stat dates, idle-time filtering, reset controls, and all-time stats backup options.
 
 **Note**: Date-related stats require a device with a real-time clock (RTC) module. The X4 does not have an RTC module, therefore will not have as detailed stats as the X3.
 
@@ -291,7 +290,7 @@ For two-device syncing, see [Reading Stats Sync](./reading-stats-sync.md).
 
 ## Nearby Position Sync
 
-CrossInk can copy the current EPUB position from one nearby CrossInk reader to
+VARAGH can copy the current EPUB position from one nearby VARAGH reader to
 another over ESP-NOW. Open the same EPUB on both readers, choose **Nearby
 Position Sync** from the in-book menu on both devices, and press **Share** on
 the reader that is already at the correct page.
@@ -305,7 +304,7 @@ For details and troubleshooting, see [Nearby Position Sync](./nearby-position-sy
 
 You can manually mark a book as finished from the in-book menu.
 
-At 99% book progress, CrossInk also shows a popup asking whether to mark the book as finished.
+At 99% book progress, VARAGH also shows a popup asking whether to mark the book as finished.
 
 If **Move finished books to Read folder** is enabled, books marked as finished are moved to `/Read/` on the SD card.
 
@@ -315,7 +314,7 @@ The file browser can also mark books as finished without opening them first.
 
 ## Reader Controls And Shortcuts
 
-CrossInk adds reader-focused control options beyond the default button mappings.
+VARAGH adds reader-focused control options beyond the default button mappings.
 
 Examples include:
 

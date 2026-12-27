@@ -3,13 +3,13 @@ title: User Guide
 nav_order: 1.5
 ---
 
-# CrossInk User Guide
+# VARAGH User Guide
 
-This guide covers day-to-day device use. For focused reference material, see [Reader Features](./reader-features.md), [Controls](./controls.md), [SD Card Fonts](./sd-card-fonts.md), [File Transfer](./webserver.md), and [Troubleshooting](./troubleshooting.md). For Dashboard and Minimal Home-screen gestures, see [Touch Navigation](./touch-navigation.md).
+This guide covers day-to-day use of VARAGH 1.6.0 on the X4 Pro, X4 Classic, X3 and X4. It grew out of the CrossInk user guide; the parts VARAGH added (dictionaries, highlights, flashcards, apps, Control Center) are in [FEATURES.md](../FEATURES.md). For focused reference material, see [Reader Features](./reader-features.md), [Controls](./controls.md), [SD Card Fonts](./sd-card-fonts.md), [File Transfer](./webserver.md), and [Troubleshooting](./troubleshooting.md). For Dashboard and Minimal Home-screen gestures, see [Touch Navigation](./touch-navigation.md).
 
-- [CrossInk User Guide](#crossink-user-guide)
+- [VARAGH User Guide](#varagh-user-guide)
   - [1. Hardware Overview](#1-hardware-overview)
-    - [Button Layout](#button-layout)
+    - [Button Layout](#1-hardware-overview)
     - [Taking a Screenshot](#taking-a-screenshot)
   - [2. Power \& Startup](#2-power--startup)
     - [Power On / Off](#power-on--off)
@@ -22,10 +22,10 @@ This guide covers day-to-day device use. For focused reference material, see [Re
     - [3.5 File Transfer Screen](#35-file-transfer-screen)
     - [3.5.1 Calibre Wireless Transfers](#351-calibre-wireless-transfers)
     - [3.6 Settings](#36-settings)
-      - [3.6.1 Display](#361-display)
-      - [3.6.2 Reader](#362-reader)
-      - [3.6.3 Controls](#363-controls)
-      - [3.6.4 System](#364-system)
+      - [3.6.1 Screen, sleep and clock](#361-screen-sleep-and-clock)
+      - [3.6.2 Reading](#362-reading)
+      - [3.6.3 Buttons and gestures](#363-buttons-and-gestures)
+      - [3.6.4 Reader, files and connections](#364-reader-files-and-connections)
       - [3.6.5 OPDS Servers (Multiple Libraries)](#365-opds-servers-multiple-libraries)
       - [3.6.6 Web Settings (Wi-Fi + OPDS)](#366-web-settings-wi-fi--opds)
       - [3.6.7 KOReader Sync Quick Setup](#367-koreader-sync-quick-setup)
@@ -41,7 +41,7 @@ This guide covers day-to-day device use. For focused reference material, see [Re
     - [Page Turning](#page-turning)
     - [Chapter Navigation](#chapter-navigation)
     - [Auto Page Turn](#auto-page-turn)
-    - [Tilt Page Turn (X3 and Sticky)](#tilt-page-turn-x3-and-sticky)
+    - [Tilt Page Turn (X3)](#tilt-page-turn-x3)
     - [Touch Reader Controls](#touch-reader-controls)
     - [Footnote Navigation](#footnote-navigation)
     - [System Navigation](#system-navigation)
@@ -49,12 +49,12 @@ This guide covers day-to-day device use. For focused reference material, see [Re
   - [5. Reader Menu](#5-reader-menu)
     - [5.1 Chapter Selection](#51-chapter-selection)
     - [5.2 Bookmarks](#52-bookmarks)
-  - [6. Current Limitations & Roadmap](#6-current-limitations--roadmap)
+  - [6. Limitations](#6-limitations)
   - [7. Troubleshooting Issues & Escaping Bootloop](#7-troubleshooting-issues--escaping-bootloop)
 
 ## 1. Hardware Overview
 
-CrossInk supports many devices with various button layouts. For the X3/X4 devices with front buttons, by default they will use the following layout from left to right, and this guide will refer to them by those names.
+VARAGH supports many devices with various button layouts. For the X3/X4 devices with front buttons, by default they will use the following layout from left to right, and this guide will refer to them by those names.
 
 <table>
   <thead>
@@ -79,7 +79,7 @@ For devices with buttons on either side of the device, this guide may refer to t
 | **Left Side**  | **Left**/**Up**    |
 | **Right Side** | **Right**/**Down** |
 
-Button layout can be customized in **Settings > Controls**.
+Button layout can be customized in **Settings > Buttons & Gestures**.
 
 ### Taking a Screenshot
 
@@ -93,7 +93,7 @@ Alternatively, while reading a book, press the **Confirm** button to open the re
 
 ### Power On / Off
 
-By default, **press and hold the Power button for approximately half a second** to put the device to sleep or wake it. In **Settings > Controls > Power Button**, you can configure the short-press and long-press actions separately. A short press wakes the device only when **Short-press Action** is set to **Sleep/Wake** or **Wake**; otherwise, hold Power for about half a second to wake it. See [Controls](#363-controls) for details.
+By default, **press and hold the Power button for approximately half a second** to put the device to sleep or wake it. In **Settings > Buttons & Gestures > Power Button**, you can configure the short-press and long-press actions separately. A short press wakes the device only when **Short-press Action** is set to **Sleep/Wake** or **Wake**; otherwise, hold Power for about half a second to wake it. See [Controls](#363-buttons-and-gestures) for details.
 
 To reboot the device (for example after a firmware update or if it's frozen), press and release the Reset button, and then quickly press and hold the Power button for a few seconds.
 
@@ -173,13 +173,13 @@ Download links for files already on the device are available in the web interfac
 A **Wi-Fi signal strength indicator** (dBm) is displayed on-screen during joined-network web server sessions.
 
 The same screen also has **Receive File**, which receives a supported
-book or image directly from another nearby CrossInk reader without joining a
+book or image directly from another nearby VARAGH reader without joining a
 Wi-Fi network. See [Nearby File Transfer](./nearby-file-transfer.md) for the
 complete sender and receiver workflow.
 
 On X4 Pro, the screen also includes **USB Drive**. This exposes the reader's SD
 card to a computer over USB for direct file management. See the
-[USB Drive instructions](./installation.md#usb-drive) for the safe-eject and
+[USB Drive instructions](./installation.md#copy-books-over-usb) for the safe-eject and
 disconnect behavior.
 
 > [!TIP]
@@ -189,7 +189,7 @@ disconnect behavior.
 
 ### 3.5.1 Calibre Wireless Transfers
 
-CrossInk supports sending books from Calibre using the CrossPoint Reader device plugin.
+VARAGH supports sending books from Calibre using the CrossPoint Reader device plugin.
 
 1. Download the current `crosspoint_reader` plugin ZIP from the
    [CrossPoint Reader plugin releases](https://github.com/crosspoint-reader/calibre-plugins/releases).
@@ -202,13 +202,26 @@ CrossInk supports sending books from Calibre using the CrossPoint Reader device 
 
 ### 3.6 Settings
 
-The Settings screen groups options by purpose. The exact choices can vary by
-device model and build.
+Settings has nine groups. The exact choices vary by reader.
 
-#### 3.6.1 Display
+| Group | What is in it |
+|---|---|
+| **Reading** | Font & Size, Page Layout, Status Bars, dictionary font, spacing, text darkness, book styles, images, Focus Reading, footnotes, indexing |
+| **Screen & Light** | Home Theme, Dark Mode, menu size, Refresh Frequency, battery percentage, front light and night light |
+| **Sleep** | Time to Sleep, Sleep Screen and its cover options, Quick Resume, Custom Boot Screen |
+| **Date & Time** | Where the clock shows, calendar, date and clock format, time zone, Summer Time |
+| **Buttons & Gestures** | Home, Power, front and side buttons, Quick Actions, Control Center, Taps & Gestures, tilt |
+| **Language & Dictionaries** | Menu language, keyboards, dictionaries, what a tap or long press on a word does |
+| **Library** | Hidden files, file extensions, file browser, recent and finished books, Reading Stats |
+| **Wi-Fi & Sync** | Wi-Fi Networks, Bluetooth Page Turner, KOReader Sync, OPDS Servers |
+| **Device** | Name, Check for Updates, SD Card Firmware Update, Clear Reading Cache |
+
+The sections below explain the single settings by topic, not in the order of the menu.
+
+#### 3.6.1 Screen, sleep and clock
 
 - **Sleep Screen**: Which sleep screen to display when the device sleeps:
-  - "Dark" (default) - The default dark CrossInk logo sleep screen
+  - "Dark" (default) - The default dark VARAGH logo sleep screen
   - "Light" - The same default sleep screen, on a white background
   - "Custom" - Custom images from the SD card; see [Sleep Screen](#37-sleep-screen) below for more information
   - "Cover" - The book cover image (Note: this is experimental and may not work as expected)
@@ -230,7 +243,7 @@ device model and build.
   - "Contrast" - The image will be displayed as a black & white image without grayscale conversion
   - "Inverted" - The image will be inverted as in white & black and will be displayed without grayscale conversion
 
-- **Quick Resume on Timeout**: Whether to enable the "Quick Resume" sleep screen when the device goes to sleep due to inactivity (System > Time to Sleep). This is useful for quickly resuming reading without waiting for the device to fully wake up and load the book. This overwrites the Sleep Screen Cover Mode when enabled.
+- **Quick Resume on Timeout**: Whether to enable the "Quick Resume" sleep screen when the device goes to sleep due to inactivity (Sleep > Time to Sleep). This is useful for quickly resuming reading without waiting for the device to fully wake up and load the book. This overwrites the Sleep Screen Cover Mode when enabled.
 
 - **Hide Battery %**: Configure where to suppress the battery percentage display in the status bar; the battery icon will still be shown:
   - "Never" (default) - Always show battery percentage
@@ -243,14 +256,14 @@ device model and build.
 - **Refresh Frequency**: Set how often the screen does a full refresh while reading to reduce ghosting; options are every 1, 5, 10, 15, or 30 pages.
 
 - **UI Theme**: Set which UI theme to use:
-  - "Classic" - The original CrossInk theme
+  - "Classic" - The original VARAGH theme
   - "Minimal" - A minimal theme with a large book cover
   - "Dashboard" - A dashboard-style home layout
   - "Lyra" - A theme with simple icons featuring your current book
   - "Lyra Extended" - Lyra, but displays 3 books instead of 1 on the **[Home Screen](#31-home-screen)**
   - "Lyra Carousel" - A carousel-based Lyra home layout
   - "RoundedRaff" - A rounded theme with additional visual styling
-  - "Cover Grid" (PSRAM devices, such as Sticky and X4 Pro) - Shows the current
+  - "Cover Grid" (X4 Pro and X4 Classic) - Shows the current
     book and up to six additional book covers; tap a cover to open that book
 
   Themes that show reading stats hide those stats while **Track Reading Stats** is off.
@@ -263,7 +276,7 @@ device model and build.
   - "ON" - Enable the fix
 
 - **Frontlight and wake schedule** (on supported devices with a frontlight and
-  real-time clock): Open **Settings > Display > Frontlight**.
+  real-time clock): Open **Settings > Screen & Light**.
   - **Restore Light on Wake**: When enabled, a frontlight that was on before
     sleep is turned back on when the device wakes. If the light was off before
     sleep, a complete schedule can still decide whether it should turn on.
@@ -275,16 +288,16 @@ device model and build.
   - The schedule is checked when the device boots or wakes, not continuously
     while it is already awake. Restore on Wake takes precedence when the light
     was on before sleep. Set the device's local time and UTC offset under
-    **Settings > System > Device** so the schedule uses the expected clock.
+    **Settings > Date & Time** so the schedule uses the expected clock.
     When the schedule is disabled or an endpoint is unset, the endpoint value
     is shown as `--`; saved endpoint times are retained for later re-enabling.
 
 > [!NOTE]
 > A battery charging indicator is shown on the battery icon whenever the device is actively charging.
 
-#### 3.6.2 Reader
+#### 3.6.2 Reading
 
-**Global settings and individual books:** Choices under **Settings > Reader**
+**Global settings and individual books:** Choices under **Settings > Reading**
 are the defaults for your EPUB books. Layout choices such as font family, font
 size, and margins can be saved for one book from the in-book **Font** and
 **Layout** tabs. A saved book choice takes precedence over the matching global
@@ -305,7 +318,7 @@ individual global changes. **Delete Book Cache** does not reset these choices.
 
 - **Reader Font Family**: Choose the font used for reading:
   - "Lexend Deca" (default)
-  - "Bitter"
+  - "Bitter" (a font file: **Font Family > Download Fonts**, or copied to the SD card)
 
 - **Reader Font Size**: Choose from the sizes available for the selected font
   and firmware build. ESP32-S3 readers use scalable TTF fonts with every whole
@@ -347,10 +360,10 @@ individual global changes. **Delete Book Cache** does not reset these choices.
 - **Disable Touchscreen**: Block screen-touch input while a book is open,
   while leaving touch available in reader menus so you can turn it back on.
   To disable only touch page turns, use **Next Page** and **Previous Page**
-  in **Settings > Controls > Taps & Gestures**.
+  in **Settings > Buttons & Gestures > Taps & Gestures**.
 
 - **Status Bars**: Configure top and bottom bars separately for EPUB, TXT, and
-  XTC reading. Open **Settings > Reader > Status Bars**, or the EPUB Reader
+  XTC reading. Open **Settings > Reading > Status Bars**, or the EPUB Reader
   Menu's **Settings > Status Bars**. Select a bar to preview it at its reading
   position and choose its items:
   - Top and bottom bars each have three left slots, one center slot, and three right slots.
@@ -367,14 +380,14 @@ individual global changes. **Delete Book Cache** does not reset these choices.
   - XTC Status Bar - Show/Hide a status bar for XTC files
 
 On touchscreen readers, when **Tap to Hide Status Bar** is enabled (the default
-in **Settings > Controls > Taps & Gestures**), tap the status-bar area while
+in **Settings > Buttons & Gestures > Taps & Gestures**), tap the status-bar area while
 reading to show or hide the entire status bar for the current reading session.
 This tap is available while reader touch input is enabled. The quick
 toggle does not change the page layout or page breaks; tap the same status-bar
 region again to restore a hidden bar. Use **Status Bars** to choose
 which status-bar items are shown.
 
-#### 3.6.3 Controls
+#### 3.6.3 Buttons and gestures
 
 - **Power Button**: Configure short-press and long-press actions independently. On supported devices, you can also configure the **Power + Up** shortcut.
 
@@ -402,10 +415,10 @@ which status-bar items are shown.
   - "Footnotes" - Select a footnote reference on the current page, with a list
     fallback when needed; see [Footnote Navigation](#footnote-navigation).
 
-- **Quick-return from Footnotes**: This setting appears under **Settings > Controls > Power Button** after you assign **Footnotes** to the short- or long-press Power action, or to the long-press Back or Menu action. When enabled, a short Power press returns from a footnote page to the original reading page.
+- **Quick-return from Footnotes**: This setting appears under **Settings > Buttons & Gestures > Power Button** after you assign **Footnotes** to the short- or long-press Power action, or to the long-press Back or Menu action. When enabled, a short Power press returns from a footnote page to the original reading page.
 
 - **Taps & Gestures** (touchscreen devices): Configure the touch interactions
-  available while reading from **Settings > Controls > Taps & Gestures**. The
+  available while reading from **Settings > Buttons & Gestures > Taps & Gestures**. The
   submenu includes:
   - **Next Page** and **Previous Page**: Choose which taps and swipes advance or
     go back one page. Each direction can be set to **Tap & Swipe** (default),
@@ -426,12 +439,12 @@ which status-bar items are shown.
     multi-touch entries appear only when the hardware supports them. See [Touch
     Reader Controls](#touch-reader-controls) for the gesture details.
 
-#### 3.6.4 System
+#### 3.6.4 Reader, files and connections
 
 - **Time to Sleep**: Set the duration of inactivity before the device automatically goes to sleep. Values are in minutes, with a "Never" option at the end of the range.
 
 - **Custom Boot Screen**: Enable or disable custom boot screens (enabled by
-  default). When disabled, CrossInk uses the standard logo on cold boot and keeps the current sleep
+  default). When disabled, VARAGH uses the standard logo on cold boot and keeps the current sleep
   screen visible on power-button wake, even if a custom image or boot-screen
   folder is configured. Disabling this does not remove the selected image or
   the folders; turn it back on to use them again.
@@ -458,20 +471,17 @@ which status-bar items are shown.
 
 - **OPDS Servers**: Manage one or more OPDS [(Open Publication Distribution System)](https://en.wikipedia.org/wiki/Open_Publication_Distribution_System) libraries for browsing and downloading books. See [OPDS Servers (Multiple Libraries)](#365-opds-servers-multiple-libraries) below.
 
-- **Check for Updates** and **SD Firmware Update**: Check for firmware updates
-  over Wi-Fi or install a `firmware.bin` placed on the SD card.
+- **Check for Updates** and **SD Card Firmware Update**: Check for firmware updates
+  over Wi-Fi or install a VARAGH `.bin` file from the SD card; see [Installation](./installation.md).
 
-- **Language**: Set the UI language. CrossInk supports 28 languages: English,
-  Spanish, French, German, Czech, Brazilian Portuguese, Russian, Swedish,
-  Romanian, Catalan, Ukrainian, Belarusian, Italian, Polish, Finnish, Danish,
-  Dutch, Turkish, Kazakh, Hungarian, Lithuanian, Slovenian, Valencian, Hebrew,
-  Vietnamese, Slovak, Portuguese (Portugal), and Arabic.
+- **Language**: Set the menu language. English, German and Persian are built in; 26 more are
+  downloaded over Wi-Fi when you choose them. A text that is not translated shows in English.
 
 #### 3.6.5 OPDS Servers (Multiple Libraries)
 
-CrossInk supports saving multiple OPDS servers and switching between them when browsing catalogs.
+VARAGH supports saving multiple OPDS servers and switching between them when browsing catalogs.
 
-1. Open **Settings -> System -> OPDS Servers**.
+1. Open **Settings -> Wi-Fi & Sync -> OPDS Servers**.
 
 2. Select **Add Server** to create a new entry, or select an existing server to edit it.
 
@@ -514,17 +524,17 @@ Behavior notes:
 
 #### 3.6.7 KOReader Sync Quick Setup
 
-CrossInk can sync reading progress with KOReader-compatible sync servers.
+VARAGH can sync reading progress with KOReader-compatible sync servers.
 It also interoperates with KOReader apps/devices when they use the same server and credentials.
 
 ##### Option A: CrossPoint Sync Server (`sync.crosspointreader.com`, default)
 
-When **Sync Server URL** is left empty, CrossInk uses the free CrossPoint sync server at `https://sync.crosspointreader.com`. It speaks the standard KOReader sync protocol (so KOReader apps can use it too) and additionally stores an exact spine/page position for lossless CrossInk-to-CrossInk sync.
+When **Sync Server URL** is left empty, VARAGH uses the free CrossPoint sync server at `https://sync.crosspointreader.com`. It speaks the standard KOReader sync protocol (so KOReader apps can use it too) and additionally stores an exact spine/page position for lossless VARAGH-to-VARAGH sync.
 
-1. On each CrossInk device:
-   - Go to **Settings -> System -> KOReader Sync**.
+1. On each VARAGH device:
+   - Go to **Settings -> Wi-Fi & Sync -> KOReader Sync**.
 
-   - Set **Username** and **Password** (enter the plain password; CrossInk computes MD5 internally, and use the same values on all devices).
+   - Set **Username** and **Password** (enter the plain password; VARAGH computes MD5 internally, and use the same values on all devices).
 
    - Leave **Sync Server URL** empty (or set it to `https://sync.crosspointreader.com`).
 
@@ -536,8 +546,8 @@ Accounts are per server. Existing `sync.koreader.rocks` credentials do not exist
 
 Use this if you already sync KOReader devices against the official public server.
 
-1. On each CrossInk device:
-   - Go to **Settings -> System -> KOReader Sync**.
+1. On each VARAGH device:
+   - Go to **Settings -> Wi-Fi & Sync -> KOReader Sync**.
 
    - Set **Sync Server URL** to `https://sync.koreader.rocks` (required; an empty URL now points at the CrossPoint server instead).
 
@@ -600,7 +610,7 @@ curl -H "Accept: application/vnd.koreader.v1+json" "http://<server-ip>:17200/hea
 ```
 
 3. Register a user once.
-   CrossInk authenticates against KOReader Sync (`koreader/kosync`) using an MD5 key, so register using the MD5 of your password:
+   VARAGH authenticates against KOReader Sync (`koreader/kosync`) using an MD5 key, so register using the MD5 of your password:
 
 > [!WARNING]
 > Sending a reusable MD5-derived password over plain HTTP is insecure.
@@ -622,9 +632,9 @@ curl -i "http://<server-ip>:17200/users/create" \
 If this returns `HTTP 402` with `{"code":2002,"message":"Username is already registered."}`, the account already exists.
 
 4. On each device:
-   - Go to **Settings -> System -> KOReader Sync**.
+   - Go to **Settings -> Wi-Fi & Sync -> KOReader Sync**.
 
-   - Set **Username** and **Password** (enter the plain password; CrossInk computes MD5 internally, and use the same values on all devices).
+   - Set **Username** and **Password** (enter the plain password; VARAGH computes MD5 internally, and use the same values on all devices).
 
    - Set **Sync Server URL** to `http://<server-ip>:17200`.
 
@@ -634,10 +644,10 @@ If you use the HTTPS listener, use `https://<server-ip>:7200` (`curl -k` only fo
 
 ##### Syncing While Reading
 
-Once any of the options above is set up, press **Confirm** while reading to open the reader menu, then select **Sync Progress**. Alternatively, set **Settings -> Controls -> Long-press Menu** to **KOSync** and hold Confirm to launch sync directly.
+Once any of the options above is set up, press **Confirm** while reading to open the reader menu, then select **Sync Progress**. Alternatively, set **Settings -> Buttons & Gestures -> Long-press Menu** to **KOSync** and hold Confirm to launch sync directly.
 
 - With **Sync Behavior** set to **Ask every time**, choose **Apply Remote** to jump to remote progress or **Upload Local** to push current progress.
-- With **Sync Behavior** set to **Smart sync**, CrossInk auto-resolves simple cases: upload when no remote progress exists, confirm and leave both unchanged when local and remote progress are already synchronized, upload when local progress is further ahead, or apply remote when remote progress is further ahead.
+- With **Sync Behavior** set to **Smart sync**, VARAGH auto-resolves simple cases: upload when no remote progress exists, confirm and leave both unchanged when local and remote progress are already synchronized, upload when local progress is further ahead, or apply remote when remote progress is further ahead.
 
 ### 3.7 Sleep Screen
 
@@ -645,8 +655,8 @@ The **Sleep Screen** setting controls what is displayed when the device goes to 
 
 | Mode               | Behavior                                                                                                                                               |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Dark** (default) | The CrossInk logo on a dark background.                                                                                                                |
-| **Light**          | The CrossInk logo on a white background.                                                                                                               |
+| **Dark** (default) | The VARAGH logo on a dark background.                                                                                                                |
+| **Light**          | The VARAGH logo on a white background.                                                                                                               |
 | **Custom**         | A custom image from the SD card (see below). Falls back to **Dark** if no custom image is found.                                                       |
 | **Cover**          | The cover of the currently open book. Falls back to **Dark** if no book is open.                                                                       |
 | **Cover + Custom** | The cover of the currently open book, shown only while actively reading. Falls back to **Custom** behavior when not reading.                           |
@@ -685,13 +695,13 @@ In **Page Overlay** mode, white BMP pixels and transparent PNG pixels let the cu
 
 ### 3.8 Boot Screen
 
-The **Custom Boot Screen** toggle is in **Settings -> System** and is enabled by
-default. When it is on, you can replace the default CrossInk logo shown during
+The **Custom Boot Screen** toggle is in **Settings -> Sleep** and is enabled by
+default. When it is on, you can replace the default VARAGH logo shown during
 a cold boot with BMP images stored on the SD card. A configured custom boot
 screen is also shown after a power-button wake. This is separate from the
 sleep screen.
 
-CrossInk supports two ways to choose a custom boot screen:
+VARAGH supports two ways to choose a custom boot screen:
 
 - **One fixed image:** In **[Browse Files](#33-browse-files-screen)**, open a
   BMP image from any folder, open its context menu, and choose **Set Boot
@@ -699,12 +709,12 @@ CrossInk supports two ways to choose a custom boot screen:
   folder. To stop using it, open the same image and choose **Clear Boot Screen**.
 
 - **Rotating images:** Create a `/.bootscreen` folder in the root of the SD card
-  and place BMP files directly inside it. CrossInk randomly selects an image
+  and place BMP files directly inside it. VARAGH randomly selects an image
   each time it starts and avoids recently used images where possible. A
   `/bootscreen` folder is also supported. Folder names are case-insensitive; if
   both folders exist, `/.bootscreen` takes priority.
 
-CrossInk caches folder contents for faster startup. If you add BMP files
+VARAGH caches folder contents for faster startup. If you add BMP files
 directly to an already-used folder while the device is off, the new files may
 not be selected until the index is rebuilt. Upload them through the **File
 Transfer** web file manager or **Nearby File Transfer** to invalidate the
@@ -714,10 +724,10 @@ The selection and fallback order is:
 
 1. A selected BMP set with **Set Boot Screen**.
 2. A usable BMP selected from the active root-level boot-screen folder.
-3. The standard CrossInk logo.
+3. The standard VARAGH logo.
 
 On a cold boot, if a selected image or the active folder is missing, unreadable,
-empty, or contains no usable BMP, CrossInk falls back to the next option in the
+empty, or contains no usable BMP, VARAGH falls back to the next option in the
 order above. If both folder names exist, `/.bootscreen` masks `/bootscreen`
 even when the hidden folder is empty or unusable; remove or rename it to use
 `/bootscreen` instead.
@@ -736,15 +746,15 @@ power-button wake is also splashless.
 
 ### 3.9 Custom Fonts (SD Card)
 
-CrossInk supports loading additional fonts from the SD card, extending beyond the built-in Lexend Deca and Bitter families. Custom fonts can include extended Unicode coverage, enabling CJK (Chinese, Japanese, Korean) and other scripts.
+VARAGH supports loading additional fonts from the SD card, extending beyond the built-in Lexend Deca and Bitter families. Custom fonts can include extended Unicode coverage, enabling CJK (Chinese, Japanese, Korean) and other scripts.
 
 There are three ways to install fonts:
 
 1. **Manual SD card copy (recommended):** Download font files from [Inky](https://inky.crossink.dev/#downloads) and copy them to `/.fonts/` (preferred) or `/fonts/` on your SD card.
-2. **Download from device:** Go to **Settings -> Reader -> Font Options -> Manage Fonts**, browse the available font families, and select one to download over Wi-Fi. Note that downloading over Wi-Fi can be unstable. If you experience download errors, please use one of the alternate methods.
+2. **Download from device:** Go to **Settings -> Reading -> Font & Size -> Download Fonts**, browse the available font families, and select one to download over Wi-Fi. Note that downloading over Wi-Fi can be unstable. If you experience download errors, please use one of the alternate methods.
 3. **Upload via web interface:** While in **File Transfer** mode, open the web UI in a browser and navigate to the **Fonts** tab to upload `.cpfont` files. For supported devices, `.ttf` font files can also be uploaded.
 
-Once installed, custom fonts appear in **Settings -> Reader -> Font Options -> Font Family** alongside the built-in fonts.
+Once installed, custom fonts appear in **Settings -> Reading -> Font & Size -> Font Family** alongside the built-in fonts.
 
 See [SD Card Fonts](./sd-card-fonts.md) for full installation details and SD card folder structure.
 
@@ -761,7 +771,7 @@ Once you have opened a book, the button layout changes to facilitate reading.
 | **Previous Page** | Press **Left** _or_ **Up**    |
 | **Next Page**     | Press **Right** _or_ **Down** |
 
-Change the individual side-button actions in **Settings > Controls > Side Buttons**.
+Change the individual side-button actions in **Settings > Buttons & Gestures > Side Buttons**.
 
 If the **Short-press Action** setting is set to "Next Page", you can also turn to the next page by briefly pressing the Power button.
 
@@ -771,21 +781,21 @@ If the **Short-press Action** setting is set to "Next Page", you can also turn t
 - **Previous Chapter:** Press and **hold** the **Left** (or **Up**) button briefly, then release.
 
 These are the default chapter-skip actions. Change front-button long presses in
-**Settings > Controls > Front Buttons**, or assign each side-button hold
-separately in **Settings > Controls > Side Buttons**.
+**Settings > Buttons & Gestures > Front Buttons**, or assign each side-button hold
+separately in **Settings > Buttons & Gestures > Side Buttons**.
 
 ### Auto Page Turn
 
 Auto Page Turn automatically advances pages at a set interval, useful for hands-free reading. This feature can be enabled and configured from the **[Reader Menu](#5-reader-menu)** while reading an EPUB.
 
-### Tilt Page Turn (X3 and Sticky)
+### Tilt Page Turn (X3)
 
-On the **Xteink X3** and **Sticky**, the gyroscope can be used to turn pages by tilting the device. This feature and its left-right or forward-back direction are available in **Settings -> Controls**.
+On the **Xteink X3**, the gyroscope can be used to turn pages by tilting the device. This feature and its left-right or forward-back direction are available in **Settings -> Buttons & Gestures**.
 
 ### Touch Reader Controls
 
 On supported touchscreen devices, touch page turns are enabled by default.
-**Next Page** and **Previous Page**, in **Settings > Controls > Taps & Gestures**,
+**Next Page** and **Previous Page**, in **Settings > Buttons & Gestures > Taps & Gestures**,
 are configured independently and both default to **Tap & Swipe**:
 
 | Option           | Taps                             | Swipes   |
@@ -809,32 +819,27 @@ reserved for vertical gestures, so taps in those bands do not turn pages.
 
 For **EPUB readers**, vertical gestures depend on the device:
 
-- On **Sticky**, swipe up to open the reader menu. Swipe down to open the
-  reader-details/frontlight panel; use that panel's header to return Home.
 - On **X4 Pro**, swipe up to open the reader menu and swipe down to open the
   frontlight panel, which also shows chapter pages and book progress while
   reading. The capacitive Home key returns Home on a short press and
   opens the reader menu on a long press by default. Configure these actions, or
-  disable the key while reading, in **Settings > Controls > Home Button**.
-- On other touchscreen devices, swipe down to open the reader menu and swipe up
-  to return Home.
+  disable the key while reading, in **Settings > Buttons & Gestures > Home Button**.
 
 **XTC** and **TXT** readers use narrower, format-specific vertical routing. For
-example, Sticky TXT has the down-swipe reader-details/frontlight panel but no
-swipe-to-menu or swipe-to-Home action; on X4 Pro, XTC keeps the swipe-up reader
+example, on the X4 Pro, XTC keeps the swipe-up reader
 menu while its down-swipe frontlight panel is top-edge only, and TXT has no
 swipe-to-menu action. These vertical gestures are separate from the page-turn
 settings above.
 
 Choose **Disabled** in **Next Page** or **Previous Page** to stop touch page
 turns in that direction without disabling the touchscreen's vertical reader-menu
-or frontlight gestures. **Disable Touchscreen**, in **Settings > Reader**,
+or frontlight gestures. **Disable Touchscreen**, in **Settings > Buttons & Gestures > Taps & Gestures**,
 prevents screen-touch input while a book is open but keeps it available in
 reader menus. For the different touch selection gestures used by [dictionary
 lookup](./dictionary.md#looking-up-a-word) and [clippings](./reader-features.md#clippings-and-highlights), see those feature guides.
 
 On devices with multi-touch support, you can also assign actions to two-finger
-swipes from **Settings > Controls > Taps & Gestures > Two-finger Swipe**. Set an
+swipes from **Settings > Buttons & Gestures > Taps & Gestures > Two-finger Swipe**. Set an
 action for **Swipe Up**, **Swipe Down**, **Swipe Left**, or **Swipe Right**, then
 move two fingers together in that direction while reading. Available actions
 are **Not Set**, **Increase Brightness**, **Decrease Brightness**, **Increase
@@ -864,7 +869,7 @@ the slider track rounds the selected value to the nearest multiple of five.
 When reading an EPUB that contains footnotes, tap a reference or choose
 **Footnotes** from the Reader Menu's **More** tab (or an assigned shortcut).
 If there is one footnote, it opens directly. With several visible references,
-CrossInk highlights them on the reading page: use the direction buttons to
+VARAGH highlights them on the reading page: use the direction buttons to
 choose one and **Confirm** to open it, or tap the reference. Links without a
 visible target use a list instead. Press **Back** to return to your original
 reading position.
@@ -879,7 +884,7 @@ If the device goes to sleep or you close the book while viewing a footnote, the 
 
 ### Supported Languages
 
-CrossInk renders text using the following Unicode character blocks, enabling support for a wide range of languages:
+VARAGH renders text using the following Unicode character blocks, enabling support for a wide range of languages:
 
 - **Latin Script (Basic, Supplement, Extended-A/B):** Covers English, German, French, Spanish, Portuguese, Italian, Dutch, Swedish, Norwegian, Danish, Finnish, Polish, Czech, Hungarian, Romanian, Slovak, Slovenian, Turkish, Catalan, and others.
 - **Cyrillic Script (Standard and Extended):** Covers Russian, Ukrainian, Belarusian, Bulgarian, Serbian, Macedonian, Kazakh, Kyrgyz, Mongolian, and others.
@@ -944,23 +949,23 @@ Bookmarks are stored as per-book `.bin` files in the `.crosspoint/bookmarks` fol
 
 Dictionary lookup supports word selection, recent per-book history, chained lookups from definitions, and per-book dictionary overrides. See the [Dictionary guide](./dictionary.md) for installation and preparation instructions.
 
-## 6. Current Limitations & Roadmap
+## 6. Limitations
 
-Please note that this firmware is currently in active development. The following features are **not yet supported** but are planned for future updates:
+VARAGH is finished and will not get new features or fixes. Known limits:
 
 - **Cover Images:** Large cover images embedded into EPUB can take several
   seconds to convert for the sleep screen and home-screen thumbnail. Use the
   built-in [EPUB optimization](./webserver.md#epub-optimization) before upload
   if a book is slow or memory-sensitive.
-- **Unsupported Image Formats:** Most JPG and PNG images in EPUBs render correctly. GIFs and progressive JPEGs are not supported and will fall back to an `[Image]` placeholder.
+- **Unsupported Image Formats:** Most JPG and PNG images in EPUBs render correctly. GIFs, and some progressive JPEGs, are not supported and show as an `[Image]` placeholder.
 
 ---
 
 ## 7. Troubleshooting Issues & Escaping Bootloop
 
-If an issue or crash is encountered while using CrossInk, feel free to raise an issue ticket and attach the logs.
+VARAGH is no longer maintained, so a problem you report will probably not be fixed. Other readers may help in the [Discussions](https://github.com/PewPewzxc/VARAGH/discussions).
 
-**Crash reports on SD card:** After a crash, CrossInk automatically saves a crash report to the SD card (no USB connection needed). Check the root of the SD card for a crash log file and include it with any bug report.
+**Crash reports on SD card:** After a crash, VARAGH automatically saves a crash report to the SD card (no USB connection needed). Check the root of the SD card for a crash log file and include it with any bug report.
 
 **Serial monitor logs:** For more detailed debugging, connect the device to a computer and run the custom debugging monitor script (requires Python 3 with `pyserial`, `colorama`, and `matplotlib`; install via `pip3 install pyserial colorama matplotlib`):
 

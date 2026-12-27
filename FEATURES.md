@@ -133,7 +133,7 @@ readers.
 
 ### Persian menus and keyboard (1.3.0)
 - **Persian is a menu language**, written right to left. From 1.3.1 it is a
-  small download in **Settings → General → Language**, like the other 26
+  small download in **Settings → Language & Dictionaries → Language**, like the other 26
   download languages; English and Deutsch are built in.
 - **Persian keyboard**: standard letter rows with پ چ ژ گ ک ی and a half-space
   key, in **Keyboard layouts**.
@@ -234,12 +234,12 @@ no font has a symbol does VARAGH draw the nearest look-alike (arrows, bullets,
   <tr>
     <td align="center" width="33%" valign="top"><img src="docs/images/varagh/v1.3.1/long-press-ask.png" width="250" alt="The word Häuser selected by holding it, with the Ask bubble"><br><sub>Hold a word until it is selected.</sub></td>
     <td align="center" width="33%" valign="top"><img src="docs/images/varagh/v1.3.1/selection-handles.png" width="250" alt="Several words selected with handles at both ends"><br><sub>Slide (or press the buttons) to select more words; handles mark both ends.</sub></td>
-    <td align="center" width="33%" valign="top"><img src="docs/images/varagh/v1.3.1/hold-to-select-setting.png" width="250" alt="Hold to Select setting with Fast, Normal, Slow and Very slow"><br><sub>Settings → Reader → <b>Hold to Select</b>.</sub></td>
+    <td align="center" width="33%" valign="top"><img src="docs/images/varagh/v1.3.1/hold-to-select-setting.png" width="250" alt="Hold to Select setting with Fast, Normal, Slow and Very slow"><br><sub>Settings → Reading → <b>Hold to Select</b>.</sub></td>
   </tr>
 </table>
 
 ### Three settings, three questions (1.2.1)
-From 1.2.1 three settings in **Settings → Reader** share the work. Each answers
+From 1.2.1 three settings in **Settings → Language & Dictionaries** share the work. Each answers
 one question, and they do not change one another:
 
 | Setting | The question it answers | Choices | Default |
@@ -283,7 +283,7 @@ and all three need a dictionary for the book (see [Remembers your dictionary](#r
 Without one, a hold does nothing and taps keep turning pages.
 
 ### Hold to Select
-**Settings → Reader → Hold to Select** sets how long you hold a finger on a
+**Settings → Language & Dictionaries → Hold to Select** sets how long you hold a finger on a
 word before it is selected:
 
 | Option | Hold time |
@@ -324,7 +324,7 @@ your finger, and you can change it:
 </p>
 
 ### Long Press on a Word (1.2.1)
-**Settings → Reader → Long Press on a Word** sets what happens when you lift
+**Settings → Language & Dictionaries → Long Press on a Word** sets what happens when you lift
 your finger after selecting (how long you hold first is Hold to Select, above):
 
 | Option | What it does |
@@ -345,7 +345,7 @@ is looked up first, so the card gets its meaning.
 </p>
 
 ### Tap to Look Up (1.2.1)
-**Settings → Reader → Tap to Look Up** (a switch, off by default): a tap on a
+**Settings → Language & Dictionaries → Tap to Look Up** (a switch, off by default): a tap on a
 word opens its meaning at once, with no holding. It is made for reading in a
 language you are learning, where you look up many single words.
 
@@ -513,7 +513,7 @@ computed on a computer by VARAGH's own picture code from test pictures.
   the reader lays it out into pages ("indexing"). Normal-size chapters (up to
   32 KB of text) are indexed completely, as before; long chapters show their
   first page right away and are indexed a few pages ahead while you read. You
-  can still choose Full Section or Incremental in **Settings → Reader →
+  can still choose Full Section or Incremental in **Settings → Reading →
   Indexing Method**, or for one book in the reader menu → Reader Options.
   [How indexing works](docs/epub-indexing.md).
 - **No "Indexing" popup for quick chapters.** Drawing the popup and the extra
@@ -549,7 +549,7 @@ computed on a computer by VARAGH's own picture code from test pictures.
 
 ### Faster Screen Link (1.1.0, optional)
 
-**Settings → Display → Faster Screen Link** (off by default) sends each screen
+**Settings → Screen & Light → Faster Screen Link** (off by default) sends each screen
 image to the display at 20 MHz instead of 10 MHz, on X4 Pro screens with the
 SSD1677 controller. After you turn it on, the reader asks you to confirm within
 10 seconds that the screen looks right; without confirmation, or if you leave
@@ -570,10 +570,10 @@ something is slow.
 
 <p align="center">
   <img src="docs/images/varagh/v1.3.1/summer-time.png" width="300" alt="Summer Time setting with Off, EU (Germany) and US"><br>
-  <sub>Settings → General → <b>Summer Time</b>, beside Live Clock and Automatic Time Zone.</sub>
+  <sub>Settings → Device → <b>Summer Time</b>, beside Live Clock and Automatic Time Zone.</sub>
 </p>
 
-**Settings → General → Summer Time** (up to 1.3.0: Settings → System → Device): Off, EU (Germany) or US. On
+**Settings → Date & Time → Summer Time** (up to 1.3.0: Settings → General): Off, EU (Germany) or US. On
 readers with a clock, the time then changes automatically on the right dates.
 It applies to the clock, reading statistics, the dates saved with highlights,
 and file dates on the SD card.
@@ -627,7 +627,7 @@ them too (see [section 1](#built-in-on-every-reader-131)).
 
 ## 11. Safe updates
 
-- **Online updates** (Settings → System → Check for Updates) come from VARAGH's
+- **Online updates** (Settings → Device → Check for Updates) come from VARAGH's
   own GitHub releases, never from CrossInk.
 - **Warning before every firmware install**, online or from the SD card:
   installing a CrossInk (or CrossPoint) release replaces VARAGH, and you lose its
@@ -755,7 +755,7 @@ you only tap it.
   today.
 - **Manage → Clock → Settings**: clock face, Persian date on or off, first day
   of the week (Monday, Saturday or Sunday), week number on or off.
-- **Sleep screen**: Settings → Display → Sleep Screen → **Clock & Calendar**
+- **Sleep screen**: Settings → Sleep → Sleep Screen → **Clock & Calendar**
   shows the weekday, a large day number, the month, the Persian date and the
   month's calendar. The reader is off while it sleeps, so there is no time on
   it, and the date is the one of the moment it went to sleep.
@@ -773,7 +773,7 @@ New in 1.2.0. In a word lookup, **Switch Dictionary** ends with **Online
   the same word is answered offline from then on.
 - Normally Wi-Fi is only on for the lookup: the reader restarts into its Wi-Fi
   mode and back into the book, about 10 to 15 seconds for a new word.
-- **Settings → Reader → Online Lookup: Keep Wi-Fi On** (off by default,
+- **Settings → Language & Dictionaries → Dictionaries: Keep Wi-Fi On** (off by default,
   experimental): Wi-Fi is joined in the background while a book is open and a
   new word is fetched in a few seconds, without the restarts. Reading uses the
   battery faster while it is on; the reader asks before switching it on. When
@@ -823,7 +823,7 @@ book file itself.
 
 ## 15. Dictionaries for every language
 
-New in 1.3.0. **Settings → Dictionaries** (in 1.3.0: Settings → Reader →
+New in 1.3.0. **Settings → Language & Dictionaries → Dictionaries** (in 1.3.0: Settings → Reader →
 Dictionaries) is one page for every language you read.
 
 <p>
@@ -881,7 +881,7 @@ tap on the top bar still does what it did before.
   beside it always move exactly 1 %.
 - **Warmth:** a second slider, cold (snowflake) on the left and warm (flame) on
   the right, with its own − and +.
-- **Eight buttons you choose** in **Settings → Controls → Control Center**,
+- **Eight buttons you choose** in **Settings → Buttons & Gestures → Control Center**,
   from: Tap to Look Up, Wi-Fi, Dark, Touch lock, Light, Night light, Guide Dots,
   Focus Reading, Refresh, Sync, Sleep, Settings, Reading stats, Library, Apps,
   File transfer, Rotate, or Empty. Empty places are left out and the card gets
@@ -954,7 +954,7 @@ New in 1.3.1. Books are laid out again once, the first time each is opened.
 
 ## 19. Bluetooth page turner
 
-New in 1.3.1, from CrossPoint 2.0. **Settings → Network → Bluetooth Page
+New in 1.3.1, from CrossPoint 2.0. **Settings → Wi-Fi & Sync → Bluetooth Page
 Turner**:
 
 - Scan, pair a remote and map its buttons: next / previous page, next /

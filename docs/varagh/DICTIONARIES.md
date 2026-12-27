@@ -15,7 +15,7 @@ for all the details.
    `.idx.oft` and `.idx.oft.cspt` index files that make lookups fast.
 3. Unzip it to `/dictionaries/German-English/` on the SD card
    (keep all files of the dictionary together in that folder).
-4. Select NotoVazir as the reader font (Settings → Reader → Font Options →
+4. Select NotoVazir as the reader font (Settings → Reading → Font & Size →
    Font Family) so pronunciations and symbols display exactly.
 
 In a German book, hold a word to look it up. VARAGH finds the dictionary form of

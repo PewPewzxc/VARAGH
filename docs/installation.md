@@ -5,10 +5,13 @@ nav_order: 2
 
 # Installing VARAGH
 
+VARAGH is finished: version 1.6.0 is the last planned version, and nobody will fix problems after
+it. You install it at your own risk. Installing replaces the firmware; the books on the SD card stay.
+
 ## Which file
 
-Download the file for your reader from the newest
-[VARAGH release](https://github.com/PewPewzxc/VARAGH/releases/latest):
+Download the file for your reader from the
+[VARAGH releases](https://github.com/PewPewzxc/VARAGH/releases):
 
 | Reader | File |
 |---|---|
@@ -16,76 +19,93 @@ Download the file for your reader from the newest
 | Xteink X4 Classic | `firmware-x4-classic.bin` |
 | Xteink X3 and the original X4 | `firmware-x3-x4.bin` |
 
-A file for another reader does not work. Books and other files on the SD card are kept.
-To be able to return, first read [Try VARAGH and go back](#try-varagh-and-go-back).
+A file for another reader does not work. To be able to return, read
+[Going back](#going-back) **before** you install.
 
-## The reader already runs VARAGH, CrossInk or CrossPoint
+## From VARAGH, CrossInk or CrossPoint
 
-1. Copy the file to the SD card, in any folder.
-2. Open **Settings → General → SD Card Firmware Update** (in CrossInk and CrossPoint the
-   entry may be in another settings group).
-3. Choose the file and confirm. Keep the reader charged and do not switch it off. It
-   restarts with the new version.
+1. Copy the file to the SD card.
+2. Open **Settings → Device → SD Card Firmware Update** (**Settings → General** or **System** in
+   VARAGH before 1.6.0, CrossInk and CrossPoint).
+3. Choose the file and confirm. Charge the reader first and do not switch it off. It restarts
+   with the new version.
 
-Later versions: **Settings → General → Check for Updates** downloads the newest VARAGH
-release over Wi-Fi.
+**Settings → Device → Check for Updates** does the same over Wi-Fi when the VARAGH page on GitHub has a
+newer release.
 
-## The reader still has the original Xteink firmware
+English, German and Persian menus are built in. The other menu languages are files that belong to one
+version: after an update, choose your language again in
+**Settings → Language & Dictionaries → Language**, and the reader downloads the right file.
 
-### Over USB, with the browser
+## From the original Xteink firmware
 
-The CrossPoint project's web installer also accepts other firmware files.
+You need a computer, a USB cable that carries data, and a reader on which USB installation is
+allowed. Some readers are sold with it switched off; see [below](#usb-installation-is-switched-off).
 
-1. Open [crosspointreader.com/install](https://crosspointreader.com/install) in Chrome or Edge
-   on a computer and choose your reader.
-2. Under **Advanced options** choose **Custom .bin** and select the VARAGH file. Do not pick
-   one of the listed CrossPoint versions: that installs CrossPoint, not VARAGH.
-3. Connect the reader with a USB cable that supports data, and follow the steps shown.
-4. If the old firmware still starts afterwards, install the same file a second time.
-
-### USB installation is disabled on the reader
-
-Some Xteink readers are sold with USB installation switched off.
-
-- **X3 and the original X4:** rename `firmware-x3-x4.bin` to `update.bin` and copy it to the
-  top folder of the SD card. Connect the charger, then hold Power and Up (on the X3, the top
-  left button) until the update starts.
-- **X4 Pro and X4 Classic:** see CrossPoint's
-  [other ways to install](https://crosspointreader.com/unlock). Their tools install CrossPoint
-  first; then install VARAGH from the SD card as described above.
-
-## Try VARAGH and go back
-
-1. **Before you start,** note which firmware the reader runs now, and keep its installation
-   file if you have it.
-2. **Use a spare SD card** for the test and put the original card aside. VARAGH keeps its
-   settings, reading positions and highlights in a hidden folder on the card
-   (`.crosspoint`), and other firmware may use the same folder. With a spare card your
-   original data stays untouched.
-3. **To go back to CrossInk or CrossPoint,** install its file from the SD card
-   (**Settings → General → SD Card Firmware Update**). VARAGH warns that this replaces it.
-4. **To go back to the original Xteink firmware,** open
-   [crosspointreader.com/install](https://crosspointreader.com/install), choose your reader and
-   pick **XTEINK Factory Firmware**. This needs USB installation to be possible on your reader.
-5. Put the original SD card back.
-
-## Command line
-
-For people who know `esptool`. Connect the reader over USB and write the file to `0x10000`:
+The tool is Espressif's `esptool` (Espressif makes the chip in the reader). Install
+[Python](https://www.python.org/downloads/), then in a terminal:
 
 ```sh
-pip3 install esptool
-
-# X4 Pro and X4 Classic (ESP32-S3)
-esptool.py --chip esp32s3 --port <port> --baud 921600 write_flash 0x10000 firmware-x4-pro.bin
-
-# X3 and the original X4 (ESP32-C3)
-esptool.py --chip esp32c3 --port <port> --baud 921600 write_flash 0x10000 firmware-x3-x4.bin
+pip install esptool
 ```
 
-The port is for example `COM5` on Windows, `/dev/ttyACM0` on Linux and `/dev/cu.usbmodem2101`
-on macOS. The reader has two firmware slots, and this writes the first one. If the old firmware
-still starts, it runs from the second slot: use the web installer instead.
+Connect the reader and wake it up. `esptool` finds the port and the chip by itself; if it finds more than
+one port, add `--port COM5` (Windows), `--port /dev/ttyACM0` (Linux) or
+`--port /dev/cu.usbmodem2101` (macOS), with your own number, after `esptool`.
+
+**1. Keep a copy of everything that is on the reader now.** This is your way back. It takes some minutes:
+
+```sh
+python -m esptool --baud 921600 read_flash 0x0 0x1000000 reader-backup.bin
+```
+
+The file must be exactly 16,777,216 bytes. It can hold your Wi-Fi password: do not share it.
+
+**2. Write VARAGH** (here for the X4 Pro; take the file for your reader):
+
+```sh
+python -m esptool --baud 921600 write_flash 0x10000 firmware-x4-pro.bin
+```
+
+**3. Start it.** The reader has two places for firmware, and step 2 fills the first one. This makes the
+reader start the first one:
+
+```sh
+python -m esptool --baud 921600 erase_region 0xe000 0x2000
+```
+
+Unplug the reader and restart it (press Reset, then hold Power).
+
+### USB installation is switched off
+
+- **X3 and the original X4:** rename `firmware-x3-x4.bin` to `update.bin` and copy it to the top
+  folder of the SD card. Connect the charger, then hold Power and Up (on the X3, the top left
+  button) until the update starts.
+- **X4 Pro and X4 Classic:** VARAGH has no way of its own to open such a reader. If the reader
+  already runs another community firmware that can install a `.bin` file from the SD card, use that.
+
+## Try it without risk
+
+- The [Reader Simulator](https://pewpewzxc.github.io/reader-simulator/) runs VARAGH in the browser.
+- Use a spare SD card for the first days. VARAGH keeps settings, reading positions and highlights in the
+  hidden folder `.crosspoint` on the card, and CrossInk and CrossPoint use the same folder.
+
+## Going back
+
+- **To an older VARAGH, CrossInk or CrossPoint:** copy its file to the SD card and install it with
+  **Settings → Device → SD Card Firmware Update**. The reader warns that this is another firmware. An
+  older version may not understand newer settings and then starts with its own defaults.
+- **To the original Xteink firmware:** write your own copy back. Only use a copy made on the same reader:
+
+  ```sh
+  python -m esptool --baud 921600 write_flash 0x0 reader-backup.bin
+  ```
+
+  Without a copy, ask Xteink for its firmware.
+- **If a new version does not start:** the reader returns to the version before by itself, when its
+  start program supports that. If the screen stays as it was, press Reset, then hold Power.
+
+Put your original SD card back afterwards.
 
 ## Copy books over USB
 

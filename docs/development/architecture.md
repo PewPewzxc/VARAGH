@@ -1,6 +1,6 @@
 # Architecture Overview
 
-CrossInk is firmware for the Xteink X4 and X3, built with PlatformIO targeting the ESP32-C3 microcontroller.
+VARAGH is firmware for the Xteink X4 Pro and X4 Classic (ESP32-S3 with PSRAM) and the X3 and X4 (ESP32-C3, about 110 KB of free memory), built with PlatformIO.
 
 At a high level, it is firmware that uses an activity-driven application architecture loop with persistent settings/state, SD-card-first caching, and a rendering pipeline optimized for e-ink constraints.
 
@@ -221,9 +221,3 @@ still use `scripts/build_web.py` to generate the flash-served headers.
 - e-ink refresh cost drives render/update batching choices
 - main loop responsiveness matters for input, power handling, and watchdog safety
 - background/network flows must cooperate with sleep and loop timing logic
-
-## Scope guardrails
-
-Before implementing larger ideas, check:
-
-- [CrossInk's scope document](https://github.com/uxjulia/crossink/blob/main/SCOPE.md)

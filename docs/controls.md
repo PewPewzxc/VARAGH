@@ -46,7 +46,7 @@ Note: Even though some actions assigned to the front buttons could be used globa
 ### Next Page and Previous Page Gestures
 
 On touchscreen devices, **Next Page** and **Previous Page** are in
-**Settings > Controls > Taps & Gestures**. They change page-turn gestures while
+**Settings > Buttons & Gestures > Taps & Gestures**. They change page-turn gestures while
 reading and can be configured independently. In left-to-right books, **Next
 Page** controls taps and left swipes; **Previous Page** controls taps and right
 swipes. Right-to-left EPUBs reverse the normal tap zones and horizontal swipe
@@ -78,7 +78,7 @@ rightward edge swipe from being treated as Back/Home while reading.
 ## Pinch to Resize Font
 
 On touchscreen devices with multi-touch support, enable **Pinch to Resize Font**
-in **Settings > Controls > Taps & Gestures**. While reading an EPUB or TXT
+in **Settings > Buttons & Gestures > Taps & Gestures**. While reading an EPUB or TXT
 book, move two fingers apart to increase the font or together to decrease it.
 Each completed pinch changes one available font-size step. Pinch resizing also
 requires reader touch input to be enabled. XTC pages are pre-rendered,
@@ -87,7 +87,7 @@ so this option cannot resize them.
 ## Two-finger Screen Rotation
 
 On touchscreen devices with multi-touch support, **Two-finger Screen Rotation**
-is enabled by default in **Settings > Controls > Taps & Gestures**. While
+is enabled by default in **Settings > Buttons & Gestures > Taps & Gestures**. While
 reading an EPUB or TXT book, place two fingers on the page and twist them to
 rotate the reading orientation one step, the same as changing **Reading
 Orientation** by hand. The new orientation is saved, so it survives sleep and
@@ -106,14 +106,14 @@ enabled, tap its configured top or bottom edge both to hide and to restore it.
 
 ## Two-finger Swipe Actions
 
-On touchscreen devices with multi-touch support, open **Settings > Controls >
+On touchscreen devices with multi-touch support, open **Settings > Buttons & Gestures >
 Taps & Gestures > Two-finger Swipe** to assign actions to the four swipe
 directions. During reading, place two fingers on the page and move them
 together in the configured direction. Use **Not Set** to leave a direction
 unassigned.
 
 Each action can be assigned to only one direction. If you assign an action to a
-new direction, CrossInk clears its previous direction automatically.
+new direction, VARAGH clears its previous direction automatically.
 
 Available actions depend on the device and reader:
 
@@ -132,7 +132,7 @@ actions are consumed but cannot change the pre-rendered pages.
 
 ## Edge Gestures
 
-On touchscreen devices, open **Settings > Controls > Taps & Gestures > Edge
+On touchscreen devices, open **Settings > Buttons & Gestures > Taps & Gestures > Edge
 Gestures**. Assign actions separately to **Left Edge Up**, **Left Edge Down**,
 **Right Edge Up**, and **Right Edge Down**. Start with one finger close to the
 chosen screen edge and slide vertically while staying along that edge. All four
@@ -147,7 +147,7 @@ finger. XTC pages cannot be resized or use the EPUB chapter actions.
 
 ## Side Button Actions
 
-Open **Settings > Controls > Side Buttons** to assign a **Short-press Action**
+Open **Settings > Buttons & Gestures > Side Buttons** to assign a **Short-press Action**
 and **Long-press Action** independently to **Left/Up** and **Right/Down**.
 These actions apply while reading. A short action runs on release; a configured
 long action runs after a hold of about **0.7 seconds**, without also running
@@ -220,7 +220,7 @@ supported.
 
 ## Power + Up Shortcut
 
-The **Power + Up** shortcut runs the action selected in **Settings > Controls >
+The **Power + Up** shortcut runs the action selected in **Settings > Buttons & Gestures >
 Power Button > Power + Up**. It is disabled by default. Press the **Power** and **Volume Up**
 buttons together to trigger it, then release both buttons before using another
 shortcut.
@@ -231,7 +231,7 @@ shortcut is unchanged.
 
 ## Home Key: Back and Home (X4 Pro)
 
-In **Settings > Controls > Home Button**, the tap, double-tap and long-press
+In **Settings > Buttons & Gestures > Home Button**, the tap, double-tap and long-press
 actions of the Home key each offer **Back** and **Home** as separate choices:
 
 - **Back** goes one step back; from a book it returns to the Home screen. This
@@ -242,7 +242,7 @@ actions of the Home key each offer **Back** and **Home** as separate choices:
 
 ## Quick Actions Triggers
 
-In **Settings > Quick Actions**, assign the menu to one shortcut. Available
+In **Settings > Buttons & Gestures > Quick Actions**, assign the menu to one shortcut. Available
 triggers include short- or long-press Power, **Power + Up**, and on X4 Pro,
 **Tap Home**, **Long-Press Home**, or **Double Tap Home**. Selecting a trigger
 there replaces any previous Quick Actions trigger; it does not change the five
@@ -269,10 +269,10 @@ pause while Quick Lock is active.
 
 When a shortcut is mapped to **Footnotes**, it opens the page-reference selector
 (or a list fallback) while reading. If the current page has only one footnote,
-CrossInk opens that referenced page directly.
+VARAGH opens that referenced page directly.
 
 The **Quick-return from Footnotes** setting controls whether the Power button
 acts like Back after opening a footnote page. It appears under **Settings >
-Controls > Power Button** only after assigning **Footnotes** to Power short/long
+Buttons & Gestures > Power Button** only after assigning **Footnotes** to Power short/long
 press or Back/Menu long press. See [Footnote Navigation](./user-guide.md#footnote-navigation)
 for selecting references on the page.

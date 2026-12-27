@@ -1,6 +1,6 @@
 # Web Server Guide
 
-This guide explains how to use CrossInk's built-in web server for file
+This guide explains how to use VARAGH's built-in web server for file
 transfer, device settings, Wi-Fi/OPDS management, and SD-card font management.
 
 ## Overview
@@ -136,7 +136,7 @@ The Fonts page lists installed SD-card font families and lets you upload
 the font family name, filename, and `.cpfont` magic bytes before accepting the
 upload.
 
-Installed fonts appear in **Settings > Reader > Font Options > Font Family**
+Installed fonts appear in **Settings > Reading > Font & Size > Font Family**
 after the font registry refreshes.
 
 ## Security Notes

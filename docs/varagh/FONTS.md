@@ -3,7 +3,7 @@
 ## Which font to use
 
 Select **NotoVazir** as the reader font:
-**Settings → Reader → Font Options → Font Family → NotoVazir.**
+**Settings → Reading → Font & Size → Font Family → NotoVazir.**
 
 NotoVazir has every letter VARAGH needs in one font: English and German
 (Noto Serif), Persian and Arabic (Vazirmatn), IPA pronunciation letters and

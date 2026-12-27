@@ -5,7 +5,7 @@ nav_order: 16
 
 # Data Cache
 
-CrossInk caches data aggressively on the SD card to minimize RAM use. The ESP32-C3 has about 380 KB of usable RAM, so rebuilding every book structure in memory on every open would be too expensive.
+VARAGH caches data aggressively on the SD card to minimize RAM use. The ESP32-C3 has about 380 KB of usable RAM, so rebuilding every book structure in memory on every open would be too expensive.
 
 The main data directory is `.crosspoint` on the SD card. It stores render caches and persistent user/device data.
 
@@ -16,7 +16,7 @@ The main data directory is `.crosspoint` on the SD card. It stores render caches
 ├── global_stats.bin        # All-time reading stats, including total books read
 ├── global_stats.bin.bak    # Backup used if the main global stats file is corrupt
 ├── synced_stats/           # Stats snapshots received from other readers
-├── crossink-settings.json  # CrossInk device settings
+├── crossink-settings.json  # VARAGH device settings
 ├── settings.json           # Legacy settings fallback, if present
 ├── settings.bin.bak        # Legacy binary settings file after migration, if present
 ├── state.json              # Last-opened book and sleep/session state
@@ -59,24 +59,24 @@ Deleting the entire `.crosspoint` directory resets caches, settings, saved netwo
 
 To clear EPUB/XTC render caches from the device UI without deleting settings or global stats, use:
 
-**Settings > System > Files & Cache > Clear Reading Cache**
+**Settings > Device > Clear Reading Cache**
 
 ## Book Moves And Cache Identity
 
-Cache folders are path-based. Moving a book file can create a new cache directory, so the moved copy may start with fresh reading progress unless the firmware migrates the cache for that move. CrossInk migrates cache and bookmark data for the built-in move-to-Read flow and related file-browser move actions.
+Cache folders are path-based. Moving a book file can create a new cache directory, so the moved copy may start with fresh reading progress unless the firmware migrates the cache for that move. VARAGH migrates cache and bookmark data for the built-in move-to-Read flow and related file-browser move actions.
 
 EPUB reader font, page layout, styling, and reading-aid settings normally come from the global Reader settings. Changes made inside an EPUB override only the fields whose values differ from the global defaults; the other fields continue to inherit later global changes. EPUB render mode is stored separately per book so a problematic title can be switched to Balanced or Light rendering from the File Browser or Library long-press menus before opening it. Older full-snapshot book overrides retain their original behavior until reset or edited again.
 
 EPUB clippings and highlights live outside the EPUB render-cache folder in
 `/.crosspoint/clippings/`. Each book gets a binary clipping file named from the
 book type and the CRC32 of the book path. The same clipping record powers the
-in-reader highlight, the clipping list, and jump-back behavior. CrossInk also
+in-reader highlight, the clipping list, and jump-back behavior. VARAGH also
 appends a Kindle-style text export to `/My Clippings.txt` on the SD-card root;
 that export is human-readable and append-only, so deleting a clipping in the UI
 removes the in-app saved clipping but does not rewrite old text already exported
 to `/My Clippings.txt`.
 
-Cache data is cleared by supported CrossInk delete/move flows. If you remove or rename books outside CrossInk by editing the SD card directly, old cache folders may remain until you clear reading cache.
+Cache data is cleared by supported VARAGH delete/move flows. If you remove or rename books outside VARAGH by editing the SD card directly, old cache folders may remain until you clear reading cache.
 
 All-time reading stats can also be backed up outside `.crosspoint` in:
 

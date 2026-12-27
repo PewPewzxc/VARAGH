@@ -33,13 +33,17 @@ It is a fork of [CrossInk](https://github.com/uxjulia/crossink), itself a fork o
 [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader); all of
 their features are kept.
 
+> **The project is finished.** 1.6.0 is the last planned version. Nobody will add features, fix
+> bugs or answer reports any more. What is here stays free to use, copy and carry on
+> ([how](CONTRIBUTING.md)).
+
 > VARAGH is an independent community project, not affiliated with or endorsed by
 > Xteink, CrossInk or CrossPoint.
 
 **Contents:** [Why VARAGH](#why-varagh) · [Try it first](#try-it-first) ·
-[New in 1.3.1](#new-in-131-lion-) · [Version history](#version-history) ·
+[New in 1.6.0](#new-in-160) · [Version history](#version-history) ·
 [Install](#install) · [Build from source](#build-from-source) ·
-[Contributing](#contributing) · [Support](#support) · [Credits](#credits-and-licences)
+[Carrying it on](#carrying-it-on) · [Support](#support) · [Credits](#credits-and-licences)
 
 ## Why VARAGH
 
@@ -58,8 +62,8 @@ the following, release by release since 1.0.0.
   dictionaries and flashcards.
 - **Font fallback:** books that need Arabic script switch to a font that covers it;
   downloaded fonts borrow the Persian letters they lack.
-- **Menus in 29 languages:** English and Deutsch built in; Persian and 26 more as
-  small downloads.
+- **Menus in 29 languages:** English, German and Persian built in; 26 more as small
+  downloads.
 - **Keyboards:** a Persian layout and Caps Lock.
 
 ### Dictionaries and word lookup
@@ -104,7 +108,7 @@ the following, release by release since 1.0.0.
 
 ### Screen, light and controls
 
-- **Settings in eight groups** with an icon and a short description each.
+- **Settings in nine groups** with an icon and a short description each.
 - **Control Center:** swipe down for light and warmth with exact 1 % steps and
   eight buttons you choose (X4 Pro).
 - **Night light:** a second brightness and warmth from evening to morning (X4 Pro).
@@ -133,7 +137,7 @@ the following, release by release since 1.0.0.
 
 - **Three readers:** the X4 Pro with touch and front light; the X4 Classic and X3
   with every feature on the buttons.
-- **Safe updates:** Check for Updates installs the newest VARAGH release, and the
+- **Safe updates:** a new version is read back and compared before it starts, and the
   reader warns before a firmware from another project replaces it.
 
 <table>
@@ -157,46 +161,33 @@ The **[Reader Simulator](https://pewpewzxc.github.io/reader-simulator/)** runs
 VARAGH in your web browser, on an X4 Pro, X4 Classic or X3 screen, with no reader
 needed. Open your own books in it, try the dictionary and the apps, then decide.
 
-## New in 1.3.1 "Lion" 🦁
+## New in 1.6.0
 
-1.3.2 is a fix release on top of 1.3.1: Settings on Home works with the buttons again on the
-X4 Classic and X3, and menu-language downloads work on the X4 Pro and X4 Classic.
+- **Faster:** page turns, opening a book, chapter jumps and the menus.
+- **A new, calmer design** for Home, the menus, the reader menu and Settings, with one
+  look everywhere and Persian menus built in.
+- **Find in Book**, **Pop-Up Footnotes**, **Try Other Dictionaries**, **Letter Spacing**,
+  **Text Darkness** and a file of all looked-up words for a spreadsheet or Anki.
+- **Safer:** settings, reading positions and saved games survive a power cut while they are
+  being saved.
 
-- **Persian, German and pronunciations built in** on every reader: no font to
-  copy to the SD card any more, and downloaded fonts such as Bitter borrow the
-  Persian letters they lack.
-- **Focus Reading in Persian:** the start of every Persian word is bold, as in English.
-- **Settings is a list of eight groups** with an icon and a short line each.
-- **Books look like books:** drop caps, CSS text and heading sizes, bordered and
-  lightly shaded boxes, and line breaks after dashes.
-- **Bluetooth page turner:** pair a remote and map its buttons.
-- **Faster picture pages:** the next page's pictures are prepared while you read.
-- **Sudoku:** an answer check, Expert and Master levels, a daily puzzle,
-  explaining hints and nine switches in its settings.
-- A **clock that stays right**: it is set on every
-  Wi-Fi connect, with an Automatic Time Zone and an optional Live Clock.
+The [changelog](CHANGELOG.md) has the full list.
 
 <table>
   <tr>
-    <td align="center" width="33%"><img src="docs/images/varagh/v1.3.1/settings-groups.png" width="250" alt="Settings as eight groups with icons and descriptions"><br><b>Settings in groups</b></td>
     <td align="center" width="33%"><img src="docs/images/varagh/v1.3.1/drop-cap.png" width="250" alt="A chapter opening with a large drop cap over three lines"><br><b>Drop caps</b></td>
-    <td align="center" width="33%"><img src="docs/images/varagh/v1.3.1/box.png" width="250" alt="A tip in a bordered box with a light grey background"><br><b>Boxes</b></td>
-  </tr>
-  <tr>
     <td align="center" width="33%"><img src="docs/images/varagh/v1.3.1/table.png" width="250" alt="A table with English, German and Persian words"><br><b>Tables</b></td>
     <td align="center" width="33%"><img src="docs/images/varagh/v1.3.1/picture.png" width="250" alt="A lake at dawn drawn in smooth greys"><br><b>Pictures</b></td>
-    <td align="center" width="33%"><img src="docs/images/varagh/v1.3.1/flashcard-back-ipa.png" width="250" alt="The back of a flashcard for Häuser with its pronunciation"><br><b>Pronunciations everywhere</b></td>
   </tr>
 </table>
 
-<sub>Screens captured from the 1.3.1 firmware running in the Reader Simulator.</sub>
-
-See the [changelog](CHANGELOG.md) for everything.
+<sub>The pictures on this page show versions 1.1.0 to 1.3.1; menus look different in 1.6.0.</sub>
 
 ## Version history
 
 | Version | Date | What it added |
 |---|---|---|
+| **1.6.0** | last version | Faster page turns, book opening and menus, a new design, Persian menus built in, everything prepared as 1.5.0 (which was never released) |
 | **1.4.0 "Cheetah"** (pre-release) | 2026-11-12 | AirDrop from iPhone, iPad and Mac on the X4 Pro and X4 Classic, the word-select "Memory error" fixed, firmware about 890 KB smaller (Bitter and six hyphenation tables become card downloads via Download Extra Files) |
 | **1.3.2 "Lion"** | 2026-11-03 | Settings on Home reachable with the buttons again on the X4 Classic and X3, menu-language downloads fixed on the X4 Pro and X4 Classic, one shared set of language packs |
 | **1.3.1 "Lion"** | 2026-11-03 | Persian, German and pronunciations built in on every reader, Persian Focus Reading, Settings in groups, drop caps, boxes and text sizes, Bluetooth page turner, faster picture pages, Sudoku answer check, levels, daily puzzle and explaining hints, clock sync and Live Clock |
@@ -335,19 +326,21 @@ Every change, version by version: **[CHANGELOG.md](CHANGELOG.md)**.
 
 ## Install
 
-1. Download the file for your reader from the latest
-   [release](https://github.com/PewPewzxc/VARAGH/releases/latest): `firmware-x4-pro.bin`,
+1. Download the file for your reader from the
+   [releases](https://github.com/PewPewzxc/VARAGH/releases): `firmware-x4-pro.bin`,
    `firmware-x4-classic.bin`, or `firmware-x3-x4.bin` (X3 and the original X4).
-   Copy it to the SD card and
-   flash it from **Settings → General → SD Card Firmware Update**
-   (coming from the original Xteink firmware, see the
-   [installation guide](docs/installation.md) first).
-2. That is all: English, German and Persian books and pronunciations work with
-   the built-in fonts.
-3. Optional: a German → English dictionary, see [Dictionaries](docs/varagh/DICTIONARIES.md).
-4. Optional: NotoVazir, a different look for Persian. Copy the `.fonts/NotoVazir`
-   folder of `varagh-sd-card-*.zip` from the release to `/.fonts/NotoVazir/` on the
-   SD card and select **Settings → Reader → Font Options → Font Family → NotoVazir**.
+2. On a reader with VARAGH, CrossInk or CrossPoint: copy it to the SD card and choose
+   **Settings → Device → SD Card Firmware Update**.
+   On a reader with the original Xteink firmware: follow the
+   [installation guide](docs/installation.md), which also says how to go back.
+3. That is all: English, German and Persian menus, books and pronunciations work with an
+   empty SD card.
+4. Optional: a German → English dictionary, see [Dictionaries](docs/varagh/DICTIONARIES.md);
+   more fonts, see [Fonts](docs/varagh/FONTS.md).
+
+**Updating:** **Settings → Device → Check for Updates** installs a newer VARAGH release if there is
+one. **Going back** to an older version works like installing: choose its file from the SD card.
+Only install firmware made for your reader.
 
 ### Readers without touch
 
@@ -363,13 +356,8 @@ On the X4 Classic and X3 the apps are played with a frame that the direction
 buttons move and Confirm taps. In Look Up Word, hold Confirm, add words with
 Left/Right and press Confirm for Look Up, Highlight or Add to. Not available there:
 Control Center, front light, night light, Tap to Look Up and selection handles.
-The X3/X4 firmware has English and German menus built in; other menu languages
-are picked in Settings → Language and download over Wi-Fi, or copy the
-`languages` folder of `varagh-v1.3.2-languages.zip` (the same for every reader) to the SD card.
-
-**Updating:** Settings → General → Check for Updates installs the newest VARAGH
-release (from 1.0.0, update from the SD card once). Only install VARAGH firmware:
-a CrossInk or CrossPoint release replaces VARAGH, and the reader warns you first.
+Menu languages other than English, German and Persian are picked in
+**Settings → Language & Dictionaries → Language** and download over Wi-Fi.
 
 ## Build from source
 
@@ -383,26 +371,21 @@ pio run -e default      # X3 and the original X4
 ```
 
 The firmware is written to `.pio/build/<env>/` (`firmware-x4-pro.bin`,
-`firmware-x4-classic.bin`, `firmware-x3-x4.bin`). The `default` build also writes
-the menu-language packs to `.pio/lang-packs/default/`.
-Developer notes: [docs/development](docs/development),
-[keeping up with CrossInk](docs/varagh/UPSTREAM-SYNC.md).
+`firmware-x4-classic.bin`, `firmware-x3-x4.bin`). What you need first, and one setting without
+which the build hangs on Windows: [Getting started](docs/development/getting-started.md).
 
-## Contributing
+## Carrying it on
 
-Bug reports, ideas and pull requests are welcome. Please read
-[CONTRIBUTING.md](CONTRIBUTING.md) first. Ideas and questions go to
-[Discussions](https://github.com/PewPewzxc/VARAGH/discussions); bugs go to
-[Issues](https://github.com/PewPewzxc/VARAGH/issues/new/choose).
+VARAGH is no longer maintained, but the licence lets you copy, change and publish it.
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to start. Other readers may answer questions in the
+[Discussions](https://github.com/PewPewzxc/VARAGH/discussions).
 
 ## Support
 
-VARAGH is free and made in spare time. If it makes your reading better, you can
-say thanks with a coffee:
+VARAGH is free and was made in spare time. If it makes your reading better, you can
+say thanks with a coffee (it does not buy new versions or help):
 
 <a href="https://buymeacoffee.com/PewPewzxc"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" height="50" alt="Buy Me a Coffee"></a>
-
-A ⭐ on GitHub helps other readers find the project too.
 
 ## Credits and licences
 
