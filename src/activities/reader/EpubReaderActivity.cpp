@@ -7659,7 +7659,8 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   const bool preparedGray = usePrepared && preparedPage.planesNeeded == PREPARED_PLANES;
   if (EpubGrayscale::runTiledGrayscalePass(renderer, *page, fontId, orientedMarginLeft, orientedMarginTop,
                                            foregroundBlack, needsTextGrayscale, needsImageGrayscale,
-                                           grayscaleStripScratch.get(), grayscaleStripScratchSize, overlapRefresh || singleRefresh,
+                                           grayscaleStripScratch.get(), grayscaleStripScratchSize,
+                                           overlapRefresh || singleRefresh,
                                            preparedGray ? preparedPage.planes[1].get() : nullptr,
                                            preparedGray ? preparedPage.planes[2].get() : nullptr)) {
     return true;
@@ -8407,8 +8408,12 @@ void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool s
     // A note's own link back leads to the chapter itself, not to a footnote view of it.
     const bool backToOrigin =
         fromFootnote && readingPlaces.hasLink() && readingPlaces.newestLink().spineIndex == targetSpineIndex;
-    const bool useFootnotePreview = saveReturnPosition && !backToOrigin && !chapterDestination && !anchor.empty() &&
-                                    (preferFootnotePreview || shouldUseFootnotePreview(targetSpineIndex, anchor));
+    // Not every inline id is in the page index: a preview finds the note where a jump would open the chapter start.
+    const bool unknownPlace =
+        !fromFootnote && targetSpineIndex == currentSpineIndex && section && !section->findAnchor(anchor);
+    const bool useFootnotePreview =
+        saveReturnPosition && !backToOrigin && !chapterDestination && !anchor.empty() &&
+        (preferFootnotePreview || unknownPlace || shouldUseFootnotePreview(targetSpineIndex, anchor));
     if (!saveReturnPosition) {
       beginJump();
     } else {
