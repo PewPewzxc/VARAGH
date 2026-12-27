@@ -129,39 +129,6 @@ bool wifiStatusIsConnectionFailure(const wl_status_t status) {
 #endif
 }
 
-const char* wifiAuthName(const int authMode) {
-  switch (authMode) {
-    case WIFI_AUTH_OPEN:
-      return "OPEN";
-#ifndef SIMULATOR
-    case WIFI_AUTH_WEP:
-      return "WEP";
-    case WIFI_AUTH_WPA_PSK:
-      return "WPA_PSK";
-#endif
-    case WIFI_AUTH_WPA2_PSK:
-      return "WPA2_PSK";
-#ifndef SIMULATOR
-    case WIFI_AUTH_WPA_WPA2_PSK:
-      return "WPA_WPA2_PSK";
-    case WIFI_AUTH_WPA2_ENTERPRISE:
-      return "WPA2_ENTERPRISE";
-    case WIFI_AUTH_WPA3_PSK:
-      return "WPA3_PSK";
-    case WIFI_AUTH_WPA2_WPA3_PSK:
-      return "WPA2_WPA3_PSK";
-    case WIFI_AUTH_WAPI_PSK:
-      return "WAPI_PSK";
-    case WIFI_AUTH_OWE:
-      return "OWE";
-    case WIFI_AUTH_WPA3_ENT_192:
-      return "WPA3_ENT_192";
-#endif
-    default:
-      return "UNKNOWN";
-  }
-}
-
 }  // namespace
 
 WifiSelectionActivity::WifiSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,

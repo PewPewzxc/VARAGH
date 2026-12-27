@@ -1474,10 +1474,6 @@ void setup() {
   }
 
   gpio.begin();
-  // Sticky shares Confirm and Power on one GPIO. Emit Power first so the
-  // configured shortcut wins; MappedInputManager mirrors it back to Confirm
-  // only on screens that explicitly allow the fallback.
-  gpio.setSharedConfirmPowerShortPressEmitsPower(true);
   powerManager.begin();
 
   const auto wakeupReason = gpio.getWakeupReason();
@@ -1498,7 +1494,7 @@ void setup() {
   const auto recoveryButton = (BoardConfig::isX4Pro() || CROSSINK_APP_DEVICE_X4CLASSIC)
                                   ? MappedInputManager::Button::Down
                                   : MappedInputManager::Button::Up;
-  const bool recoveryFirmwareMode = wakeupReason == HalGPIO::WakeupReason::PowerButton && !BoardConfig::isPaperMono() &&
+  const bool recoveryFirmwareMode = wakeupReason == HalGPIO::WakeupReason::PowerButton &&
                                     mappedInputManager.isPressed(recoveryButton);
 #else
   const bool recoveryFirmwareMode = false;

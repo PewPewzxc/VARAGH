@@ -416,7 +416,6 @@ class ChapterHtmlSlimParser {
 
   ~ChapterHtmlSlimParser();
   uint32_t getVisibleTextLength() const { return visibleTextOffset; }
-  bool parseAndBuildPages();
   bool beginParse();
   ParseStatus parseStep();
   bool finishParse();  // flush the trailing page and tear down; returns true

@@ -33,15 +33,9 @@ void xorTransform(std::string& data, const uint8_t* key, size_t keyLen);
 // Obfuscate a plaintext string: XOR with hardware key, then base64-encode for JSON storage
 String obfuscateToBase64(const std::string& plaintext);
 
-// Decode base64 and de-obfuscate back to plaintext.
-// Returns empty string on invalid input; sets *ok to false if decode or validation fails.
-std::string deobfuscateFromBase64(const char* encoded, bool* ok = nullptr);
 std::string deobfuscateFromBase64(const char* encoded, DecodeStatus* status);
 // Rejects oversized plaintext before returning it to a credential/settings
 // store, and bounds the decoded payload allocation for corrupted input.
 std::string deobfuscateFromBase64(const char* encoded, size_t maxPlaintextLength, DecodeStatus* status);
-
-// Self-test: verifies round-trip obfuscation with hardware key. Logs PASS/FAIL.
-void selfTest();
 
 }  // namespace obfuscation

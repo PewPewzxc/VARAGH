@@ -151,15 +151,6 @@ TEST(Utf8ComposeNfcInPlace, PreservesMalformedAndTruncatedBytes) {
   EXPECT_STREQ(buffer, "\xFF\xC3\xA9\xE1\x84");
 }
 
-TEST(Utf8CjkWordCharacter, AcceptsLettersAndRejectsStandalonePunctuation) {
-  EXPECT_TRUE(utf8IsCjkWordCharacter(0xAC00));   // 가 (Hangul syllable)
-  EXPECT_TRUE(utf8IsCjkWordCharacter(0x4E00));   // 一 (CJK ideograph)
-  EXPECT_TRUE(utf8IsCjkWordCharacter(0x3042));   // あ (Hiragana)
-  EXPECT_TRUE(utf8IsCjkWordCharacter(0xFF21));   // Ａ (fullwidth Latin uppercase)
-  EXPECT_FALSE(utf8IsCjkWordCharacter(0x3002));  // 。 (ideographic full stop)
-  EXPECT_FALSE(utf8IsCjkWordCharacter(0xFF0C));  // ， (fullwidth comma)
-}
-
 TEST(Utf8LookupWord, RecognizesNonLatinScripts) {
   EXPECT_TRUE(utf8ContainsLookupCharacter("\xE4\xB8\xAD\xE6\x96\x87"));                          // Chinese
   EXPECT_TRUE(utf8ContainsLookupCharacter("\xD0\x9F\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82"));  // Russian

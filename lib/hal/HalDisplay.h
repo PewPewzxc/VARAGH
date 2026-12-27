@@ -40,8 +40,6 @@ class HalDisplay {
   void clearScreen(uint8_t color = 0xFF) const;
   void drawImage(const uint8_t* imageData, uint16_t x, uint16_t y, uint16_t w, uint16_t h,
                  bool fromProgmem = false) const;
-  void drawImageTransparent(const uint8_t* imageData, uint16_t x, uint16_t y, uint16_t w, uint16_t h,
-                            bool fromProgmem = false) const;
 
   void displayBuffer(RefreshMode mode = RefreshMode::FAST_REFRESH, bool turnOffScreen = false);
   // While on, a fast displayBuffer() never waits for the panel, so touches are read and the next
@@ -62,13 +60,9 @@ class HalDisplay {
   void displayBufferAsync(RefreshMode mode = RefreshMode::FAST_REFRESH);
   // Block until a pending deferred refresh, and a frame waiting behind it, completes (no-op when none is).
   void waitRefreshComplete();
-  // True when displayBufferAsync() genuinely overlaps (panel driver defers);
-  // false where it falls back to a blocking refresh.
-  bool supportsAsyncRefresh() const;
   // True when the normal async refresh is equivalent to the panel's grayscale
   // base pass. X3 has a dedicated grayscale waveform and must stay blocking.
   bool supportsAsyncGrayscaleBase() const;
-  void refreshDisplay(RefreshMode mode = RefreshMode::FAST_REFRESH, bool turnOffScreen = false);
   bool isInverted() const;
 
   // True while a book page is presented: X4 Pro / X4 Classic panels then draw
@@ -97,11 +91,10 @@ class HalDisplay {
   void returnFrameBufferStorage();
 
   // X3 grayscale preconditioning (OEM "AA-pre-BW(mid)" settle pass), windowed
-  // to the gray region in physical panel coordinates (no-arg = full frame).
+  // to the full frame.
   // Call after the BW base frame is displayed and before the grayscale planes
   // are written; no-op on X4. See EInkDisplay::preconditionGrayscale.
   void preconditionGrayscale();
-  void preconditionGrayscale(uint16_t x, uint16_t y, uint16_t w, uint16_t h);
 
   // Display the framebuffer as the base frame for a grayscale overlay that
   // follows. X3 uses the OEM differential base waveform ("AA-pre-BW(mid)");
@@ -111,7 +104,6 @@ class HalDisplay {
   // base instead of ghosting through the differential waveform.
   void displayGrayscaleBase(RefreshMode fallback = HALF_REFRESH, bool turnOffScreen = false);
 
-  void copyGrayscaleBuffers(const uint8_t* lsbBuffer, const uint8_t* msbBuffer);
   void copyGrayscaleLsbBuffers(const uint8_t* lsbBuffer);
   void copyGrayscaleMsbBuffers(const uint8_t* msbBuffer);
   void cleanupGrayscaleBuffers(const uint8_t* bwBuffer);

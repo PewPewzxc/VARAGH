@@ -59,7 +59,6 @@ class Xtc {
   bool hasChapters() const;
   size_t getChapterCount() const;
   size_t getChapters(size_t firstIndex, xtc::ChapterInfo* chapters, size_t capacity) const;
-  bool getChapter(size_t index, xtc::ChapterInfo& chapter) const;
   bool getChapterForPage(uint32_t page, xtc::ChapterInfo& chapter, size_t* chapterIndex = nullptr) const;
 
   // Cover image support (for sleep screen)
@@ -83,11 +82,6 @@ class Xtc {
    * @note Preferred overload for exact cache-key control. Existing files are reused.
    */
   std::string getThumbBmpPath(uint16_t width, uint16_t height) const;
-  /**
-   * Generates the default thumbnail in cache.
-   * @return true when the cached thumbnail exists or was written successfully; false on load/write/decode failure.
-   */
-  bool generateThumbBmp() const;
   /**
    * Generates a thumbnail in cache, preserving the original page aspect ratio.
    * @param height Target thumbnail height in pixels.

@@ -155,9 +155,6 @@ class Epub {
   bool generateCoverBmp(bool cropped = false, const GfxRenderer* renderer = nullptr, int readerFontId = 0,
                         bool imageLevels = false) const;
   std::string getThumbBmpPath() const;
-  // Deprecated compatibility wrapper; forwards to getThumbBmpPath(0, height).
-  [[deprecated("use getThumbBmpPath(int width, int height)")]]
-  std::string getThumbBmpPath(int height) const;
   // Returns the thumbnail cache path. width <= 0 derives the default 3:5
   // (width:height) thumbnail width from height; height <= 0 uses the default
   // thumbnail height.
@@ -165,16 +162,12 @@ class Epub {
   // Returns a Minimal-style adaptive thumbnail path. Normal cover ratios fill
   // the requested box; unusual ratios are contained inside the box.
   std::string getAdaptiveThumbBmpPath(int width, int height) const;
-  // Deprecated compatibility wrapper; forwards to generateThumbBmp(0, height).
-  [[deprecated("use generateThumbBmp(int width, int height)")]]
-  bool generateThumbBmp(int height, const GfxRenderer* renderer = nullptr, int readerFontId = 0) const;
   // Writes a thumbnail BMP to cache. width <= 0 derives the default 3:5
   // (width:height) thumbnail width from height; height <= 0 uses the default
   // thumbnail height.
   // Returns false on missing cache/cover, unsupported image format, or conversion failure.
   bool generateThumbBmp(int width, int height, const GfxRenderer* renderer = nullptr, int readerFontId = 0) const;
   // Generate a Home thumbnail from the EPUB cover without building reader pages or indexes.
-  bool generateThumbBmpFromSource(int height, const GfxRenderer* renderer = nullptr, int readerFontId = 0);
   bool generateThumbBmpFromSource(int width, int height, const GfxRenderer* renderer = nullptr, int readerFontId = 0);
   // Writes a thumbnail that can either crop-to-fill or contain unusual cover
   // ratios, depending on the source image dimensions.
@@ -195,14 +188,12 @@ class Epub {
   BookMetadataCache::TocEntry getTocItem(int tocIndex) const;
   int getSpineItemsCount() const;
   int getTocItemsCount() const;
-  int getSpineIndexForTocIndex(int tocIndex) const;
   int getTocIndexForSpineIndex(int spineIndex) const;
   bool isNavigationDocumentSpine(int spineIndex, bool* scanSucceeded = nullptr) const;
   size_t getCumulativeSpineItemSize(int spineIndex) const;
   int getSpineIndexForTextReference() const;
 
   size_t getBookSize() const;
-  bool hasXLocations() const { return xLocationsLoaded; }
   bool hasStablePageNumbers() const;
   uint32_t getReferencePageCount() const { return hasStablePageNumbers() ? totalReferencePages : 0; }
   float calculateSizeProgress(int currentSpineIndex, float currentSpineRead) const;
@@ -211,7 +202,6 @@ class Epub {
   bool resolveLocationPercentToSpineProgress(float percent, int& spineIndex, float& spineProgress) const;
   bool resolveReferencePage(int currentSpineIndex, float currentSpineRead, uint32_t& currentPage,
                             uint32_t& pageCount) const;
-  bool resolveReferencePageToSpineProgress(uint32_t page, int& spineIndex, float& spineProgress) const;
   bool resolveReferencePageTarget(uint32_t page, int& spineIndex, float& spineProgress, uint32_t& spineUnitOffset,
                                   uint32_t& spineUnitCount, bool& usesCharacters) const;
   bool resolveChapterGroupRange(int currentSpineIndex, int& firstSpineIndex, int& lastSpineIndex) const;

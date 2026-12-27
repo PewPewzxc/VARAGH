@@ -13,24 +13,6 @@
 #define CROSSINK_BOARD_NAME "x4c"
 #elif FREEINK_DEVICE_X4 || FREEINK_DEVICE_X3
 #define CROSSINK_BOARD_NAME "x4"
-#elif FREEINK_DEVICE_STICKY
-#define CROSSINK_BOARD_NAME "sticky"
-#elif FREEINK_DEVICE_PAPERMONO
-#define CROSSINK_BOARD_NAME "papermono"
-#elif FREEINK_DEVICE_M5PAPER
-#define CROSSINK_BOARD_NAME "m5paper"
-#elif FREEINK_DEVICE_LILYGO
-#define CROSSINK_BOARD_NAME "lilygo"
-#elif FREEINK_DEVICE_M5
-#define CROSSINK_BOARD_NAME "m5"
-#elif FREEINK_DEVICE_MURPHY
-#define CROSSINK_BOARD_NAME "murphy"
-#elif FREEINK_DEVICE_MURPHY_M4
-#define CROSSINK_BOARD_NAME "murphy-m4"
-#elif FREEINK_DEVICE_DELINK
-#define CROSSINK_BOARD_NAME "delink"
-#elif FREEINK_DEVICE_PAPERS3
-#define CROSSINK_BOARD_NAME "papers3"
 #else
 #error "FirmwareBoardTag: no FREEINK_DEVICE_* flag set; cannot derive board name"
 #endif

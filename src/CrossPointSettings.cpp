@@ -256,7 +256,6 @@ const char* CrossPointSettings::getDefaultDeviceName() {
 #if (defined(FREEINK_DEVICE_X4CLASSIC) && FREEINK_DEVICE_X4CLASSIC) || defined(SIMULATOR_DEVICE_X4_CLASSIC)
   return "X4 Classic";
 #endif
-  if (BoardConfig::isSticky()) return "Sticky";
   if (BoardConfig::isX4Pro()) return "VARAGH X4 Pro";
   if (gpio.deviceIsX3()) return "VARAGH X3";
   if (gpio.deviceIsX4()) return "VARAGH X4";
@@ -1283,16 +1282,6 @@ uint8_t CrossPointSettings::getActiveReaderFontSizeCount() {
   return static_cast<uint8_t>(std::count_if(std::begin(READER_FONT_SIZE_STORAGE_ORDER),
                                             std::end(READER_FONT_SIZE_STORAGE_ORDER),
                                             [](const FONT_SIZE size) { return isReaderFontSizeAvailable(size); }));
-}
-
-uint8_t CrossPointSettings::getStoredReaderFontSize(const FONT_SIZE size) {
-  uint8_t stored = 0;
-  for (const FONT_SIZE activeSize : READER_FONT_SIZE_STORAGE_ORDER) {
-    if (!isReaderFontSizeAvailable(activeSize)) continue;
-    if (size == activeSize) return stored;
-    stored++;
-  }
-  return INVALID_READER_FONT_SIZE;
 }
 
 uint8_t CrossPointSettings::getReaderFontPointSize(const FONT_SIZE size) {

@@ -12,8 +12,6 @@ TEST_F(MemoryPoolPolicyTest, OverflowAndFragmentationCannotAdmitOperation) {
   EXPECT_FALSE(admits({SIZE_MAX, SIZE_MAX, SIZE_MAX}, {SIZE_MAX, 1, 1}));
   EXPECT_TRUE(admits({SIZE_MAX, SIZE_MAX, SIZE_MAX}, {SIZE_MAX, SIZE_MAX, 0}));
   EXPECT_FALSE(admits({1000, 1000, 10}, {100, 100, 0}));
-  EXPECT_FALSE(admitsOperation({20, 20, 20}, {1000, 1000, 1000}, {21, 1, 0}, {0, 0, 0}));
-  EXPECT_FALSE(admitsOperation({1000, 1000, 1000}, {20, 20, 20}, {0, 0, 0}, {21, 1, 0}));
 }
 TEST_F(MemoryPoolPolicyTest, ExplicitPoolsAndCorrectDeallocation) {
   fakeheap::defaultExternal = true;

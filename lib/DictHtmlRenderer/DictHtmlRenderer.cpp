@@ -210,9 +210,6 @@ void DictHtmlRenderer::reset() {
     parser = XML_ParserCreate(nullptr);
   }
 
-#ifdef DICT_HTML_RENDERER_TRACK_UNKNOWN
-  unknownTagCount = 0;
-#endif
 }
 
 // ---------------------------------------------------------------------------
@@ -302,10 +299,6 @@ void XMLCALL DictHtmlRenderer::onStart(void* ud, const XML_Char* name, const XML
   entry.action = action;
   entry.savedFmt = self->fmt;
   entry.suppressChildren = parentSuppresses;
-#ifdef DICT_HTML_RENDERER_TRACK_UNKNOWN
-  entry.pendingLenAtOpen = static_cast<int>(self->pendingText.size());
-  entry.unknownTagName[0] = '\0';
-#endif
 
   if (!parentSuppresses) {
     switch (action) {
@@ -396,11 +389,6 @@ void XMLCALL DictHtmlRenderer::onStart(void* ud, const XML_Char* name, const XML
       }
 
       case TagAction::STRIP_KEEP:
-#ifdef DICT_HTML_RENDERER_TRACK_UNKNOWN
-        strncpy(entry.unknownTagName, name, sizeof(entry.unknownTagName) - 1);
-        entry.unknownTagName[sizeof(entry.unknownTagName) - 1] = '\0';
-        entry.pendingLenAtOpen = static_cast<int>(self->pendingText.size());
-#endif
         break;
 
       default:
@@ -477,22 +465,6 @@ void XMLCALL DictHtmlRenderer::onEnd(void* ud, const XML_Char* name) {
         break;
 
       case TagAction::STRIP_KEEP:
-#ifdef DICT_HTML_RENDERER_TRACK_UNKNOWN
-        if (entry.unknownTagName[0] != '\0') {
-          // Extract word before (from text accumulated before tag opened)
-          char wordBefore[32] = {};
-          // We can't easily recover the text before — use empty for now
-          // Extract tag contents: text accumulated between open and close
-          char tagContents[64] = {};
-          int contStart = entry.pendingLenAtOpen;
-          int contLen = static_cast<int>(self->pendingText.size()) - contStart;
-          if (contLen > 0 && contLen < static_cast<int>(sizeof(tagContents))) {
-            memcpy(tagContents, self->pendingText.c_str() + contStart, contLen);
-            tagContents[contLen] = '\0';
-          }
-          self->recordUnknownTag(entry.unknownTagName, wordBefore, tagContents, "");
-        }
-#endif
         self->flushPending();
         break;
 
@@ -738,7 +710,7 @@ const std::vector<StyledSpan>& DictHtmlRenderer::render(const char* html, int le
 }
 
 // ---------------------------------------------------------------------------
-// Chunked entity resolution (shared by render() and renderFromFile())
+// Chunked entity resolution (shared by render() and parseOpenFile())
 // ---------------------------------------------------------------------------
 
 void DictHtmlRenderer::feedEntityResolved(const char* buf, int len, bool isLast, char* carry, int* carryLen) {
@@ -987,32 +959,6 @@ void DictHtmlRenderer::parseOpenFile(HalFile& file, uint32_t size) {
   }
 }
 
-const std::vector<StyledSpan>& DictHtmlRenderer::renderFromFile(const char* dictPath, uint32_t offset, uint32_t size) {
-  reset();
-
-  if (!parser) {
-    parseError = true;
-    return spans;
-  }
-
-  HalFile file;
-  if (!Storage.openFileForRead("DICT", dictPath, file)) {
-    LOG_ERR("DHTML", "Failed to open: %s", dictPath);
-    parseError = true;
-    return spans;
-  }
-  file.seekSet(offset);
-
-  parseOpenFile(file, size);
-  file.close();
-
-  for (auto& s : spans) {
-    s.text = textBuf.data() + s.textOffset;
-  }
-
-  return spans;
-}
-
 bool DictHtmlRenderer::renderFromFileStreaming(const char* dictPath, uint32_t offset, uint32_t size,
                                                const SpanSink& sink) {
   reset();
@@ -1092,22 +1038,3 @@ bool DictHtmlRenderer::renderPlainTextFromFileStreaming(const char* dictPath, ui
 // Unknown tag tracking (smoke test only)
 // ---------------------------------------------------------------------------
 
-#ifdef DICT_HTML_RENDERER_TRACK_UNKNOWN
-
-void DictHtmlRenderer::recordUnknownTag(const char* tagName, const char* wordBefore, const char* tagContents,
-                                        const char* wordAfter) {
-  if (unknownTagCount >= MAX_UNKNOWN_TAGS) return;
-  UnknownTagInfo& info = unknownTags[unknownTagCount++];
-  strncpy(info.tag, tagName, sizeof(info.tag) - 1);
-  info.tag[sizeof(info.tag) - 1] = '\0';
-  strncpy(info.entry, currentEntryName ? currentEntryName : "", sizeof(info.entry) - 1);
-  info.entry[sizeof(info.entry) - 1] = '\0';
-  strncpy(info.wordBefore, wordBefore ? wordBefore : "", sizeof(info.wordBefore) - 1);
-  info.wordBefore[sizeof(info.wordBefore) - 1] = '\0';
-  strncpy(info.tagContents, tagContents ? tagContents : "", sizeof(info.tagContents) - 1);
-  info.tagContents[sizeof(info.tagContents) - 1] = '\0';
-  strncpy(info.wordAfter, wordAfter ? wordAfter : "", sizeof(info.wordAfter) - 1);
-  info.wordAfter[sizeof(info.wordAfter) - 1] = '\0';
-}
-
-#endif  // DICT_HTML_RENDERER_TRACK_UNKNOWN

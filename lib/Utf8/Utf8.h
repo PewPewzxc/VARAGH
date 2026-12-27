@@ -7,10 +7,6 @@
 uint32_t utf8NextCodepoint(const unsigned char** string);
 // Appends a Unicode codepoint to a std::string in UTF-8 encoding.
 void utf8AppendCodepoint(uint32_t cp, std::string& out);
-// Remove the last UTF-8 codepoint from a std::string and return the new size.
-size_t utf8RemoveLastChar(std::string& str);
-// Truncate string by removing N UTF-8 codepoints from the end.
-void utf8TruncateChars(std::string& str, size_t numChars);
 
 // Canonical composition (NFC) for Latin / Vietnamese combining marks and modern
 // Hangul jamo. Needed because the device fonts have no combining-mark positioning
@@ -95,29 +91,6 @@ inline bool utf8IsCjkCodepoint(const uint32_t cp) {
          || (cp >= 0xFE30 && cp <= 0xFE4F)     // CJK Compatibility Forms
          || (cp >= 0xFF01 && cp <= 0xFF60)     // Fullwidth Latin / Punctuation
          || (cp >= 0xFF65 && cp <= 0xFFEF)     // Halfwidth Katakana / Hangul
-         || (cp >= 0x20000 && cp <= 0x2EBEF)   // CJK Extensions B-F
-         || (cp >= 0x2F800 && cp <= 0x2FA1F)   // CJK Compatibility Ideographs Supplement
-         || (cp >= 0x30000 && cp <= 0x323AF);  // CJK Extensions G-H
-}
-
-// Returns true for CJK letters, syllables, and digits that can form a dictionary
-// lookup. Unlike utf8IsCjkCodepoint(), this deliberately excludes punctuation
-// and compatibility symbols so callers can continue to skip standalone marks.
-inline bool utf8IsCjkWordCharacter(const uint32_t cp) {
-  return (cp >= 0x1100 && cp <= 0x11FF)        // Hangul Jamo
-         || (cp >= 0x3040 && cp <= 0x30FF)     // Hiragana and Katakana
-         || (cp >= 0x3100 && cp <= 0x312F)     // Bopomofo
-         || (cp >= 0x3130 && cp <= 0x318F)     // Hangul Compatibility Jamo
-         || (cp >= 0x31A0 && cp <= 0x31FF)     // Bopomofo Extended, Katakana Extensions
-         || (cp >= 0x3400 && cp <= 0x4DBF)     // CJK Extension A
-         || (cp >= 0x4E00 && cp <= 0x9FFF)     // CJK Unified Ideographs
-         || (cp >= 0xA960 && cp <= 0xA97F)     // Hangul Jamo Extended-A
-         || (cp >= 0xAC00 && cp <= 0xD7FF)     // Hangul Syllables, Hangul Jamo Extended-B
-         || (cp >= 0xF900 && cp <= 0xFAFF)     // CJK Compatibility Ideographs
-         || (cp >= 0xFF10 && cp <= 0xFF19)     // Fullwidth digits
-         || (cp >= 0xFF21 && cp <= 0xFF3A)     // Fullwidth Latin uppercase
-         || (cp >= 0xFF41 && cp <= 0xFF5A)     // Fullwidth Latin lowercase
-         || (cp >= 0xFF66 && cp <= 0xFFDC)     // Halfwidth Katakana and Hangul
          || (cp >= 0x20000 && cp <= 0x2EBEF)   // CJK Extensions B-F
          || (cp >= 0x2F800 && cp <= 0x2FA1F)   // CJK Compatibility Ideographs Supplement
          || (cp >= 0x30000 && cp <= 0x323AF);  // CJK Extensions G-H

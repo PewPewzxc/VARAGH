@@ -450,13 +450,6 @@ size_t XtcParser::getChapters(const size_t firstIndex, ChapterInfo* chapters, co
   return loaded;
 }
 
-bool XtcParser::getChapter(const size_t index, ChapterInfo& chapter) {
-  if (getChapterCount() == 0) return false;
-  const bool loaded = readChapter(index, chapter);
-  closeFile();
-  return loaded;
-}
-
 bool XtcParser::getChapterForPage(const uint32_t page, ChapterInfo& chapter, size_t* chapterIndex) {
   const size_t chapterCount = getChapterCount();
   if (chapterCount == 0 || page >= m_header.pageCount) return false;

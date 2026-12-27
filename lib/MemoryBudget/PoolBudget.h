@@ -21,11 +21,6 @@ inline bool admits(const ByteHeapSnapshot& heap, const PoolRequirement& need) {
   return need.bytes <= heap.free && need.reserve <= heap.free - need.bytes && need.largest <= heap.largest;
 }
 
-inline bool admitsOperation(const ByteHeapSnapshot& internal, const ByteHeapSnapshot& external,
-                            const PoolRequirement& internalNeed, const PoolRequirement& externalNeed) {
-  return admits(internal, internalNeed) && admits(external, externalNeed);
-}
-
 inline bool canAllocateInternal(const size_t bytes, const size_t reserve, const size_t remainingLargest = 0) {
   return admits(byteHeapSnapshot(MemoryPool::Internal),
                 {bytes, bytes > remainingLargest ? bytes : remainingLargest, reserve});

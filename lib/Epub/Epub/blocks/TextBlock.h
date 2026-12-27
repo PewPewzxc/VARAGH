@@ -85,7 +85,6 @@ class TextBlock final : public Block {
   bool wordEndsWithInsertedHyphen(const uint16_t i) const { return (wordFlags(i) & WORD_FLAG_INSERTED_HYPHEN) != 0; }
   bool hasRuby() const;
   int getRubyShift(int ascender) const { return hasRuby() ? (ascender / 2) : 0; }
-  const std::vector<std::string>& getRubyTexts() const { return rubyTexts; }
 
   void render(const GfxRenderer& renderer, int sectionFontId, int x, int y, bool foregroundBlack = true) const;
   // The font this line was laid out with: its CSS font-size variant, else the section font.

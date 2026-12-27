@@ -61,9 +61,6 @@ class CrossPointWebServer {
 
   WsUploadStatus getWsUploadStatus() const;
 
-  // Get the port number
-  uint16_t getPort() const { return port; }
-
  private:
   std::unique_ptr<WebServer> server = nullptr;
   std::unique_ptr<WebSocketsServer> wsServer = nullptr;

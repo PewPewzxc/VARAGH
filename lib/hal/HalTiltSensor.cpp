@@ -14,14 +14,6 @@ bool HalTiltSensor::readGyro(float& gx, float& gy, float& gz) const {
 }
 
 void HalTiltSensor::begin() {
-#ifdef FORCE_TILT_SENSOR_AVAILABLE
-  _available = true;
-  _isAwake = false;
-  _initMs = millis();
-  _lastPollMs = millis();
-  LOG_INF("GYR", "Tilt sensor override active via build flag");
-  return;
-#endif
 
   _available = _sdkImu.begin();
   if (_available) {

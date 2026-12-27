@@ -28,9 +28,6 @@ class DictionaryRegistry {
   // Index of the entry whose basePath == path, or -1 if not found / path empty.
   int indexOf(const std::string& basePath) const;
 
-  // Mark the registry as needing a re-scan. Thread-safe (callable from the web task).
-  void markDirty() { dirty_.store(true, std::memory_order_release); }
-
   // Re-scan if marked dirty, then clear the flag. Mirrors SdCardFontSystem::refreshIfDirty().
   void refreshIfDirty() {
     if (dirty_.exchange(false, std::memory_order_acquire)) discover();

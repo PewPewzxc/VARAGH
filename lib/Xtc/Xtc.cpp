@@ -339,10 +339,6 @@ size_t Xtc::getChapters(const size_t firstIndex, xtc::ChapterInfo* chapters, con
   return loaded && parser ? const_cast<xtc::XtcParser*>(parser.get())->getChapters(firstIndex, chapters, capacity) : 0;
 }
 
-bool Xtc::getChapter(const size_t index, xtc::ChapterInfo& chapter) const {
-  return loaded && parser && const_cast<xtc::XtcParser*>(parser.get())->getChapter(index, chapter);
-}
-
 bool Xtc::getChapterForPage(const uint32_t page, xtc::ChapterInfo& chapter, size_t* chapterIndex) const {
   return loaded && parser && const_cast<xtc::XtcParser*>(parser.get())->getChapterForPage(page, chapter, chapterIndex);
 }
@@ -521,11 +517,6 @@ std::string Xtc::getThumbBmpPath(uint16_t height) const {
 }
 std::string Xtc::getThumbBmpPath(uint16_t width, uint16_t height) const {
   return cachePath + "/thumb_" + std::to_string(width) + "x" + std::to_string(height) + ".bmp";
-}
-
-bool Xtc::generateThumbBmp() const {
-  const uint16_t height = getPageHeight();
-  return height > 0 && generateThumbBmp(height);
 }
 
 bool Xtc::generateThumbBmp(uint16_t height) const {

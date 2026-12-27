@@ -12,7 +12,7 @@ constexpr char prefix[] = "CROSSPOINT-BOARD-V1:";
 TEST(FirmwareBoardTag, MatchesRunningBoardAcrossChunkBoundaries) {
   board_tag::Scanner scanner;
   scanner.feed(reinterpret_cast<const uint8_t*>(prefix), sizeof(prefix) - 1);
-  scanner.feed(reinterpret_cast<const uint8_t*>("sticky;"), strlen("sticky;"));
+  scanner.feed(reinterpret_cast<const uint8_t*>("x4c;"), strlen("x4c;"));
 
   EXPECT_FALSE(scanner.mismatch());
 }

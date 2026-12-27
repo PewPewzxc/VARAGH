@@ -143,12 +143,7 @@ bool detectX3DisplayIsUc8279() {
 
 void HalGPIO::begin() {
 #if FREEINK_DEVICE_X4 || FREEINK_DEVICE_X3
-#ifdef FORCE_DEVICE_X3
-  _deviceType = DeviceType::X3;
-  LOG_INF("HW", "Device override active via build flag: X3");
-#else
   _deviceType = detectDeviceTypeWithFingerprint();
-#endif
   // The panel-controller probe bit-bangs the EPD pins, so it must run before
   // SPI.begin() attaches them to the SPI matrix. I2C-only device fingerprint
   // above doesn't care about SPI ordering.
@@ -333,8 +328,6 @@ bool HalGPIO::isTouchTapCandidate(float& nx, float& ny, unsigned long& heldMs) c
   return inputMgr.isTouchTapCandidate(nx, ny, heldMs);
 }
 
-bool HalGPIO::wasTouchLongPress(float& nx, float& ny) const { return inputMgr.wasTouchLongPress(nx, ny); }
-
 void HalGPIO::suppressTouchContact() { inputMgr.suppressTouchContact(); }
 
 bool HalGPIO::isTouchHeldAt(float& nx, float& ny) const { return inputMgr.isTouchHeldAt(nx, ny); }
@@ -347,10 +340,6 @@ bool HalGPIO::wasSwipe(float& nxStart, float& nyStart, float& nxEnd, float& nyEn
 
 bool HalGPIO::wasTouchActivity() const { return inputMgr.wasTouchActivity(); }
 #endif
-
-void HalGPIO::setSharedConfirmPowerShortPressEmitsPower(const bool enabled) {
-  InputManager::setSharedConfirmPowerShortPressEmitsPower(enabled);
-}
 
 bool HalGPIO::isXteinkDevice() const {
   return BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX3 ||
@@ -366,11 +355,7 @@ bool HalGPIO::hasEdgeSideButtons() const {
 }
 
 bool HalGPIO::verifyPowerButtonWakeup(const bool shortPressWakes, const uint16_t longHoldMs) {
-  // M5Paper v1.1 reaches setup after a normal wheel click has already been
-  // released. Its hardware pull-ups make this ghost-wake debounce unnecessary.
-  if (BoardConfig::isPaperMono() || BoardConfig::isM5PaperV11() || BoardConfig::ACTIVE.input.power < 0) {
-    return true;
-  }
+  if (BoardConfig::ACTIVE.input.power < 0) return true;
 
   constexpr unsigned long POWER_WAKE_STABILITY_MS = 10;
   const bool heldAtFirstSample = inputMgr.isPowerButtonPhysicallyPressed();
@@ -471,7 +456,7 @@ bool HalGPIO::coldBootImpliesPowerButton() const {
   // a no-USB POWERON can be trusted as a power-button boot. Unknown/future
   // topologies must continue booting instead of risking an immediate sleep
   // after flashing or when charge detection is unavailable.
-  return isXteinkDevice() || BoardConfig::isPaperMono() || BoardConfig::isSticky();
+  return isXteinkDevice();
 }
 
 HalGPIO::WakeupReason HalGPIO::getWakeupReason() const {

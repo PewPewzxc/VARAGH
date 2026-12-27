@@ -96,19 +96,24 @@ LanguageHyphenator ukrainianHyphenator(uk_patterns, isCyrillicLetter, toLowerCyr
 LanguageHyphenator polishHyphenator(pl_patterns, isLatinLetter, toLowerLatin);
 LanguageHyphenator portugueseHyphenator(pt_patterns, isLatinLetter, toLowerLatin);
 
+struct LanguageEntry {
+  const char* primaryTag;
+  const LanguageHyphenator* hyphenator;
+};
+
 using EntryArray = std::array<LanguageEntry, 10>;
 
 const EntryArray& entries() {
-  static const EntryArray kEntries = {{{"english", "en", &englishHyphenator},
-                                       {"french", "fr", &frenchHyphenator},
-                                       {"german", "de", &germanHyphenator},
-                                       {"russian", "ru", &russianHyphenator},
-                                       {"spanish", "es", &spanishHyphenator},
-                                       {"italian", "it", &italianHyphenator},
-                                       {"polish", "pl", &polishHyphenator},
-                                       {"portuguese", "pt", &portugueseHyphenator},
-                                       {"swedish", "sv", &swedishHyphenator},
-                                       {"ukrainian", "uk", &ukrainianHyphenator}}};
+  static const EntryArray kEntries = {{{"en", &englishHyphenator},
+                                       {"fr", &frenchHyphenator},
+                                       {"de", &germanHyphenator},
+                                       {"ru", &russianHyphenator},
+                                       {"es", &spanishHyphenator},
+                                       {"it", &italianHyphenator},
+                                       {"pl", &polishHyphenator},
+                                       {"pt", &portugueseHyphenator},
+                                       {"sv", &swedishHyphenator},
+                                       {"uk", &ukrainianHyphenator}}};
   return kEntries;
 }
 
@@ -135,9 +140,4 @@ bool isHyphenationTableMissing(const std::string& primaryTag) {
   (void)primaryTag;
   return false;
 #endif
-}
-
-LanguageEntryView getLanguageEntries() {
-  const auto& allEntries = entries();
-  return LanguageEntryView{allEntries.data(), allEntries.size()};
 }

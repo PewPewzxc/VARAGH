@@ -19,9 +19,3 @@ constexpr int16_t stablePageToPermille(const uint32_t page, const uint32_t pageC
   const uint64_t offset = clampStablePage(page, pageCount) - 1;
   return static_cast<int16_t>((offset * 1000) / (pageCount - 1));
 }
-
-constexpr uint32_t stablePageFromPermille(const int16_t permille, const uint32_t pageCount) {
-  if (pageCount <= 1) return pageCount;
-  const uint32_t clampedPermille = static_cast<uint32_t>(std::clamp<int>(permille, 0, 1000));
-  return 1 + static_cast<uint32_t>((static_cast<uint64_t>(clampedPermille) * (pageCount - 1) + 500) / 1000);
-}

@@ -132,20 +132,14 @@ TEST(ManualPageTurnQueue, TracksWhenTheDispatchedTurnOpposesANewDirection) {
   queue.markDispatched(next());
 
   EXPECT_TRUE(queue.hasDispatched());
-  EXPECT_TRUE(queue.dispatchedIsForward());
-  EXPECT_TRUE(queue.dispatchedDirectionMatches(true));
-  EXPECT_FALSE(queue.dispatchedDirectionMatches(false));
-  EXPECT_TRUE(queue.dispatchedDirectionOpposes(false));
   EXPECT_FALSE(queue.dispatchedDirectionOpposes(true));
+  EXPECT_TRUE(queue.dispatchedDirectionOpposes(false));
 }
 
 TEST(ManualPageTurnQueue, ReverseOfForwardDispatchedTurnMatchesPreviousDirection) {
   ManualPageTurnQueue queue;
   queue.markDispatched(next());
 
-  EXPECT_TRUE(queue.dispatchedIsForward());
-  EXPECT_FALSE(queue.dispatchedIsForward() == false);
-  EXPECT_FALSE(queue.dispatchedDirectionMatches(false));
   EXPECT_TRUE(queue.dispatchedDirectionOpposes(false));
 }
 

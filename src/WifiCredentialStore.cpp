@@ -267,14 +267,3 @@ std::string WifiCredentialStore::getLastConnectedSsid() const {
   std::lock_guard<std::mutex> lock(credentialMutex);
   return lastConnectedSsid;
 }
-
-void WifiCredentialStore::clearAll() {
-  ensureLoaded();
-
-  {
-    std::lock_guard<std::mutex> lock(credentialMutex);
-    credentials.clear();
-    lastConnectedSsid.clear();
-  }
-  saveToFile();
-}

@@ -111,13 +111,6 @@ class XtcReaderActivity final : public Activity {
     return true;
   }
   bool isReaderActivity() const override { return true; }
-  bool usesFullScreenReaderVerticalSwipes() const override {
-#if defined(FREEINK_DEVICE_STICKY) && FREEINK_DEVICE_STICKY
-    return true;
-#else
-    return false;
-#endif
-  }
   void onInputLockChanged(bool locked) override;
   bool handleQuickLockUnlock(QuickLockTrigger trigger) override;
   bool canSnapshotForSleepOverlay() const override { return true; }

@@ -141,10 +141,7 @@ class MappedInputManager {
   }
   bool wasItemTapped(int& id) const;
   bool wasItemTouchedDown(int& id) const;
-  bool wasTabTapped(int& id) const;
-  bool wasTabTouchedDown(int& id) const;
   bool wasCoverTapped(int& id) const;
-  bool wasCoverTouchedDown(int& id) const;
   // A finger held on a book cover, for the hold length in settings.
   bool wasCoverHeld(int& id) const;
   // Raw release edge, also true when the contact ended in a swipe or drag-off
@@ -152,16 +149,9 @@ class MappedInputManager {
   // off-target so FreeInkUI routing clears its pressed-element state.
   bool wasScreenTouchReleased() const;
   bool wasTapInRect(int x, int y, int width, int height) const;
-  bool wasListItemTapped(int& index, int itemCount, int selectedIndex, int listTop, int listHeight,
-                         bool hasSubtitle) const;
-  bool wasListItemTouchedDown(int& index, int itemCount, int selectedIndex, int listTop, int listHeight,
-                              bool hasSubtitle) const;
-  bool isListItemTouchLongPressed(int& index, int itemCount, int selectedIndex, int listTop, int listHeight,
-                                  bool hasSubtitle, unsigned long thresholdMs) const;
   void suppressNextTouchTap() { suppressTouchTap = true; }
   RowTouch rowTouch(int& row, int top, int rowStep, int rowCount, int xStart = 0, int xEnd = INT32_MAX,
                     int rowHeight = 0) const;
-  RowTouch colTouch(int& col, int left, int colStep, int colCount, int yStart, int yEnd, int colWidth = 0) const;
   SwipeDir wasSwipe() const;
   bool wasSwipeWithPoints(SwipeDir& direction, int& startX, int& startY, int& endX, int& endY) const;
   bool wasLeftEdgeGesture() const;
@@ -175,10 +165,6 @@ class MappedInputManager {
   void queueDeferredHomeGesture() { deferredHomeGesture = true; }
   bool hasDeferredHomeGesture() const { return deferredHomeGesture; }
   void clearDeferredHomeGesture() const { deferredHomeGesture = false; }
-  // Contextual menu intent (the reader menu). Home-key boards move this to the
-  // bottom-edge up-swipe (freed by the home key); others keep the top-edge
-  // down-swipe.
-  bool wasMenuGesture() const;
   // Frontlight quick panel: top-edge down-swipe, only on home-key boards where
   // that edge is no longer the menu gesture.
   bool wasLightPanelGesture() const;
@@ -211,19 +197,12 @@ class MappedInputManager {
   constexpr void suppressCurrentTouchContact() {}
   constexpr bool wasItemTapped(int&) const { return false; }
   constexpr bool wasItemTouchedDown(int&) const { return false; }
-  constexpr bool wasTabTapped(int&) const { return false; }
-  constexpr bool wasTabTouchedDown(int&) const { return false; }
   constexpr bool wasCoverTapped(int&) const { return false; }
-  constexpr bool wasCoverTouchedDown(int&) const { return false; }
   constexpr bool wasCoverHeld(int&) const { return false; }
   constexpr bool wasScreenTouchReleased() const { return false; }
   constexpr bool wasTapInRect(int, int, int, int) const { return false; }
-  constexpr bool wasListItemTapped(int&, int, int, int, int, bool) const { return false; }
-  constexpr bool wasListItemTouchedDown(int&, int, int, int, int, bool) const { return false; }
-  constexpr bool isListItemTouchLongPressed(int&, int, int, int, int, bool, unsigned long) const { return false; }
   constexpr void suppressNextTouchTap() {}
   constexpr RowTouch rowTouch(int&, int, int, int, int = 0, int = INT32_MAX, int = 0) const { return RowTouch::None; }
-  constexpr RowTouch colTouch(int&, int, int, int, int, int, int = 0) const { return RowTouch::None; }
   constexpr SwipeDir wasSwipe() const { return SwipeDir::None; }
   constexpr bool wasSwipeWithPoints(SwipeDir& direction, int&, int&, int&, int&) const {
     direction = SwipeDir::None;
@@ -235,7 +214,6 @@ class MappedInputManager {
   constexpr void queueDeferredHomeGesture() {}
   constexpr bool hasDeferredHomeGesture() const { return false; }
   constexpr void clearDeferredHomeGesture() const {}
-  constexpr bool wasMenuGesture() const { return false; }
   constexpr bool wasLightPanelGesture() const { return false; }
   constexpr bool wasReaderMenuGesture() const { return false; }
   constexpr bool wasReaderHomeGesture() const { return false; }
@@ -247,8 +225,6 @@ class MappedInputManager {
   bool wasAnyPressed() const;
   bool wasAnyReleased() const;
   unsigned long getHeldTime() const;
-  // True when reader-mode orientation handling swaps the logical front navigation buttons.
-  bool isFrontNavButtonSwapActive() const;
   Label withBackArrow(const char* text) const;
   Label withPreviousPageArrow(const char* text) const;
   Label withNextPageArrow(const char* text) const;
@@ -332,8 +308,6 @@ class MappedInputManager {
   bool wasTopEdgeDownSwipe() const;
   // Fetch the pending swipe (if any) and map both endpoints to logical screen coords.
   bool decodeSwipe(int& sx, int& sy, int& ex, int& ey) const;
-  bool listItemFromPoint(int x, int y, int& index, int itemCount, int selectedIndex, int listTop, int listHeight,
-                         bool hasSubtitle) const;
   bool wasRegistryTargetTapped(uint8_t kind, int& id) const;
   bool wasRegistryTargetTouchedDown(uint8_t kind, int& id) const;
   bool wasFrontButtonHintTapped(uint8_t buttonIndex) const;

@@ -36,11 +36,9 @@ int compareReadingStatsDate(const ReadingStatsDate& lhs, const ReadingStatsDate&
 void addDaysToReadingStatsDate(ReadingStatsDate& date, int delta);
 void addSecondsToReadingStatsDateTime(ReadingStatsDateTime& dt, uint32_t seconds);
 uint32_t readingStatsDayIndex(const ReadingStatsDate& date);
-bool readingStatsDateFromDayIndex(uint32_t dayIndex, ReadingStatsDate& outDate);
 uint8_t readingStatsDayOfWeekIndex(const ReadingStatsDate& date);  // Monday = 0
 ReadingTimeBucket readingTimeBucketForHour(uint8_t hour);
 bool getCurrentLocalReadingStatsDateTime(ReadingStatsDateTime& outDateTime);
-uint16_t readingSpanDaysInclusive(const ReadingStatsDate& start, const ReadingStatsDate& end);
 uint16_t readingSpanDaysElapsed(const ReadingStatsDate& start, const ReadingStatsDate& end);
 void formatReadingStatsShortDate(const ReadingStatsDate& date, char* buf, size_t len);
 void formatReadingStatsMonthToken(const ReadingStatsDate& date, char* buf, size_t len);

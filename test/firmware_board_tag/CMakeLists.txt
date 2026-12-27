@@ -9,7 +9,7 @@ target_include_directories(FirmwareBoardTagTest PRIVATE
 )
 
 target_compile_definitions(FirmwareBoardTagTest PRIVATE
-  FREEINK_DEVICE_STICKY=1
+  FREEINK_DEVICE_X4CLASSIC=1
 )
 
 target_link_libraries(FirmwareBoardTagTest PRIVATE

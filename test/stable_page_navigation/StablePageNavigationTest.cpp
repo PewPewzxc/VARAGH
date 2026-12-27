@@ -99,8 +99,6 @@ TEST(StablePageSelection, ClampsStepsAndMapsSliderEndpoints) {
   EXPECT_EQ(clampStablePage(301, 300), 300u);
   EXPECT_EQ(adjustStablePage(1, -10, 300), 1u);
   EXPECT_EQ(adjustStablePage(295, 10, 300), 300u);
-  EXPECT_EQ(stablePageFromPermille(0, 300), 1u);
-  EXPECT_EQ(stablePageFromPermille(1000, 300), 300u);
   EXPECT_EQ(stablePageToPermille(1, 300), 0);
   EXPECT_EQ(stablePageToPermille(300, 300), 1000);
 }

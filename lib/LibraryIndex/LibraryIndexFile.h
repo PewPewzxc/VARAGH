@@ -60,7 +60,6 @@ class LibraryIndexFile {
   bool isOpen() const { return opened; }
   bool ioFailed() const { return readFailed; }
 
-  ClixValidity validity() const { return lastValidity; }
   const ClixHeader& header() const { return head; }
   uint16_t bookCount() const { return opened ? head.bookCount : 0; }
   bool ranksDegraded() const { return opened && (head.flags & CLIX_FLAG_RANKS_DEGRADED) != 0; }

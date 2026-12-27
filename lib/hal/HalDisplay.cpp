@@ -95,11 +95,6 @@ void HalDisplay::drawImage(const uint8_t* imageData, uint16_t x, uint16_t y, uin
   einkDisplay.drawImage(imageData, x, y, w, h, fromProgmem);
 }
 
-void HalDisplay::drawImageTransparent(const uint8_t* imageData, uint16_t x, uint16_t y, uint16_t w, uint16_t h,
-                                      bool fromProgmem) const {
-  einkDisplay.drawImageTransparent(imageData, x, y, w, h, fromProgmem);
-}
-
 EInkDisplay::RefreshMode convertRefreshMode(HalDisplay::RefreshMode mode) {
   switch (mode) {
     case HalDisplay::FULL_REFRESH:
@@ -179,8 +174,6 @@ void HalDisplay::controllerIdle() {
   einkDisplay.controllerIdle();
 }
 
-bool HalDisplay::supportsAsyncRefresh() const { return einkDisplay.supportsAsyncRefresh(); }
-
 HalDisplay::GrayscaleCapabilities HalDisplay::grayscaleCapabilities(GrayscaleMode mode) const {
   return einkDisplay.grayscaleCapabilities(mode);
 }
@@ -198,19 +191,6 @@ bool HalDisplay::displayGrayscaleBase(GrayscaleMode mode, RefreshMode fallback, 
   if (gpio.deviceIsX3() && fallback != FAST_REFRESH) einkDisplay.requestResync(1);
   countGrayscale();
   return einkDisplay.displayGrayscaleBase(mode, convertRefreshMode(fallback), turnOffScreen);
-}
-
-void HalDisplay::refreshDisplay(HalDisplay::RefreshMode mode, bool turnOffScreen) {
-  if (refreshHeld()) return;
-  const PanelTimer timer(panelTimeUs_);
-  HalSpiBus::Lock spiLock;
-
-  if (gpio.deviceIsX3() && mode == RefreshMode::HALF_REFRESH) {
-    einkDisplay.requestResync(1);
-  }
-
-  countRefresh(mode);
-  einkDisplay.refreshDisplay(convertRefreshMode(mode), turnOffScreen);
 }
 
 bool HalDisplay::isInverted() const { return einkDisplay.isInverted(); }
@@ -233,12 +213,6 @@ uint8_t* HalDisplay::lendFrameBufferStorage(uint32_t* sizeOut) {
 }
 
 void HalDisplay::returnFrameBufferStorage() { einkDisplay.returnBuildStorage(); }
-
-void HalDisplay::copyGrayscaleBuffers(const uint8_t* lsbBuffer, const uint8_t* msbBuffer) {
-  if (refreshHeld()) return;
-  const PanelTimer timer(panelTimeUs_);
-  einkDisplay.copyGrayscaleBuffers(lsbBuffer, msbBuffer);
-}
 
 void HalDisplay::displayGrayscaleBase(RefreshMode fallback, bool turnOffScreen) {
   if (refreshHeld()) return;
@@ -264,11 +238,6 @@ void HalDisplay::displayGrayscaleBase(RefreshMode fallback, bool turnOffScreen) 
 void HalDisplay::preconditionGrayscale() {
   const PanelTimer timer(panelTimeUs_);
   einkDisplay.preconditionGrayscale();
-}
-
-void HalDisplay::preconditionGrayscale(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
-  const PanelTimer timer(panelTimeUs_);
-  einkDisplay.preconditionGrayscale(x, y, w, h);
 }
 
 void HalDisplay::copyGrayscaleLsbBuffers(const uint8_t* lsbBuffer) {

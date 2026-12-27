@@ -76,7 +76,6 @@ class XtcParser {
   bool hasChapters() const { return m_hasChapters; }
   size_t getChapterCount();
   size_t getChapters(size_t firstIndex, ChapterInfo* chapters, size_t capacity);
-  bool getChapter(size_t index, ChapterInfo& chapter);
   bool getChapterForPage(uint32_t page, ChapterInfo& chapter, size_t* chapterIndex = nullptr);
 
   // Validation

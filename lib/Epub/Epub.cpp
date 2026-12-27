@@ -1429,7 +1429,6 @@ bool Epub::generateCoverBmp(bool cropped, const GfxRenderer* renderer, const int
 }
 
 std::string Epub::getThumbBmpPath() const { return cachePath + "/thumb_[WIDTH]x[HEIGHT].bmp"; }
-std::string Epub::getThumbBmpPath(int height) const { return getThumbBmpPath(0, height); }
 std::string Epub::getThumbBmpPath(int width, int height) const {
   normalizeThumbDimensions(width, height);
   const std::string newPath = getThumbBmpPathForDimensions(cachePath, width, height);
@@ -1448,16 +1447,8 @@ std::string Epub::getAdaptiveThumbBmpPath(int width, int height) const {
   return getAdaptiveThumbBmpPathForDimensions(cachePath, width, height);
 }
 
-bool Epub::generateThumbBmp(int height, const GfxRenderer* renderer, const int readerFontId) const {
-  return generateThumbBmp(0, height, renderer, readerFontId);
-}
-
 bool Epub::generateThumbBmp(int width, int height, const GfxRenderer* renderer, const int readerFontId) const {
   return generateThumbBmpInternal(width, height, false, renderer, readerFontId);
-}
-
-bool Epub::generateThumbBmpFromSource(int height, const GfxRenderer* renderer, const int readerFontId) {
-  return generateThumbBmpFromSource(0, height, renderer, readerFontId);
 }
 
 bool Epub::generateThumbBmpFromSource(int width, int height, const GfxRenderer* renderer, const int readerFontId) {
@@ -2285,27 +2276,6 @@ bool Epub::isNavigationDocumentSpine(const int spineIndex, bool* const scanSucce
   return scanner.isContentsDocument();
 }
 
-// work out the section index for a toc index
-int Epub::getSpineIndexForTocIndex(const int tocIndex) const {
-  if (!bookMetadataCache || !bookMetadataCache->isLoaded()) {
-    LOG_ERR("EBP", "getSpineIndexForTocIndex called but cache not loaded");
-    return 0;
-  }
-
-  if (tocIndex < 0 || tocIndex >= bookMetadataCache->getTocCount()) {
-    LOG_ERR("EBP", "getSpineIndexForTocIndex: tocIndex %d out of range", tocIndex);
-    return 0;
-  }
-
-  const int spineIndex = bookMetadataCache->getTocEntry(tocIndex).spineIndex;
-  if (spineIndex < 0) {
-    LOG_DBG("EBP", "Section not found for TOC index %d", tocIndex);
-    return 0;
-  }
-
-  return spineIndex;
-}
-
 int Epub::getTocIndexForSpineIndex(const int spineIndex) const { return getSpineItem(spineIndex).tocIndex; }
 
 size_t Epub::getBookSize() const {
@@ -2438,13 +2408,6 @@ bool Epub::resolveReferencePage(const int currentSpineIndex, const float current
 bool Epub::hasStablePageNumbers() const {
   return xLocationsLoaded && wordsPerReferencePage > 0 && totalReferencePages > 0 &&
          EpubNavigation::hasResolvableReferencePageRanges(totalWords, locationSpine.get(), locationSpineCount);
-}
-
-bool Epub::resolveReferencePageToSpineProgress(const uint32_t page, int& spineIndex, float& spineProgress) const {
-  if (!hasStablePageNumbers()) return false;
-  return EpubNavigation::resolveReferencePageToSpineProgress(page, totalReferencePages, totalWords,
-                                                             wordsPerReferencePage, locationSpine.get(),
-                                                             locationSpineCount, spineIndex, spineProgress);
 }
 
 bool Epub::resolveReferencePageTarget(const uint32_t page, int& spineIndex, float& spineProgress,

@@ -137,8 +137,6 @@ bool HalStorage::begin() {
   return SDCard.begin();
 }
 
-bool HalStorage::ready() const { return SDCard.ready(); }
-
 bool HalStorage::beginUsbDrive() {
 #if FREEINK_CAP_USB_MSC && FREEINK_SD_SDMMC
   if (!usbDriveContext) {
@@ -239,10 +237,6 @@ std::vector<String> HalStorage::listFiles(const char* path, int maxFiles) {
 }
 
 String HalStorage::readFile(const char* path) { HAL_STORAGE_WRAPPED_CALL(readFile, path); }
-
-bool HalStorage::readFileToStream(const char* path, Print& out, size_t chunkSize) {
-  HAL_STORAGE_WRAPPED_CALL(readFileToStream, path, out, chunkSize);
-}
 
 size_t HalStorage::readFileToBuffer(const char* path, char* buffer, size_t bufferSize, size_t maxBytes) {
   HAL_STORAGE_WRAPPED_CALL(readFileToBuffer, path, buffer, bufferSize, maxBytes);
@@ -382,10 +376,6 @@ bool HalStorage::openFileForRead(const char* moduleName, const std::string& path
   return openFileForRead(moduleName, path.c_str(), file);
 }
 
-bool HalStorage::openFileForRead(const char* moduleName, const String& path, HalFile& file) {
-  return openFileForRead(moduleName, path.c_str(), file);
-}
-
 bool HalStorage::openFileForWrite(const char* moduleName, const char* path, HalFile& file) {
   file.close();
   FsFile fsFile;
@@ -411,10 +401,6 @@ bool HalStorage::openFileForWrite(const char* moduleName, const char* path, HalF
 }
 
 bool HalStorage::openFileForWrite(const char* moduleName, const std::string& path, HalFile& file) {
-  return openFileForWrite(moduleName, path.c_str(), file);
-}
-
-bool HalStorage::openFileForWrite(const char* moduleName, const String& path, HalFile& file) {
   return openFileForWrite(moduleName, path.c_str(), file);
 }
 
@@ -555,7 +541,6 @@ void HalFile::clearWriteBatch() {
   batchLength_ = 0;
   batchOk_ = true;
 }
-bool HalFile::rename(const char* newPath) { HAL_FILE_WRAPPED_CALL(rename, newPath); }
 bool HalFile::isDirectory() const { HAL_FILE_FORWARD_CALL(isDirectory, ); }  // already thread-safe, no need to wrap
 void HalFile::rewindDirectory() {
   HalStorage::StorageLock lock;

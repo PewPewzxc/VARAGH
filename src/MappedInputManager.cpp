@@ -252,10 +252,6 @@ uint8_t MappedInputManager::mappedFrontButtonFor(const Button button) const {
 
 bool MappedInputManager::shouldUsePowerAsConfirmFallback() const { return !readerMode || powerAsConfirmInReaderMode; }
 
-bool MappedInputManager::isFrontNavButtonSwapActive() const {
-  return readerMode && shouldSwapReaderFrontNavButtons();
-}
-
 bool MappedInputManager::shouldMirrorPowerAsConfirmHold() const {
   return shouldUsePowerAsConfirmFallback() &&
          !isPowerButtonActionAvailableOutsideReader(static_cast<CrossPointSettings::SHORT_PWRBTN>(SETTINGS.longPwrBtn));
@@ -456,12 +452,6 @@ bool MappedInputManager::wasItemTouchedDown(int& id) const {
   return wasRegistryTargetTouchedDown(TouchRegistry::Kind::Item, id);
 }
 
-bool MappedInputManager::wasTabTapped(int& id) const { return wasRegistryTargetTapped(TouchRegistry::Kind::Tab, id); }
-
-bool MappedInputManager::wasTabTouchedDown(int& id) const {
-  return wasRegistryTargetTouchedDown(TouchRegistry::Kind::Tab, id);
-}
-
 bool MappedInputManager::wasCoverTapped(int& id) const {
   return wasRegistryTargetTapped(TouchRegistry::Kind::Cover, id);
 }
@@ -478,10 +468,6 @@ bool MappedInputManager::wasCoverHeld(int& id) const {
   suppressSimulatedTouchContact = true;
 #endif
   return true;
-}
-
-bool MappedInputManager::wasCoverTouchedDown(int& id) const {
-  return wasRegistryTargetTouchedDown(TouchRegistry::Kind::Cover, id);
 }
 
 bool MappedInputManager::wasFrontButtonHintTapped(const uint8_t buttonIndex) const {
@@ -502,61 +488,6 @@ bool MappedInputManager::wasTapInRect(const int x, const int y, const int width,
   return wasScreenTapped(tx, ty) && tx >= x && tx < x + width && ty >= y && ty < y + height;
 }
 
-bool MappedInputManager::listItemFromPoint(const int x, const int y, int& index, const int itemCount,
-                                           const int selectedIndex, const int listTop, const int listHeight,
-                                           const bool hasSubtitle) const {
-  (void)x;
-  if (itemCount <= 0) return false;
-  if (y < listTop || y >= listTop + listHeight) return false;
-
-  const auto& theme = UITheme::getInstance().getTheme();
-  const int rowStep = theme.getListRowStep(hasSubtitle);
-  if (rowStep <= 0) return false;
-
-  const int pageItems = theme.getListPageItems(listHeight, hasSubtitle);
-  if (pageItems <= 0) return false;
-  const int pageStart = std::max(0, selectedIndex / pageItems) * pageItems;
-  const int row = (y - listTop) / rowStep;
-  const int tapped = pageStart + row;
-  if (row < 0 || row >= pageItems || tapped >= itemCount) return false;
-  index = tapped;
-  return true;
-}
-
-bool MappedInputManager::wasListItemTapped(int& index, const int itemCount, const int selectedIndex, const int listTop,
-                                           const int listHeight, const bool hasSubtitle) const {
-  int tx = 0;
-  int ty = 0;
-  if (!wasScreenTapped(tx, ty)) return false;
-  if (TouchRegistry::getInstance().hitTest(tx, ty, TouchRegistry::Item, index) && index >= 0 && index < itemCount) {
-    return true;
-  }
-  return listItemFromPoint(tx, ty, index, itemCount, selectedIndex, listTop, listHeight, hasSubtitle);
-}
-
-bool MappedInputManager::wasListItemTouchedDown(int& index, const int itemCount, const int selectedIndex,
-                                                const int listTop, const int listHeight, const bool hasSubtitle) const {
-  int tx = 0;
-  int ty = 0;
-  if (!wasScreenTouchDown(tx, ty)) return false;
-  if (TouchRegistry::getInstance().hitTest(tx, ty, TouchRegistry::Item, index) && index >= 0 && index < itemCount) {
-    return true;
-  }
-  return listItemFromPoint(tx, ty, index, itemCount, selectedIndex, listTop, listHeight, hasSubtitle);
-}
-
-bool MappedInputManager::isListItemTouchLongPressed(int& index, const int itemCount, const int selectedIndex,
-                                                    const int listTop, const int listHeight, const bool hasSubtitle,
-                                                    const unsigned long thresholdMs) const {
-  int tx = 0;
-  int ty = 0;
-  if (!isScreenTouchLongPress(tx, ty, thresholdMs)) return false;
-  if (TouchRegistry::getInstance().hitTest(tx, ty, TouchRegistry::Item, index) && index >= 0 && index < itemCount) {
-    return true;
-  }
-  return listItemFromPoint(tx, ty, index, itemCount, selectedIndex, listTop, listHeight, hasSubtitle);
-}
-
 MappedInputManager::RowTouch MappedInputManager::rowTouch(int& row, const int top, const int rowStep,
                                                           const int rowCount, const int xStart, const int xEnd,
                                                           const int rowHeight) const {
@@ -567,25 +498,6 @@ MappedInputManager::RowTouch MappedInputManager::rowTouch(int& row, const int to
     if (r >= rowCount) return false;
     if (rowHeight > 0 && (y - top) % rowStep >= rowHeight) return false;
     row = r;
-    return true;
-  };
-  int x = 0;
-  int y = 0;
-  if (wasScreenTouchDown(x, y) && hit(x, y)) return RowTouch::Down;
-  if (wasScreenTapped(x, y) && hit(x, y)) return RowTouch::Tap;
-  return RowTouch::None;
-}
-
-MappedInputManager::RowTouch MappedInputManager::colTouch(int& col, const int left, const int colStep,
-                                                          const int colCount, const int yStart, const int yEnd,
-                                                          const int colWidth) const {
-  if (colStep <= 0 || colCount <= 0) return RowTouch::None;
-  const auto hit = [&](const int x, const int y) {
-    if (y < yStart || y >= yEnd || x < left) return false;
-    const int c = (x - left) / colStep;
-    if (c >= colCount) return false;
-    if (colWidth > 0 && (x - left) % colStep >= colWidth) return false;
-    col = c;
     return true;
   };
   int x = 0;
@@ -785,44 +697,23 @@ bool MappedInputManager::wasBottomEdgeUpSwipe() const {
   return false;
 }
 
-// Home-key boards (X4 Pro) rearrange the edge gestures: the capacitive key
-// takes over "exit to home", the bottom edge (freed by the key) becomes the
-// menu gesture, and the top edge opens the frontlight quick panel.
-bool MappedInputManager::wasMenuGesture() const {
-  return hasHomeKeyHardware() ? wasBottomEdgeUpSwipe() : wasTopEdgeDownSwipe();
-}
-
 bool MappedInputManager::wasReaderMenuGesture() const {
   const SwipeDir direction = wasSwipe();
-#if defined(FREEINK_DEVICE_STICKY) && FREEINK_DEVICE_STICKY
-  return direction == SwipeDir::Up;
-#else
   return hasHomeKeyHardware() ? direction == SwipeDir::Up : direction == SwipeDir::Down;
-#endif
 }
 
 bool MappedInputManager::wasReaderHomeGesture() const {
   // X4 Pro's capacitive Home key remains the reader's Home action. Only the
   // touch gesture changes in reader mode: other touch boards use an upward
   // swipe across the page.
-#if defined(FREEINK_DEVICE_STICKY) && FREEINK_DEVICE_STICKY
-  // Sticky uses swipe up for the bottom reader drawer and swipe down for the
-  // reader-details panel. Home remains available from that panel's header.
-  return false;
-#else
   if (hasHomeKeyHardware()) {
     return wasHomeGesture();
   }
   return wasSwipe() == SwipeDir::Up;
-#endif
 }
 
 bool MappedInputManager::wasReaderLightPanelGesture() const {
-#if defined(FREEINK_DEVICE_STICKY) && FREEINK_DEVICE_STICKY
-  return wasSwipe() == SwipeDir::Down;
-#else
   return hasHomeKeyHardware() && wasSwipe() == SwipeDir::Down;
-#endif
 }
 
 bool MappedInputManager::wasHomeGesture() const {

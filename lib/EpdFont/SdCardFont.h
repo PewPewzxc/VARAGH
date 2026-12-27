@@ -108,16 +108,6 @@ class SdCardFont {
   // Used by GfxRenderer::getGlyphBitmap() to recover the SdCardFont from EpdFontData::glyphMissCtx.
   static SdCardFont* fromMissCtx(void* ctx);
 
-  struct Stats {
-    uint32_t prewarmTotalMs = 0;
-    uint32_t sdReadTimeMs = 0;
-    uint32_t seekCount = 0;
-    uint32_t uniqueGlyphs = 0;
-    uint32_t bitmapBytes = 0;
-  };
-  void logStats(const char* label = "SDCF");
-  void resetStats();
-  const Stats& getStats() const { return stats_; }
   bool lastPrewarmFailed() const { return lastPrewarmFailed_; }
 
   // True while this font's bytes are being kept in PSRAM (see FontFileMirror).
@@ -298,7 +288,6 @@ class SdCardFont {
   // advance table for styleIdx, preserving sort order; cap-truncates the tail.
   void mergeIntoAdvanceTable(uint8_t styleIdx, const AdvanceEntry* sortedNew, uint32_t newCount);
 
-  Stats stats_;
   // PSRAM copy of this .cpfont, filled block by block as glyphs are read.
   // Every read below goes through FontFileReader, which serves it from here
   // when attached and from the SD card otherwise. Mutable because const

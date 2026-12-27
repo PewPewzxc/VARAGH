@@ -20,9 +20,7 @@
 #define UART0_RXD 20  // Used for USB connection detection
 
 class HalGPIO {
-#if CROSSPOINT_EMULATED == 0
   InputManager inputMgr;
-#endif
 
   bool lastUsbConnected = false;
   bool usbStateChanged = false;
@@ -128,7 +126,6 @@ class HalGPIO {
   // pressed state.
   bool wasTouchReleased() const;
   bool isTouchTapCandidate(float& nx, float& ny, unsigned long& heldMs) const;
-  bool wasTouchLongPress(float& nx, float& ny) const;
   void suppressTouchContact();
   bool isTouchHeldAt(float& nx, float& ny) const;
   unsigned long lastTouchHeldMs() const;
@@ -145,7 +142,6 @@ class HalGPIO {
   constexpr bool wasHomeKeyTapped() const { return false; }
   constexpr bool wasHomeKeyLongPressed() const { return false; }
 #endif
-  void setSharedConfirmPowerShortPressEmitsPower(bool enabled);
 
   // Verify the physical power button through debounce, then require a long
   // hold when the saved shortcut does not permit short-press wake.

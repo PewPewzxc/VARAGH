@@ -45,11 +45,6 @@ class DictHtmlRenderer {
 
   const std::vector<StyledSpan>& render(const char* html, int len);
 
-  // Stream-render from an open file. Reads definition in 512-byte chunks — the full
-  // definition is never held in RAM. Entity resolution handles cross-chunk boundaries.
-  // The file must be open for reading; caller is responsible for close.
-  const std::vector<StyledSpan>& renderFromFile(const char* dictPath, uint32_t offset, uint32_t size);
-
   // Span delivery for the streaming render path. fn is invoked once per finished
   // span; span.text is valid ONLY for the duration of the call (it points into
   // reusable scratch), so the sink MUST copy it immediately. Function-pointer +
@@ -61,7 +56,7 @@ class DictHtmlRenderer {
   };
 
   // Stream-render from a .dict file, delivering each span to `sink` as it is
-  // produced. Unlike renderFromFile(), the whole-definition textBuf and spans
+  // produced. Unlike render(), the whole-definition textBuf and spans
   // vector are NEVER materialized — peak RAM is one span's scratch. Returns true
   // on success. Used by the definition view so only one page is ever resident.
   bool renderFromFileStreaming(const char* dictPath, uint32_t offset, uint32_t size, const SpanSink& sink);
@@ -70,24 +65,6 @@ class DictHtmlRenderer {
   // example, repeated <li> tags without matching </li> tags). Streams the
   // visible text while discarding tags and preserving basic block breaks.
   bool renderPlainTextFromFileStreaming(const char* dictPath, uint32_t offset, uint32_t size, const SpanSink& sink);
-
-#ifdef DICT_HTML_RENDERER_TRACK_UNKNOWN
-  bool hasUnknownTags() const { return unknownTagCount > 0; }
-
-  struct UnknownTagInfo {
-    char tag[48];
-    char entry[48];
-    char wordBefore[32];
-    char tagContents[64];
-    char wordAfter[32];
-  };
-
-  static constexpr int MAX_UNKNOWN_TAGS = 16;
-  UnknownTagInfo unknownTags[MAX_UNKNOWN_TAGS];
-  int unknownTagCount = 0;
-
-  const char* currentEntryName = nullptr;
-#endif
 
  private:
   static void XMLCALL onStart(void* ud, const XML_Char* name, const XML_Char** atts);
@@ -136,12 +113,6 @@ class DictHtmlRenderer {
     bool suppressChildren;
     std::string abbrTitle;
     std::string wikiText;
-#ifdef DICT_HTML_RENDERER_TRACK_UNKNOWN
-    // For unknown tag tracking: tag name recorded at open
-    char unknownTagName[48];
-    // Pending text length at the time unknown tag opened (to extract contents later)
-    int pendingLenAtOpen;
-#endif
   };
 
   void reset();
@@ -150,8 +121,7 @@ class DictHtmlRenderer {
   void flushPending();
 
   // Shared parse driver: feeds an already-open, already-seeked file through expat
-  // (synthetic root + 512-byte chunk loop + entity resolution). Used by both the
-  // batch renderFromFile() and the streaming renderFromFileStreaming().
+  // (synthetic root + 512-byte chunk loop + entity resolution).
   void parseOpenFile(HalFile& file, uint32_t size);
 
   // Feed a buffer through the entity resolver into expat. If the buffer ends mid-entity,
@@ -197,7 +167,4 @@ class DictHtmlRenderer {
   // accumulating into textBuf/spans. Null in batch mode. Cleared by reset().
   SpanSink spanSink_;
 
-#ifdef DICT_HTML_RENDERER_TRACK_UNKNOWN
-  void recordUnknownTag(const char* tagName, const char* wordBefore, const char* tagContents, const char* wordAfter);
-#endif
 };

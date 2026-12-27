@@ -174,40 +174,6 @@ uint32_t readingStatsDayIndex(const ReadingStatsDate& date) {
   return dayIndex;
 }
 
-bool readingStatsDateFromDayIndex(uint32_t dayIndex, ReadingStatsDate& outDate) {
-  outDate = {};
-  uint16_t year = 2000;
-  while (year <= 2099) {
-    const uint32_t yearDays = isLeapYear(year) ? 366u : 365u;
-    if (dayIndex < yearDays) {
-      break;
-    }
-    dayIndex -= yearDays;
-    year++;
-  }
-  if (year > 2099) {
-    return false;
-  }
-
-  uint8_t month = 1;
-  while (month <= 12) {
-    const uint8_t monthDays = daysInMonth(year, month);
-    if (dayIndex < monthDays) {
-      break;
-    }
-    dayIndex -= monthDays;
-    month++;
-  }
-  if (month > 12) {
-    return false;
-  }
-
-  outDate.year = year;
-  outDate.month = month;
-  outDate.day = static_cast<uint8_t>(dayIndex + 1u);
-  return true;
-}
-
 uint8_t readingStatsDayOfWeekIndex(const ReadingStatsDate& date) {
   // 2000-01-01 was a Saturday. Convert so Monday = 0.
   const uint32_t dayIndex = readingStatsDayIndex(date);
@@ -263,15 +229,6 @@ bool getCurrentLocalReadingStatsDateTime(ReadingStatsDateTime& outDateTime) {
   outDateTime.hour = static_cast<uint8_t>(totalMinutes / 60);
   outDateTime.minute = static_cast<uint8_t>(totalMinutes % 60);
   return outDateTime.isValid();
-}
-
-uint16_t readingSpanDaysInclusive(const ReadingStatsDate& start, const ReadingStatsDate& end) {
-  if (!start.isValid() || !end.isValid() || compareReadingStatsDate(end, start) < 0) {
-    return 0;
-  }
-  const uint32_t startDay = readingStatsDayIndex(start);
-  const uint32_t endDay = readingStatsDayIndex(end);
-  return static_cast<uint16_t>(endDay - startDay + 1u);
 }
 
 uint16_t readingSpanDaysElapsed(const ReadingStatsDate& start, const ReadingStatsDate& end) {

@@ -896,7 +896,6 @@ int SdCardFont::prewarm(const char* utf8Text, uint8_t styleMask, bool metadataOn
   styleMask = resolveStyleMask(styleMask);
   if (styleMask == 0) return 0;
 
-  unsigned long startMs = millis();
 
   // Step 1: Extract unique codepoints from UTF-8 text (shared across all styles).
   // Dedup uses O(n^2) linear scan — worst case is MAX_PAGE_GLYPHS (512) unique codepoints
@@ -992,7 +991,6 @@ int SdCardFont::prewarm(const char* utf8Text, uint8_t styleMask, bool metadataOn
     totalMissed += prewarmStyle(si, codepoints.get(), cpCount, metadataOnly, includeKerning);
   }
 
-  stats_.prewarmTotalMs = millis() - startMs;
   return totalMissed;
 }
 
@@ -1173,8 +1171,6 @@ int SdCardFont::prewarmStyle(uint8_t styleIdx, const uint32_t* codepoints, uint3
     return failPrewarm(static_cast<int>(cpCount));
   }
 
-  unsigned long sdStart = millis();
-  uint32_t seekCount = 0;
 
   // Read glyph metadata. lastReadIndex tracks sequential reads to skip redundant
   // seeks; INT32_MIN guarantees the first iteration always seeks to the correct
@@ -1195,7 +1191,6 @@ int SdCardFont::prewarmStyle(uint8_t styleIdx, const uint32_t* codepoints, uint3
         freeStyleMiniData(s);
         return failPrewarm(static_cast<int>(cpCount));
       }
-      seekCount++;
     }
     if (file.read(reinterpret_cast<uint8_t*>(&s.miniGlyphs[mapIdx]), sizeof(EpdGlyph)) != sizeof(EpdGlyph)) {
       LOG_ERR("SDCF", "Prewarm: short glyph read (style %u, glyph %d)", styleIdx, gIdx);
@@ -1258,7 +1253,6 @@ int SdCardFont::prewarmStyle(uint8_t styleIdx, const uint32_t* codepoints, uint3
           freeStyleMiniData(s);
           return failPrewarm(static_cast<int>(cpCount));
         }
-        seekCount++;
       }
       if (file.read(s.miniBitmap.get() + miniBitmapOffset, glyph.dataLength) != static_cast<int>(glyph.dataLength)) {
         LOG_ERR("SDCF", "Prewarm: short bitmap read (style %u)", styleIdx);
@@ -1272,7 +1266,6 @@ int SdCardFont::prewarmStyle(uint8_t styleIdx, const uint32_t* codepoints, uint3
     }
   }
 
-  uint32_t sdTime = millis() - sdStart;
   readOrder.reset();
 
   // Full render prewarm: load the persistent kern classes + ligatures (one-time
@@ -1309,10 +1302,6 @@ int SdCardFont::prewarmStyle(uint8_t styleIdx, const uint32_t* codepoints, uint3
   s.epdFont.data = &s.miniData;
 
   // Accumulate stats
-  stats_.sdReadTimeMs += sdTime;
-  stats_.seekCount += seekCount;
-  stats_.uniqueGlyphs += validCount;
-  stats_.bitmapBytes += totalBitmapSize;
 
   return missed;
 }
@@ -1597,7 +1586,6 @@ int SdCardFont::buildAdvanceTableRange(Iter begin, Iter end, bool includeSpace, 
   styleMask = resolveStyleMask(styleMask);
   if (styleMask == 0) return 0;
 
-  unsigned long startMs = millis();
 
   // +2 reserved slots for space and hyphen injected after the main scan.
   static constexpr uint32_t MAX_UNIQUE_CODEPOINTS = 4096;
@@ -1636,7 +1624,6 @@ int SdCardFont::buildAdvanceTableRange(Iter begin, Iter end, bool includeSpace, 
   }
   std::sort(codepoints.get(), codepoints.get() + cpCount);
   int totalMissed = fetchAdvancesForCodepoints(codepoints.get(), cpCount, styleMask);
-  stats_.prewarmTotalMs = millis() - startMs;
   return totalMissed;
 }
 
@@ -1656,7 +1643,6 @@ int SdCardFont::buildAdvanceTableForCodepoints(const uint32_t* sourceCodepoints,
   styleMask = resolveStyleMask(styleMask);
   if (styleMask == 0) return 0;
 
-  const unsigned long startMs = millis();
   const uint32_t extraCount = (includeSpace ? 1U : 0U) + (includeHyphen ? 1U : 0U);
   std::unique_ptr<uint32_t[]> codepoints(new (std::nothrow) uint32_t[cpCount + extraCount]);
   if (!codepoints) {
@@ -1677,23 +1663,8 @@ int SdCardFont::buildAdvanceTableForCodepoints(const uint32_t* sourceCodepoints,
   std::sort(codepoints.get(), codepoints.get() + outCount);
   outCount = static_cast<uint32_t>(std::unique(codepoints.get(), codepoints.get() + outCount) - codepoints.get());
   const int totalMissed = fetchAdvancesForCodepoints(codepoints.get(), outCount, styleMask);
-  stats_.prewarmTotalMs = millis() - startMs;
   return totalMissed;
 }
-
-// --- Stats ---
-
-void SdCardFont::logStats(const char* label) {
-  LOG_DBG("SDCF", "[%s] total=%ums sd_read=%ums seeks=%u glyphs=%u bitmap=%u bytes", label, stats_.prewarmTotalMs,
-          stats_.sdReadTimeMs, stats_.seekCount, stats_.uniqueGlyphs, stats_.bitmapBytes);
-  if (mirror_.attached()) {
-    const auto& m = mirror_.stats();
-    LOG_DBG("SDCF", "[%s] mirror: hits=%u sd_fills=%u sd_bytes=%u sd_ms=%u", label, m.hitReads, m.sdFills, m.sdBytes,
-            m.sdFillMs);
-  }
-}
-
-void SdCardFont::resetStats() { stats_ = Stats{}; }
 
 // --- Public accessors ---
 
