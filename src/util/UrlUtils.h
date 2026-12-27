@@ -30,4 +30,17 @@ std::string encodeUnsafeUrlChars(const std::string& url);
  */
 std::string buildUrl(const std::string& serverUrl, const std::string& path);
 
+/**
+ * True when an HTTP Host ("name[:port]") names another site. An IP address, a
+ * .local name or a name without dots can only mean the reader. Missing: false.
+ */
+bool isForeignHost(const char* host);
+
+/**
+ * True when an Origin header names a website other than the one at `host`; with
+ * a null `host`, other than any local address. Apps and browser extensions send
+ * no web origin and are not foreign.
+ */
+bool isForeignOrigin(const char* origin, const char* host);
+
 }  // namespace UrlUtils

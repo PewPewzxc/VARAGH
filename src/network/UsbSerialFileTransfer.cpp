@@ -16,6 +16,7 @@
 
 #include "CrossPointSettings.h"
 #include "ProtectedPaths.h"
+#include "StagedFile.h"
 #include "activities/boot_sleep/ImageFolderIndex.h"
 #include "util/BookCacheUtils.h"
 
@@ -40,7 +41,6 @@ constexpr uint32_t CHECKSUM_TIMEOUT_MS = 10000;
 constexpr uint32_t CHUNK_TIMEOUT_MS = 45000;
 constexpr const char* TEMP_UPLOAD_PATH = "/.crosspoint/usb-upload.tmp";
 constexpr const char* INTERNAL_DIR = "/.crosspoint";
-constexpr const char* HIDDEN_ITEMS[] = {"System Volume Information", "XTCache"};
 
 #ifndef CROSSINK_FIRMWARE_DEVICE_TYPE
 #define CROSSINK_FIRMWARE_DEVICE_TYPE "unknown"
@@ -188,45 +188,10 @@ bool normalizeSerialPath(const char* inputPath, char* output, size_t outputSize)
   return true;
 }
 
-bool isProtectedPathSegment(const char* name) {
-  return (!SETTINGS.showHiddenFiles && name[0] == '.') ||
-         std::any_of(HIDDEN_ITEMS, HIDDEN_ITEMS + std::size(HIDDEN_ITEMS),
-                     [name](const char* item) { return strcmp(name, item) == 0; });
-}
-
-bool isProtectedPath(const char* path) {
-  // Saved passwords never leave the reader, hidden files shown or not.
-  if (!path || protectedpaths::isSensitivePath(path)) return true;
-
-  int start = 0;
-  const int length = strlen(path);
-  while (start < length) {
-    if (path[start] == '/') {
-      start++;
-      continue;
-    }
-
-    int end = start;
-    while (end < length && path[end] != '/') {
-      end++;
-    }
-
-    char segment[PATH_BUFFER_SIZE];
-    const int segmentLen = end - start;
-    if (segmentLen <= 0 || static_cast<size_t>(segmentLen) >= sizeof(segment)) {
-      return true;
-    }
-    memcpy(segment, path + start, segmentLen);
-    segment[segmentLen] = '\0';
-
-    const std::string name = protectedpaths::openedName(segment);
-    if (name.empty() || isProtectedPathSegment(name.c_str())) {
-      return true;
-    }
-
-    start = end + 1;
-  }
-  return false;
+// `includeParents`: also refuse a folder that holds the saved passwords, for commands that move or delete.
+bool isProtectedPath(const char* path, const bool includeParents = false) {
+  return protectedpaths::isSensitivePath(path, includeParents) ||
+         protectedpaths::hasProtectedName(path, SETTINGS.showHiddenFiles);
 }
 
 bool parentPath(const char* path, char* output, size_t outputSize) {
@@ -351,7 +316,7 @@ void handleList() {
   while (file) {
     char name[PATH_BUFFER_SIZE];
     file.getName(name, sizeof(name));
-    if (!isProtectedPathSegment(name)) {
+    if (!protectedpaths::isProtectedName(name, SETTINGS.showHiddenFiles)) {
       if (file.isDirectory()) {
         logSerial.printf("d|%s\n", name);
       } else {
@@ -539,7 +504,11 @@ void handleWrite() {
     writeLine("ERR:write\n");
     return;
   }
-  file.close();
+  if (!file.close()) {
+    Storage.remove(TEMP_UPLOAD_PATH);
+    writeLine("ERR:write\n");
+    return;
+  }
 
 #if defined(CROSSINK_USB_RX_OVERFLOW_ENABLED)
   if (rxOverflowCount() != rxOverflowAtStart) {
@@ -573,10 +542,7 @@ void handleWrite() {
 
   library::invalidateLibraryIndex();
   sdFontSystem.markRegistryDirtyForPath(path);
-  if (Storage.exists(path)) {
-    Storage.remove(path);
-  }
-  if (!Storage.rename(TEMP_UPLOAD_PATH, path)) {
+  if (!(Storage.exists(path) ? Storage.replaceFile(TEMP_UPLOAD_PATH, path) : Storage.rename(TEMP_UPLOAD_PATH, path))) {
     Storage.remove(TEMP_UPLOAD_PATH);
     writeLine("ERR:rename_failed\n");
     return;
@@ -592,7 +558,7 @@ void handleRemove() {
   char path[PATH_BUFFER_SIZE];
   if (!readNormalizedPath(path, sizeof(path))) return;
   if (!ensureFileTransferAllowed()) return;
-  if (strcmp(path, "/") == 0 || isProtectedPath(path)) {
+  if (strcmp(path, "/") == 0 || isProtectedPath(path, true)) {
     writeLine("ERR:protected_path\n");
     return;
   }
@@ -618,7 +584,7 @@ void handleRename() {
   if (!readNormalizedPath(dst, sizeof(dst))) return;
   if (!ensureFileTransferAllowed()) return;
 
-  if (strcmp(src, "/") == 0 || strcmp(dst, "/") == 0 || isProtectedPath(src) || isProtectedPath(dst)) {
+  if (strcmp(src, "/") == 0 || strcmp(dst, "/") == 0 || isProtectedPath(src, true) || isProtectedPath(dst, true)) {
     writeLine("ERR:protected_path\n");
     return;
   }
@@ -637,10 +603,8 @@ void handleRename() {
     return;
   }
 
-  if (Storage.rename(src, dst)) {
+  if (renameKeepingBookState(src, dst)) {
     library::invalidateLibraryIndex();
-    clearCachesForPath(src);
-    clearCachesForPath(dst);
     ImageFolderIndex::invalidateForPath(src);
     sdFontSystem.markRegistryDirtyForPath(src);
     ImageFolderIndex::invalidateForPath(dst);

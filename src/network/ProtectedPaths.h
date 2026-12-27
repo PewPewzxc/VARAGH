@@ -1,8 +1,10 @@
 #pragma once
 
+#include <ctype.h>
 #include <string.h>
 #include <strings.h>
 
+#include <algorithm>
 #include <string>
 
 // From CrossPoint #3824 and #4263.
@@ -19,14 +21,18 @@ inline constexpr const char* SENSITIVE_FILES[] = {"/.crosspoint/wifi.", "/.cross
 // CROSSP~1), which no spelling check can map back to the long name.
 inline bool isShortAlias(const char* first, const char* last) {
   const char* tilde = static_cast<const char*>(memchr(first, '~', static_cast<size_t>(last - first)));
-  if (!tilde || tilde + 1 >= last || tilde[1] < '0' || tilde[1] > '9') return false;
+  if (!tilde || tilde + 1 >= last) return false;
   const char* dot = static_cast<const char*>(memchr(first, '.', static_cast<size_t>(last - first)));
-  const size_t base = static_cast<size_t>((dot ? dot : last) - first);
-  const size_t ext = dot ? static_cast<size_t>(last - dot - 1) : 0;
-  return base <= 8 && ext <= 3;
+  const char* baseEnd = dot ? dot : last;
+  if (baseEnd - first > 8 || (dot && last - dot - 1 > 3)) return false;
+  // Past ~9 SdFat numbers its aliases ~HHHH, which may start with a letter.
+  return isdigit(static_cast<unsigned char>(tilde[1])) ||
+         (baseEnd - tilde == 5 && std::all_of(tilde + 1, baseEnd, [](unsigned char c) { return isxdigit(c); }));
 }
 
-inline bool isSensitivePath(const char* path) {
+// With `includeParents` a folder that holds a credential store counts too: deleting
+// or renaming that folder would reach the store through a path no check knows.
+inline bool isSensitivePath(const char* path, const bool includeParents = false) {
   // Canonicalise first ("//", "/./" and ".." would otherwise dodge the prefix
   // match while still opening the same file).
   std::string canon;
@@ -60,6 +66,10 @@ inline bool isSensitivePath(const char* path) {
   for (const char* file : SENSITIVE_FILES) {
     // FAT names are case-insensitive.
     if (strncasecmp(canon.c_str(), file, strlen(file)) == 0) return true;
+    if (includeParents && canon.size() < strlen(file) && file[canon.size()] == '/' &&
+        strncasecmp(canon.c_str(), file, canon.size()) == 0) {
+      return true;
+    }
   }
   return false;
 }
@@ -71,6 +81,28 @@ inline std::string openedName(const char* segment) {
   std::string name(segment);
   while (!name.empty() && (name.back() == '.' || name.back() == ' ')) name.pop_back();
   return name;
+}
+
+// Names a file manager leaves out: hidden ones unless `showHidden`, and system folders unless `allowSystem`.
+inline bool isProtectedName(const char* segment, const bool showHidden, const bool allowSystem = false) {
+  const std::string name = openedName(segment);
+  return name.empty() || (!showHidden && name.front() == '.') ||
+         (!allowSystem && (strcasecmp(name.c_str(), "System Volume Information") == 0 ||
+                           strcasecmp(name.c_str(), "XTCache") == 0));
+}
+
+// Every segment counts, so a hidden folder also protects what is inside it.
+inline bool hasProtectedName(const char* path, const bool showHidden, const bool allowSystem = false) {
+  for (const char* seg = path; *seg;) {
+    if (*seg == '/') {
+      seg++;
+      continue;
+    }
+    const size_t len = strcspn(seg, "/");
+    if (isProtectedName(std::string(seg, len).c_str(), showHidden, allowSystem)) return true;
+    seg += len;
+  }
+  return false;
 }
 
 }  // namespace protectedpaths

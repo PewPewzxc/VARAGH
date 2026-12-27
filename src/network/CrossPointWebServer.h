@@ -7,7 +7,8 @@
 
 #include <memory>
 #include <string>
-#include <vector>
+
+#include "StagedFile.h"
 
 // Structure to hold file information
 struct FileInfo {
@@ -31,21 +32,11 @@ class CrossPointWebServer {
 
   // Used by POST upload handler
   struct UploadState {
-    HalFile file;
+    StagedFile file{"/.crosspoint/http-upload.tmp"};
     String fileName;
-    String path = "/";
-    size_t size = 0;
+    String filePath;
     bool success = false;
     String error = "";
-
-    // Upload write buffer - batches small writes into larger SD card operations
-    // 4KB is a good balance: large enough to reduce syscall overhead, small enough
-    // to keep individual write times short and the server responsive
-    static constexpr size_t UPLOAD_BUFFER_SIZE = 4096;  // 4KB buffer
-    std::vector<uint8_t> buffer;
-    size_t bufferPos = 0;
-
-    UploadState() { buffer.resize(UPLOAD_BUFFER_SIZE); }
   } upload;
 
   CrossPointWebServer();
@@ -81,13 +72,16 @@ class CrossPointWebServer {
   // WebSocket upload state
   void onWebSocketEvent(uint8_t num, WStype_t type, uint8_t* payload, size_t length);
   static void wsEventCallback(uint8_t num, WStype_t type, uint8_t* payload, size_t length);
-  void abortWsUpload(const char* tag);
+  void finishWsUpload(uint8_t num);
+  void abortWsUpload();
 
   // File scanning
   using FileVisitor = void (*)(const FileInfo& info, void* context);
   bool scanFiles(const char* path, FileVisitor visitor, void* context) const;
-  String formatFileSize(size_t bytes) const;
   bool isEpubFile(const String& filename) const;
+
+  // Sent by a page of another website, not by our own pages or an app
+  bool isForeignRequest() const;
 
   // Request handlers
   void handleRoot() const;
@@ -122,16 +116,9 @@ class CrossPointWebServer {
 
   // Font upload state
   struct FontUploadState {
-    HalFile file;
-    std::string familyName;
+    StagedFile file{"/.crosspoint/font-upload.tmp"};
     std::string filePath;
     bool valid = false;
-    size_t bytesWritten = 0;
-    static constexpr size_t BUFFER_SIZE = 4096;
-    std::vector<uint8_t> buffer;
-    size_t bufferPos = 0;
-
-    FontUploadState() { buffer.resize(BUFFER_SIZE); }
   } fontUpload;
 
   // OPDS server handlers

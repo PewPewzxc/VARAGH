@@ -28,6 +28,7 @@
 #include "QuickActions.h"
 #include "SdCardFontSystem.h"
 #include "SettingsList.h"
+#include "StagedFile.h"
 #include "WebDAVHandler.h"
 #include "WifiCredentialStore.h"
 #include "activities/boot_sleep/ImageFolderIndex.h"
@@ -42,12 +43,9 @@
 #include "util/FontFamilyLabel.h"
 #include "util/ReaderStatusBarJson.h"
 #include "util/StringUtils.h"
+#include "util/UrlUtils.h"
 
 namespace {
-// Folders/files to hide from the web interface file browser.
-// Dot-prefixed items are hidden unless showHiddenFiles is enabled.
-constexpr const char* HIDDEN_ITEMS[] = {"System Volume Information", "XTCache"};
-constexpr uint16_t UDP_PORTS[] = {54982, 48123, 39001, 44044, 59678};
 constexpr uint16_t LOCAL_UDP_PORT = 8134;
 
 // Static pointer for WebSocket callback (WebSocketsServer requires C-style callback)
@@ -180,12 +178,18 @@ bool isWebSettingAvailable(const SettingInfo& setting) {
   return true;
 }
 
-// Streams a font-catalog JSON response in bounded pieces. This avoids holding
+// Streams a JSON response in bounded pieces, also as the target of serializeJson(). This avoids holding
 // both an ArduinoJson document and its serialized String in the fragmented
 // network heap, and gives WiFi a chance to drain each piece before the next.
-class FontListJsonWriter {
+class WebJsonWriter {
  public:
-  explicit FontListJsonWriter(WebServer& server) : server_(server) {}
+  explicit WebJsonWriter(WebServer& server) : server_(server) {}
+
+  size_t write(const uint8_t c) { return write(&c, 1); }
+  size_t write(const uint8_t* data, const size_t length) {
+    append(reinterpret_cast<const char*>(data), length);
+    return length;
+  }
 
   void append(const char* text) { append(text, strlen(text)); }
 
@@ -252,21 +256,22 @@ class FontListJsonWriter {
   }
 
  private:
-  static constexpr size_t BUFFER_SIZE = 192;
+  static constexpr size_t BUFFER_SIZE = 512;
   WebServer& server_;
   char buffer_[BUFFER_SIZE];
   size_t length_ = 0;
 };
 
 // WebSocket upload state
-HalFile wsUploadFile;
+StagedFile wsUploadFile("/.crosspoint/ws-upload.tmp");
 String wsUploadFileName;
 String wsUploadPath;
 size_t wsUploadSize = 0;
 size_t wsUploadReceived = 0;
-unsigned long wsUploadStartTime = 0;
 bool wsUploadInProgress = false;
 uint8_t wsUploadClientNum = 255;  // 255 = no active upload client
+unsigned long wsUploadLastDataAt = 0;
+constexpr unsigned long WS_UPLOAD_STALL_MS = 60000;
 size_t wsLastProgressSent = 0;
 String wsLastCompleteName;
 size_t wsLastCompleteSize = 0;
@@ -290,44 +295,31 @@ String normalizeWebPath(const String& inputPath) {
   return result;
 }
 
-bool isProtectedPath(const String& path) {
-  // Saved passwords never leave the reader, hidden files shown or not.
-  if (protectedpaths::isSensitivePath(path.c_str())) return true;
+// `includeParents`: also refuse a folder that holds the saved passwords, for requests that delete.
+bool isProtectedPath(const String& path, const bool includeParents = false) {
+  // Saved passwords never leave the reader, hidden files shown or not. Other hidden and system items
+  // are fully manageable while Show Hidden Files is on.
+  return protectedpaths::isSensitivePath(path.c_str(), includeParents) ||
+         protectedpaths::hasProtectedName(path.c_str(), SETTINGS.showHiddenFiles, SETTINGS.showHiddenFiles);
+}
 
-  // Hidden/system items stay out of the default file-manager view. Enabling
-  // Show Hidden Files intentionally makes them fully manageable.
-  if (SETTINGS.showHiddenFiles) return false;
+String joinPath(const String& folder, const String& name) {
+  return folder.endsWith("/") ? folder + name : folder + "/" + name;
+}
 
-  // Check every segment so a hidden parent also protects its descendants.
-  int start = 0;
-  while (start < (int)path.length()) {
-    if (path.charAt(start) == '/') {
-      start++;
-      continue;
-    }
-    int end = path.indexOf('/', start);
-    if (end == -1) end = path.length();
-
-    const std::string segment = protectedpaths::openedName(path.substring(start, end).c_str());
-
-    if (segment.empty() || segment.front() == '.') return true;
-
-    for (const auto* item : HIDDEN_ITEMS) {
-      if (segment == item) return true;
-    }
-
-    start = end + 1;
-  }
-
-  return false;
+// A file that just got its name on the card: drop what was derived from an older one of that name.
+void noteFileArrived(const String& path) {
+  clearBookCachePreservingUserState(path.c_str());
+  ImageFolderIndex::invalidateForPath(path.c_str());
+  sdFontSystem.markRegistryDirtyForPath(path.c_str());
 }
 }  // namespace
 
-// File listing page template - now using generated headers:
-// - HomePageHtml (from html/HomePage.html)
-// - FilesPageHeaderHtml (from html/FilesPageHeader.html)
-// - FilesPageFooterHtml (from html/FilesPageFooter.html)
 CrossPointWebServer::CrossPointWebServer() {}
+
+bool CrossPointWebServer::isForeignRequest() const {
+  return UrlUtils::isForeignOrigin(server->header("Origin").c_str(), server->header("Host").c_str());
+}
 
 CrossPointWebServer::~CrossPointWebServer() { stop(); }
 
@@ -371,10 +363,27 @@ void CrossPointWebServer::begin() {
     return;
   }
 
-  // Add Access-Control-Allow-* headers to every response so web-based clients
-  // and PWAs on other origins can use the HTTP API. Preflight OPTIONS requests
-  // are answered in handleNotFound().
+  // Browser extensions may use the HTTP API; other websites are turned away below.
   server->enableCORS(true);
+
+#ifndef SIMULATOR
+  server->addMiddleware([this](WebServer& s, Middleware::Callback next) {
+    // Any page open in the same browser can send requests here; only our own pages may.
+    if (isForeignRequest()) {
+      s.send(403, "text/plain", "Request from another website refused");
+      return true;
+    }
+    // A phone that joins the hotspot asks a well-known site whether it is online. The redirect makes it
+    // open our page. It has to happen here because WebDAV answers every GET. (CrossPoint #4211)
+    const bool check = s.method() == HTTP_GET || s.method() == HTTP_HEAD;
+    if (apMode && check && UrlUtils::isForeignHost(s.header("Host").c_str())) {
+      s.sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/", true);
+      s.send(302, "text/plain", "");
+      return true;
+    }
+    return next();
+  });
+#endif
 
   // Setup routes
   server->on("/", HTTP_GET, [this] { handleRoot(); });
@@ -428,8 +437,9 @@ void CrossPointWebServer::begin() {
   server->onNotFound([this] { handleNotFound(); });
 
   // Collect WebDAV headers and register handler
-  const char* davHeaders[] = {"Depth", "Destination", "Overwrite", "If", "Lock-Token", "Timeout", "If-None-Match"};
-  server->collectHeaders(davHeaders, 7);
+  const char* headers[] = {"Depth",      "Destination", "Overwrite",     "If",   "Lock-Token",
+                           "Timeout",    "If-None-Match", "Host", "Origin"};
+  server->collectHeaders(headers, std::size(headers));
   server->addHandler(new WebDAVHandler());  // Note: WebDAVHandler will be deleted by WebServer when server is stopped
 
   server->begin();
@@ -439,6 +449,15 @@ void CrossPointWebServer::begin() {
   wsInstance = const_cast<CrossPointWebServer*>(this);
   wsServer->begin();
   wsServer->onEvent(wsEventCallback);
+#ifndef SIMULATOR
+  // The library does not pass on the Host header, so this accepts any local address. A refused page
+  // of ours (reached under a router's own domain) uploads over HTTP instead.
+  wsServer->onValidateHttpHeader(
+      [](String name, String value) {
+        return !name.equalsIgnoreCase("Origin") || !UrlUtils::isForeignOrigin(value.c_str(), nullptr);
+      },
+      nullptr, 0);
+#endif
 
   udpActive = udp.begin(LOCAL_UDP_PORT);
   LOG_DBG("WEB", "Discovery UDP %s on port %d", udpActive ? "enabled" : "failed", LOCAL_UDP_PORT);
@@ -450,22 +469,11 @@ void CrossPointWebServer::begin() {
 
   running = true;
 
-  // Show the correct IP based on network mode
-  const String ipAddr = apMode ? WiFi.softAPIP().toString() : WiFi.localIP().toString();
   LOG_DBG("WEB", "[MEM] Free heap after server.begin(): %d bytes", ESP.getFreeHeap());
 }
 
-void CrossPointWebServer::abortWsUpload(const char* tag) {
-  // Explicit close() required: file-scope global persists beyond function scope
-  wsUploadFile.close();
-  String filePath = wsUploadPath;
-  if (!filePath.endsWith("/")) filePath += "/";
-  filePath += wsUploadFileName;
-  if (Storage.remove(filePath.c_str())) {
-    LOG_DBG(tag, "Deleted incomplete upload: %s", filePath.c_str());
-  } else {
-    LOG_DBG(tag, "Failed to delete incomplete upload: %s", filePath.c_str());
-  }
+void CrossPointWebServer::abortWsUpload() {
+  wsUploadFile.discard();
   wsUploadInProgress = false;
   wsUploadClientNum = 255;
   wsLastProgressSent = 0;
@@ -481,10 +489,7 @@ void CrossPointWebServer::stop() {
 
   LOG_DBG("WEB", "[MEM] Free heap before stop: %d bytes", ESP.getFreeHeap());
 
-  // Close any in-progress WebSocket upload and remove partial file
-  if (wsUploadInProgress && wsUploadFile) {
-    abortWsUpload("WEB");
-  }
+  if (wsUploadInProgress) abortWsUpload();
 
   // Stop WebSocket server
   if (wsServer) {
@@ -508,8 +513,8 @@ void CrossPointWebServer::stop() {
 
   server.reset();
 
-  // Note: Static upload variables (uploadFileName, uploadPath, uploadError) are declared
-  // later in the file and will be cleared when they go out of scope or on next upload
+  upload.file.discard();
+  fontUpload.file.discard();
   LOG_DBG("WEB", "[MEM] Free heap final: %d bytes", ESP.getFreeHeap());
 }
 
@@ -538,6 +543,12 @@ void CrossPointWebServer::handleClient() {
   // Handle WebSocket events
   if (wsServer) {
     wsServer->loop();
+    // A phone that left the Wi-Fi sends no goodbye; without this it would block every later upload.
+    if (wsUploadInProgress && millis() - wsUploadLastDataAt > WS_UPLOAD_STALL_MS) {
+      const uint8_t stalled = wsUploadClientNum;
+      abortWsUpload();
+      wsServer->disconnect(stalled);
+    }
   }
 
   // Respond to discovery broadcasts
@@ -611,15 +622,6 @@ void CrossPointWebServer::handleLogo() const {
 }
 
 void CrossPointWebServer::handleNotFound() const {
-  // in AP mode, redirect unmatched browser/captive-portal requests to "/" so the OS auto-opens the browser
-  // API requests (/api/*) still return 404 so XHR errors surface correctly
-  // see https://en.wikipedia.org/wiki/Captive_portal#Detection
-  if (apMode && !server->uri().startsWith("/api/")) {
-    server->sendHeader("Location", "/", true);
-    server->send(302, "text/plain", "");
-    return;
-  }
-
   String message = "404 Not Found\n\n";
   message += "URI: " + server->uri() + "\n";
   server->send(404, "text/plain", message);
@@ -690,25 +692,9 @@ bool CrossPointWebServer::scanFiles(const char* path, const FileVisitor visitor,
   while (file) {
     if (visitor) {
       file.getName(name, sizeof(name));
-      auto fileName = String(name);
-
-      // Skip hidden items (starting with ".")
-      bool shouldHide = !SETTINGS.showHiddenFiles && fileName.startsWith(".");
-
-      // Treat OS/device metadata like other hidden items: keep it out of the
-      // default view, but let users manage it when Show Hidden Files is enabled.
-      if (!shouldHide && !SETTINGS.showHiddenFiles) {
-        for (const auto* item : HIDDEN_ITEMS) {
-          if (fileName.equals(item)) {
-            shouldHide = true;
-            break;
-          }
-        }
-      }
-
-      if (!shouldHide) {
+      if (!protectedpaths::isProtectedName(name, SETTINGS.showHiddenFiles, SETTINGS.showHiddenFiles)) {
         FileInfo info;
-        info.name = fileName;
+        info.name = name;
         info.isDirectory = file.isDirectory();
 
         if (info.isDirectory) {
@@ -915,139 +901,45 @@ void CrossPointWebServer::handleDownload() const {
   file.close();
 }
 
-// Upload start time is used for the completion throughput summary.
-static unsigned long uploadStartTime = 0;
-
-static bool flushUploadBuffer(CrossPointWebServer::UploadState& state) {
-  if (state.bufferPos > 0 && state.file) {
-    const size_t written = state.file.write(state.buffer.data(), state.bufferPos);
-
-    if (written != state.bufferPos) {
-      LOG_DBG("WEB", "[UPLOAD] Buffer flush failed: expected %d, wrote %d", state.bufferPos, written);
-      state.bufferPos = 0;
-      return false;
-    }
-    state.bufferPos = 0;
-  }
-  return true;
-}
-
 void CrossPointWebServer::handleUpload(UploadState& state) const {
-  // Safety check: ensure server is still valid
-  if (!running || !server) {
-    LOG_DBG("WEB", "[UPLOAD] ERROR: handleUpload called but server not running!");
-    return;
-  }
+  if (!running || !server) return;
 
   const HTTPUpload& upload = server->upload();
 
   if (upload.status == UPLOAD_FILE_START) {
-    state.fileName = StringUtils::sanitizeFilename(upload.filename.c_str()).c_str();
-    state.size = 0;
     state.success = false;
     state.error = "";
-    uploadStartTime = millis();
-    state.bufferPos = 0;
+    state.fileName = StringUtils::sanitizeFilename(upload.filename.c_str()).c_str();
+    // A query parameter, because multipart form fields arrive only after the file.
+    state.filePath = joinPath(server->hasArg("path") ? normalizeWebPath(server->arg("path")) : "/", state.fileName);
+    LOG_DBG("WEB", "Upload: %s (free heap %d)", state.filePath.c_str(), ESP.getFreeHeap());
 
-    // Get upload path from query parameter (defaults to root if not specified)
-    // Note: We use query parameter instead of form data because multipart form
-    // fields aren't available until after file upload completes
-    if (server->hasArg("path")) {
-      state.path = normalizeWebPath(server->arg("path"));
-    } else {
-      state.path = "/";
-    }
-
-    LOG_DBG("WEB", "[UPLOAD] START: %s to path: %s", state.fileName.c_str(), state.path.c_str());
-    LOG_DBG("WEB", "[UPLOAD] Free heap: %d bytes", ESP.getFreeHeap());
-
-    String filePath = state.path;
-    if (!filePath.endsWith("/")) filePath += "/";
-    filePath += state.fileName;
-
-    if (isProtectedPath(filePath)) {
+    if (isForeignRequest()) {  // The file arrives before the middleware runs.
+      state.error = "Request from another website refused";
+    } else if (isProtectedPath(state.filePath)) {
       state.error = "Access denied to protected path";
-      LOG_DBG("WEB", "[UPLOAD] FAILED: Access denied to protected path: %s", filePath.c_str());
-      return;
-    }
-
-    // Check if file already exists.
-    if (Storage.exists(filePath.c_str())) {
+    } else if (Storage.exists(state.filePath.c_str())) {
       state.error = "File already exists: " + state.fileName;
-      LOG_DBG("WEB", "[UPLOAD] Collision: %s", filePath.c_str());
-      return;
-    }
-
-    // Open file for writing - this can be slow due to FAT cluster allocation
-    sdFontSystem.markRegistryDirtyForPath(filePath.c_str());
-    if (!Storage.openFileForWrite("WEB", filePath, state.file)) {
+    } else if (!state.file.begin()) {
       state.error = "Failed to create file on SD card";
-      LOG_DBG("WEB", "[UPLOAD] FAILED to create file: %s", filePath.c_str());
-      return;
     }
-
   } else if (upload.status == UPLOAD_FILE_WRITE) {
-    if (state.file && state.error.isEmpty()) {
-      // Buffer incoming data and flush when buffer is full
-      // This reduces SD card write operations and improves throughput
-      const uint8_t* data = upload.buf;
-      size_t remaining = upload.currentSize;
-
-      while (remaining > 0) {
-        const size_t space = UploadState::UPLOAD_BUFFER_SIZE - state.bufferPos;
-        const size_t toCopy = (remaining < space) ? remaining : space;
-
-        memcpy(state.buffer.data() + state.bufferPos, data, toCopy);
-        state.bufferPos += toCopy;
-        data += toCopy;
-        remaining -= toCopy;
-
-        // Flush buffer when full
-        if (state.bufferPos >= UploadState::UPLOAD_BUFFER_SIZE) {
-          if (!flushUploadBuffer(state)) {
-            state.error = "Failed to write to SD card - disk may be full";
-            state.file.close();
-            return;
-          }
-        }
-      }
-
-      state.size += upload.currentSize;
+    if (state.error.isEmpty() && !state.file.write(upload.buf, upload.currentSize)) {
+      state.file.discard();
+      state.error = "Failed to write to SD card - disk may be full";
     }
   } else if (upload.status == UPLOAD_FILE_END) {
-    if (state.file) {
-      // Flush any remaining buffered data
-      if (!flushUploadBuffer(state)) {
-        state.error = "Failed to write final data to SD card";
-      }
-      state.file.close();
-
-      if (state.error.isEmpty()) {
-        state.success = true;
-        const unsigned long elapsed = millis() - uploadStartTime;
-        const float avgKbps = (elapsed > 0) ? (state.size / 1024.0) / (elapsed / 1000.0) : 0;
-        LOG_DBG("WEB", "[UPLOAD] Complete: %s (%d bytes in %lu ms, avg %.1f KB/s)", state.fileName.c_str(), state.size,
-                elapsed, avgKbps);
-
-        // Clear epub cache after uploading the file
-        String filePath = state.path;
-        if (!filePath.endsWith("/")) filePath += "/";
-        filePath += state.fileName;
-        clearBookCachePreservingUserState(filePath.c_str());
-        ImageFolderIndex::invalidateForPath(filePath.c_str());
-        sdFontSystem.markRegistryDirtyForPath(filePath.c_str());
-      }
+    if (!state.error.isEmpty()) return;
+    if (!state.file.finish()) {
+      state.error = "Failed to write final data to SD card";
+    } else if (!state.file.publish(state.filePath.c_str())) {
+      state.error = "Failed to create file on SD card";
+    } else {
+      state.success = true;
+      noteFileArrived(state.filePath);
     }
   } else if (upload.status == UPLOAD_FILE_ABORTED) {
-    state.bufferPos = 0;  // Discard buffered data
-    if (state.file) {
-      state.file.close();
-      // Try to delete the incomplete file
-      String filePath = state.path;
-      if (!filePath.endsWith("/")) filePath += "/";
-      filePath += state.fileName;
-      Storage.remove(filePath.c_str());
-    }
+    state.file.discard();
     state.error = "Upload aborted";
     LOG_DBG("WEB", "Upload aborted");
   }
@@ -1222,9 +1114,8 @@ void CrossPointWebServer::handleRename() const {
     return;
   }
 
-  clearBookCache(itemPath.c_str());
-  const bool success = file.rename(newPath.c_str());
   file.close();
+  const bool success = renameKeepingBookState(itemPath.c_str(), newPath.c_str());
 
   if (success) {
     LOG_DBG("WEB", "Renamed file: %s -> %s", itemPath.c_str(), newPath.c_str());
@@ -1317,9 +1208,8 @@ void CrossPointWebServer::handleMove() const {
     return;
   }
 
-  clearBookCache(itemPath.c_str());
-  const bool success = file.rename(newPath.c_str());
   file.close();
+  const bool success = renameKeepingBookState(itemPath.c_str(), newPath.c_str());
 
   if (success) {
     LOG_DBG("WEB", "Moved file: %s -> %s", itemPath.c_str(), newPath.c_str());
@@ -1381,6 +1271,12 @@ void CrossPointWebServer::handleDelete() const {
     // Validate path
     if (itemPath.isEmpty() || itemPath == "/") {
       failedItems += itemPath + " (cannot delete root); ";
+      allSuccess = false;
+      continue;
+    }
+
+    if (isProtectedPath(itemPath, true)) {
+      failedItems += itemPath + " (protected); ";
       allSuccess = false;
       continue;
     }
@@ -1528,10 +1424,8 @@ void CrossPointWebServer::handleGetSettings() const {
 
   server->setContentLength(CONTENT_LENGTH_UNKNOWN);
   server->send(200, "application/json", "");
-  server->sendContent("[");
-
-  char output[512];
-  constexpr size_t outputSize = sizeof(output);
+  WebJsonWriter json(*server);
+  json.append("[");
   bool seenFirst = false;
   JsonDocument doc;
 
@@ -1644,20 +1538,14 @@ void CrossPointWebServer::handleGetSettings() const {
         continue;
     }
 
-    const size_t prefixSize = seenFirst ? 1 : 0;
-    if (prefixSize != 0) output[0] = ',';
-    const size_t written = serializeJson(doc, output + prefixSize, outputSize - prefixSize);
-    if (written >= outputSize - prefixSize) {
-      LOG_DBG("WEB", "Skipping oversized setting JSON for: %s", s.key);
-      continue;
-    }
-
+    if (seenFirst) json.append(",");
     seenFirst = true;
-    server->sendContent(output, written + prefixSize);
+    serializeJson(doc, json);
     yield();  // Allow WiFi and other tasks to run during a slow send.
   }
 
-  server->sendContent("]");
+  json.append("]");
+  json.flush();
   server->sendContent("");
   sdFontSystem.releaseRegistry();
 }
@@ -1751,10 +1639,11 @@ void CrossPointWebServer::handlePostSettings() {
   if (twoFingerSwipeEdited != nullptr) {
     CrossPointSettings::normalizeTwoFingerSwipeActions(SETTINGS, twoFingerSwipeEdited);
   }
-  SETTINGS.saveToFile();
-
-  LOG_DBG("WEB", "Applied %d setting(s)", applied);
-  server->send(200, "text/plain", String("Applied ") + String(applied) + " setting(s)");
+  if (SETTINGS.saveToFile()) {
+    server->send(200, "text/plain", String("Applied ") + String(applied) + " setting(s)");
+  } else {
+    server->send(500, "text/plain", "Failed to save settings");
+  }
   sdFontSystem.releaseRegistry();
 }
 
@@ -1763,13 +1652,10 @@ void CrossPointWebServer::handlePostSettings() {
 void CrossPointWebServer::handleGetOpdsServers() const {
   const auto& servers = OPDS_STORE.getServers();
 
-  // Stream JSON array incrementally to avoid allocating the full response in memory
   server->setContentLength(CONTENT_LENGTH_UNKNOWN);
   server->send(200, "application/json", "");
-  server->sendContent("[");
-
-  char output[512];
-  constexpr size_t outputSize = sizeof(output);
+  WebJsonWriter json(*server);
+  json.append("[");
   JsonDocument doc;
 
   for (size_t i = 0; i < servers.size(); i++) {
@@ -1782,15 +1668,13 @@ void CrossPointWebServer::handleGetOpdsServers() const {
     // Never expose passwords over the API — only indicate whether one is set
     doc["hasPassword"] = !servers[i].password.empty();
 
-    const size_t written = serializeJson(doc, output, outputSize);
-    if (written >= outputSize) continue;
-
-    if (i > 0) server->sendContent(",");
-    server->sendContent(output);
+    if (i > 0) json.append(",");
+    serializeJson(doc, json);
     yield();  // Allow WiFi and other tasks to run during a slow send.
   }
 
-  server->sendContent("]");
+  json.append("]");
+  json.flush();
   server->sendContent("");
 }
 
@@ -1829,7 +1713,9 @@ void CrossPointWebServer::handlePostOpdsServer() {
     }
     const auto* existing = OPDS_STORE.getServer(static_cast<size_t>(idx));
     // Preserve existing values for fields older clients do not know how to send.
-    if (existing && !hasPasswordField) {
+    // A saved password stays with its server: a request must not send it to another one.
+    if (existing && !hasPasswordField && UrlUtils::extractHost(UrlUtils::ensureProtocol(existing->url)) ==
+                                             UrlUtils::extractHost(UrlUtils::ensureProtocol(opdsServer.url))) {
       password = existing->password;
     }
     if (existing && !hasFilenameFormatField) {
@@ -1886,13 +1772,10 @@ void CrossPointWebServer::handleDeleteOpdsServer() {
 void CrossPointWebServer::handleGetWifiNetworks() const {
   const auto credentials = WIFI_STORE.getCredentialSummaries();
 
-  // Stream JSON array incrementally to avoid allocating the full response in memory
   server->setContentLength(CONTENT_LENGTH_UNKNOWN);
   server->send(200, "application/json", "");
-  server->sendContent("[");
-
-  char output[320];
-  constexpr size_t outputSize = sizeof(output);
+  WebJsonWriter json(*server);
+  json.append("[");
   JsonDocument doc;
 
   for (size_t i = 0; i < credentials.size(); i++) {
@@ -1903,15 +1786,13 @@ void CrossPointWebServer::handleGetWifiNetworks() const {
     doc["hasPassword"] = credentials[i].hasPassword;
     doc["isLastConnected"] = credentials[i].isLastConnected;
 
-    const size_t written = serializeJson(doc, output, outputSize);
-    if (written >= outputSize) continue;
-
-    if (i > 0) server->sendContent(",");
-    server->sendContent(output);
+    if (i > 0) json.append(",");
+    serializeJson(doc, json);
     yield();  // Allow WiFi and other tasks to run during a slow send.
   }
 
-  server->sendContent("]");
+  json.append("]");
+  json.flush();
   server->sendContent("");
 }
 
@@ -2041,9 +1922,7 @@ void CrossPointWebServer::onWebSocketEvent(uint8_t num, WStype_t type, uint8_t* 
       // Only clean up if this is the client that owns the active upload.
       // A new client may have already started a fresh upload before this
       // DISCONNECTED event fires (race condition on quick cancel + retry).
-      if (num == wsUploadClientNum && wsUploadInProgress && wsUploadFile) {
-        abortWsUpload("WS");
-      }
+      if (num == wsUploadClientNum && wsUploadInProgress) abortWsUpload();
       break;
 
     case WStype_CONNECTED: {
@@ -2082,58 +1961,35 @@ void CrossPointWebServer::onWebSocketEvent(uint8_t num, WStype_t type, uint8_t* 
             return;
           }
           wsUploadSize = sizeToken.toInt();
-          wsUploadPath = normalizeWebPath(msg.substring(secondColon + 1));
+          wsUploadPath = joinPath(normalizeWebPath(msg.substring(secondColon + 1)), wsUploadFileName);
           wsUploadReceived = 0;
           wsLastProgressSent = 0;
-          wsUploadStartTime = millis();
 
-          String filePath = wsUploadPath;
-          if (!filePath.endsWith("/")) filePath += "/";
-          filePath += wsUploadFileName;
-
-          if (isProtectedPath(filePath)) {
+          if (isProtectedPath(wsUploadPath)) {
             wsServer->sendTXT(num, "ERROR:Access denied to protected path");
-            wsUploadInProgress = false;
-            wsUploadClientNum = 255;
             return;
           }
-
-          if (Storage.exists(filePath.c_str())) {
-            LOG_DBG("WS", "Upload collision: %s", filePath.c_str());
+          if (Storage.exists(wsUploadPath.c_str())) {
+            LOG_DBG("WS", "Upload collision: %s", wsUploadPath.c_str());
             wsServer->sendTXT(num, "ERROR:File already exists: " + wsUploadFileName);
             return;
           }
 
-          LOG_DBG("WS", "Starting upload: %s (%d bytes) to %s", wsUploadFileName.c_str(), wsUploadSize,
-                  filePath.c_str());
-
-          // Open file for writing
-          sdFontSystem.markRegistryDirtyForPath(filePath.c_str());
-          if (!Storage.openFileForWrite("WS", filePath, wsUploadFile)) {
+          LOG_DBG("WS", "Starting upload: %s (%d bytes)", wsUploadPath.c_str(), wsUploadSize);
+          if (!wsUploadFile.begin()) {
             wsServer->sendTXT(num, "ERROR:Failed to create file");
-            wsUploadInProgress = false;
-            wsUploadClientNum = 255;
             return;
           }
 
           // Zero-byte upload: complete immediately without waiting for BIN frames
           if (wsUploadSize == 0) {
-            // Explicit close() required: file-scope global persists beyond function scope
-            wsUploadFile.close();
-            wsLastCompleteName = wsUploadFileName;
-            wsLastCompleteSize = 0;
-            wsLastCompleteAt = millis();
-            LOG_DBG("WS", "Zero-byte upload complete: %s", filePath.c_str());
-            clearBookCachePreservingUserState(filePath.c_str());
-            ImageFolderIndex::invalidateForPath(filePath.c_str());
-            sdFontSystem.markRegistryDirtyForPath(filePath.c_str());
-            wsServer->sendTXT(num, "DONE");
-            wsLastProgressSent = 0;
+            finishWsUpload(num);
             break;
           }
 
           wsUploadClientNum = num;
           wsUploadInProgress = true;
+          wsUploadLastDataAt = millis();
           wsServer->sendTXT(num, "READY");
         } else {
           wsServer->sendTXT(num, "ERROR:Invalid START format");
@@ -2143,7 +1999,7 @@ void CrossPointWebServer::onWebSocketEvent(uint8_t num, WStype_t type, uint8_t* 
     }
 
     case WStype_BIN: {
-      if (!wsUploadInProgress || !wsUploadFile || num != wsUploadClientNum) {
+      if (!wsUploadInProgress || num != wsUploadClientNum) {
         wsServer->sendTXT(num, "ERROR:No upload in progress");
         return;
       }
@@ -2151,19 +2007,18 @@ void CrossPointWebServer::onWebSocketEvent(uint8_t num, WStype_t type, uint8_t* 
       // Write binary data directly to file
       size_t remaining = wsUploadSize - wsUploadReceived;
       if (length > remaining) {
-        abortWsUpload("WS");
+        abortWsUpload();
         wsServer->sendTXT(num, "ERROR:Upload overflow");
         return;
       }
-      size_t written = wsUploadFile.write(payload, length);
-
-      if (written != length) {
-        abortWsUpload("WS");
+      if (!wsUploadFile.write(payload, length)) {
+        abortWsUpload();
         wsServer->sendTXT(num, "ERROR:Write failed - disk full?");
         return;
       }
 
-      wsUploadReceived += written;
+      wsUploadReceived += length;
+      wsUploadLastDataAt = millis();
 
       // Send progress update (every 64KB or at end)
       if (wsUploadReceived - wsLastProgressSent >= 65536 || wsUploadReceived >= wsUploadSize) {
@@ -2172,40 +2027,28 @@ void CrossPointWebServer::onWebSocketEvent(uint8_t num, WStype_t type, uint8_t* 
         wsLastProgressSent = wsUploadReceived;
       }
 
-      // Check if upload complete
-      if (wsUploadReceived >= wsUploadSize) {
-        // Explicit close() required: file-scope global persists beyond function scope
-        wsUploadFile.close();
-        wsUploadInProgress = false;
-        wsUploadClientNum = 255;
-
-        wsLastCompleteName = wsUploadFileName;
-        wsLastCompleteSize = wsUploadSize;
-        wsLastCompleteAt = millis();
-
-        unsigned long elapsed = millis() - wsUploadStartTime;
-        float kbps = (elapsed > 0) ? (wsUploadSize / 1024.0) / (elapsed / 1000.0) : 0;
-
-        LOG_DBG("WS", "Upload complete: %s (%d bytes in %lu ms, %.1f KB/s)", wsUploadFileName.c_str(), wsUploadSize,
-                elapsed, kbps);
-
-        // Clear epub cache after uploading the file
-        String filePath = wsUploadPath;
-        if (!filePath.endsWith("/")) filePath += "/";
-        filePath += wsUploadFileName;
-        clearBookCachePreservingUserState(filePath.c_str());
-        ImageFolderIndex::invalidateForPath(filePath.c_str());
-        sdFontSystem.markRegistryDirtyForPath(filePath.c_str());
-
-        wsServer->sendTXT(num, "DONE");
-        wsLastProgressSent = 0;
-      }
+      if (wsUploadReceived >= wsUploadSize) finishWsUpload(num);
       break;
     }
 
     default:
       break;
   }
+}
+
+void CrossPointWebServer::finishWsUpload(const uint8_t num) {
+  wsUploadInProgress = false;
+  wsUploadClientNum = 255;
+  wsLastProgressSent = 0;
+  if (!wsUploadFile.finish() || !wsUploadFile.publish(wsUploadPath.c_str())) {
+    wsServer->sendTXT(num, "ERROR:Write failed - disk full?");
+    return;
+  }
+  noteFileArrived(wsUploadPath);
+  wsLastCompleteName = wsUploadFileName;
+  wsLastCompleteSize = wsUploadSize;
+  wsLastCompleteAt = millis();
+  wsServer->sendTXT(num, "DONE");
 }
 
 // --- Font management handlers ---
@@ -2224,7 +2067,7 @@ void CrossPointWebServer::handleFontList() const {
   // can exhaust the fragmented network heap with larger font collections.
   server->setContentLength(CONTENT_LENGTH_UNKNOWN);
   server->send(200, "application/json", "");
-  FontListJsonWriter json(*server);
+  WebJsonWriter json(*server);
   json.append("{\"families\":[");
 
   bool firstFamily = true;
@@ -2291,124 +2134,69 @@ void CrossPointWebServer::handleFontList() const {
 }
 
 void CrossPointWebServer::handleFontUploadData() {
-  HTTPUpload& upload = server->upload();
+  const HTTPUpload& upload = server->upload();
 
   switch (upload.status) {
     case UPLOAD_FILE_START: {
-      String family = server->arg("family");
-      fontUpload.file = HalFile();
-      fontUpload.familyName.clear();
-      fontUpload.filePath.clear();
       fontUpload.valid = false;
-      fontUpload.bytesWritten = 0;
-      fontUpload.bufferPos = 0;
-
-      if (!FontInstaller::isValidFamilyName(family.c_str())) {
-        LOG_ERR("WEB", "Invalid font family name: %s", family.c_str());
-        break;
-      }
-
+      const String family = server->arg("family");
       String filename = upload.filename;
       filename.replace(' ', '_');
-      // Validate filename: rejects path traversal (../, /, \) and enforces
-      // a .cpfont basename of alphanumeric + hyphen + underscore. Without
-      // this an attacker could supply "../../.crosspoint/settings.json" as
-      // a "filename" and have it written outside the fonts directory.
-      if (!FontInstaller::isValidCpfontFilename(filename.c_str())) {
-        LOG_ERR("WEB", "Invalid font filename: %s", filename.c_str());
+      // Both checks keep the upload inside the fonts folder: no "../../.crosspoint/settings.json".
+      if (isForeignRequest() || !FontInstaller::isValidFamilyName(family.c_str()) ||
+          !FontInstaller::isValidCpfontFilename(filename.c_str())) {
+        LOG_ERR("WEB", "Invalid font upload: %s / %s", family.c_str(), filename.c_str());
         break;
       }
 
-      fontUpload.familyName = family.c_str();
-
-      // Create a temporary FontInstaller for directory creation
       FontInstaller installer(sdFontSystem.registry());
       if (!installer.ensureFamilyDir(family.c_str())) {
         LOG_ERR("WEB", "Failed to create font family dir");
         break;
       }
-
-      char path[192];
+      char path[256];
       FontInstaller::buildFontPath(family.c_str(), filename.c_str(), path, sizeof(path));
       fontUpload.filePath = path;
-      sdFontSystem.markRegistryDirty();
-
-      if (!Storage.openFileForWrite("WEB", path, fontUpload.file)) {
-        LOG_ERR("WEB", "Failed to open font file for write: %s", path);
-        break;
-      }
-
-      fontUpload.valid = true;
-      LOG_DBG("WEB", "Font upload started: %s -> %s", filename.c_str(), path);
+      fontUpload.valid = strlen(path) < sizeof(path) - 1 && fontUpload.file.begin();
       break;
     }
 
     case UPLOAD_FILE_WRITE: {
       if (!fontUpload.valid) break;
-
-      // Validate the complete file after closing it; multipart chunks may
-      // split the signature at any byte boundary.
 #if CROSSINK_SCALABLE_FONTS
-      const auto& path = fontUpload.filePath;
-      if (path.size() > 4 && strcasecmp(path.c_str() + path.size() - 4, ".ttf") == 0 &&
-          fontUpload.bytesWritten + fontUpload.bufferPos + upload.currentSize > 2 * 1024 * 1024) {
-        fontUpload.valid = false;
-        LOG_ERR("WEB", "TTF exceeds 2 MiB limit");
-        break;
-      }
+      const bool tooLarge = FsHelpers::checkFileExtension(fontUpload.filePath, ".ttf") &&
+                            fontUpload.file.size() + upload.currentSize > 2 * 1024 * 1024;
+#else
+      constexpr bool tooLarge = false;
 #endif
-
-      // Buffer writes for efficiency
-      size_t remaining = upload.currentSize;
-      const uint8_t* src = upload.buf;
-      while (remaining > 0) {
-        size_t space = FontUploadState::BUFFER_SIZE - fontUpload.bufferPos;
-        size_t chunk = (remaining < space) ? remaining : space;
-        memcpy(fontUpload.buffer.data() + fontUpload.bufferPos, src, chunk);
-        fontUpload.bufferPos += chunk;
-        src += chunk;
-        remaining -= chunk;
-
-        if (fontUpload.bufferPos >= FontUploadState::BUFFER_SIZE) {
-          fontUpload.file.write(fontUpload.buffer.data(), fontUpload.bufferPos);
-          fontUpload.bytesWritten += fontUpload.bufferPos;
-          fontUpload.bufferPos = 0;
-        }
+      if (tooLarge || !fontUpload.file.write(upload.buf, upload.currentSize)) {
+        LOG_ERR("WEB", "Font upload stopped: %s", tooLarge ? "TTF exceeds 2 MiB limit" : "write failed");
+        fontUpload.file.discard();
+        fontUpload.valid = false;
       }
       break;
     }
 
     case UPLOAD_FILE_END: {
-      // Flush remaining buffer
-      if (fontUpload.valid && fontUpload.bufferPos > 0) {
-        fontUpload.file.write(fontUpload.buffer.data(), fontUpload.bufferPos);
-        fontUpload.bytesWritten += fontUpload.bufferPos;
-        fontUpload.bufferPos = 0;
+      if (!fontUpload.valid) break;
+      // An installed font of the same name stays until the new file has proved to be a font.
+      fontUpload.valid = fontUpload.file.finish();
+      if (fontUpload.valid &&
+          !FontInstaller::validateCpfontFile(fontUpload.file.tempPath(), fontUpload.filePath.c_str())) {
+        fontUpload.file.discard();
+        fontUpload.valid = false;
       }
-      if (fontUpload.file.isOpen()) {
-        fontUpload.file.close();
+      if (fontUpload.valid) {
+        sdFontSystem.markRegistryDirty();
+        fontUpload.valid = fontUpload.file.publish(fontUpload.filePath.c_str());
       }
-
-      if (fontUpload.valid) fontUpload.valid = FontInstaller::validateCpfontFile(fontUpload.filePath.c_str());
-      if (!fontUpload.valid && !fontUpload.filePath.empty()) {
-        Storage.remove(fontUpload.filePath.c_str());
-      }
-
-      LOG_DBG("WEB", "Font upload end: valid=%d, %zu bytes", fontUpload.valid, fontUpload.bytesWritten);
       break;
     }
 
-    case UPLOAD_FILE_ABORTED: {
-      if (fontUpload.file) {
-        fontUpload.file.close();
-      }
-      if (!fontUpload.filePath.empty()) {
-        Storage.remove(fontUpload.filePath.c_str());
-      }
+    case UPLOAD_FILE_ABORTED:
+      fontUpload.file.discard();
       fontUpload.valid = false;
-      LOG_DBG("WEB", "Font upload aborted");
       break;
-    }
   }
 }
 

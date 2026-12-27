@@ -1,7 +1,8 @@
 #pragma once
 
-#include <HalStorage.h>
 #include <WebServer.h>
+
+#include "StagedFile.h"
 
 class WebDAVHandler : public RequestHandler {
  public:
@@ -13,7 +14,7 @@ class WebDAVHandler : public RequestHandler {
 
  private:
   // PUT streaming state (raw() is called in chunks)
-  HalFile _putFile;
+  StagedFile _putFile{"/.crosspoint/dav-upload.tmp"};
   String _putPath;
   bool _putOk = false;
   bool _putExisted = false;
@@ -35,7 +36,6 @@ class WebDAVHandler : public RequestHandler {
   String getRequestPath(WebServer& s) const;
   String getDestinationPath(WebServer& s) const;
   void urlEncodePath(const String& path, String& out) const;
-  bool isProtectedPath(const String& path) const;
   int getDepth(WebServer& s) const;
   bool getOverwrite(WebServer& s) const;
   void sendPropEntry(WebServer& s, const String& href, bool isDir, size_t size, const String& lastModified) const;

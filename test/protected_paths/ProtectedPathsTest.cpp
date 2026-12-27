@@ -2,8 +2,9 @@
 
 #include "network/ProtectedPaths.h"
 
-using protectedpaths::openedName;
+using protectedpaths::hasProtectedName;
 using protectedpaths::isSensitivePath;
+using protectedpaths::openedName;
 
 TEST(ProtectedPaths, CredentialStoresAreSensitive) {
   EXPECT_TRUE(isSensitivePath("/.crosspoint/wifi.json"));
@@ -50,4 +51,28 @@ TEST(ProtectedPaths, OpenedNameMatchesWhatSdFatOpens) {
   EXPECT_EQ(openedName("  .crosspoint. ."), ".crosspoint");
   EXPECT_EQ(openedName("My book.epub"), "My book.epub");
   EXPECT_EQ(openedName("..."), "");
+}
+
+TEST(ProtectedPaths, HexAliasesOfTheStoresAreSensitive) {
+  EXPECT_TRUE(isSensitivePath("/CRO~A1F3/wifi.json"));
+  EXPECT_FALSE(isSensitivePath("/a~book.txt"));
+}
+
+TEST(ProtectedPaths, FoldersThatHoldAStoreCountOnlyWhenAsked) {
+  EXPECT_FALSE(isSensitivePath("/.crosspoint"));
+  EXPECT_TRUE(isSensitivePath("/.crosspoint", true));
+  EXPECT_TRUE(isSensitivePath("/.CROSSPOINT/", true));
+  EXPECT_FALSE(isSensitivePath("/.cross", true));
+  EXPECT_FALSE(isSensitivePath("/.crosspoint/epub_123", true));
+  EXPECT_FALSE(isSensitivePath("/Books", true));
+}
+
+TEST(ProtectedPaths, HiddenAndSystemNamesProtectTheirContents) {
+  EXPECT_TRUE(hasProtectedName("/.fonts/a.cpfont", false));
+  EXPECT_FALSE(hasProtectedName("/.fonts/a.cpfont", true));
+  EXPECT_TRUE(hasProtectedName("/Books/system volume information/x", true));
+  EXPECT_TRUE(hasProtectedName("/XTCACHE.", true));
+  EXPECT_FALSE(hasProtectedName("/XTCache", true, true));
+  EXPECT_FALSE(hasProtectedName("/Books/My book.epub", false));
+  EXPECT_FALSE(hasProtectedName("/", false));
 }

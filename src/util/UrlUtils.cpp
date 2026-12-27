@@ -1,6 +1,9 @@
 #include "UrlUtils.h"
 
+#include <strings.h>
+
 #include <cstdio>
+#include <cstring>
 
 namespace UrlUtils {
 namespace {
@@ -91,6 +94,24 @@ std::string buildUrl(const std::string& serverUrl, const std::string& path) {
     return encodeUnsafeUrlChars(base + path);
   }
   return encodeUnsafeUrlChars(base + "/" + path);
+}
+
+// From CrossPoint #4211.
+bool isForeignHost(const char* host) {
+  if (!host) return false;
+  const std::string name(host, strcspn(host, ":"));
+  if (host[0] == '[' || name.find('.') == std::string::npos) return false;  // IPv6 or a single label
+  if (name.find_first_not_of("0123456789.") == std::string::npos) return false;
+  return name.size() < 6 || strcasecmp(name.c_str() + name.size() - 6, ".local") != 0;
+}
+
+bool isForeignOrigin(const char* origin, const char* host) {
+  if (!origin || !*origin) return false;
+  if (strcasecmp(origin, "null") == 0) return true;  // What a sandboxed frame of any website sends
+  const char* name = strstr(origin, "://");
+  if (!name || strncasecmp(origin, "http", 4) != 0) return false;
+  name += 3;
+  return host ? strcasecmp(name, host) != 0 : isForeignHost(name);
 }
 
 }  // namespace UrlUtils

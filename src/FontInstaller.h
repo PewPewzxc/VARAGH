@@ -32,8 +32,9 @@ class FontInstaller {
   /// creates it under SdCardFontRegistry::defaultWriteRoot().
   bool ensureFamilyDir(const char* familyName);
 
-  /// Validate a .cpfont file on disk (check magic bytes).
-  static bool validateCpfontFile(const char* path);
+  /// Validate a font file on disk (check magic bytes). `finalPath` gives the name it will get
+  /// when it still has a temporary one.
+  static bool validateCpfontFile(const char* path, const char* finalPath = nullptr);
 
   /// Build the full SD path for a font file.
   /// Writes "/<root>/<family>/<filename>" to outBuf, choosing <root> the same
@@ -51,6 +52,5 @@ class FontInstaller {
  private:
   SdCardFontRegistry& registry_;
 
-  static constexpr const char* CPFONT_MAGIC = "CPFONT\0";
   static constexpr size_t CPFONT_MAGIC_LEN = 8;
 };

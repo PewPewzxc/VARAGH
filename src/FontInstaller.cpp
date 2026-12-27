@@ -16,6 +16,8 @@
 FontInstaller::FontInstaller(SdCardFontRegistry& registry) : registry_(registry) {}
 
 namespace {
+constexpr size_t MAX_NAME_BYTES = 80;
+
 bool isSafeFontPathChar(const char c) {
   return static_cast<unsigned char>(c) >= 0x80 || std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' ||
          c == ' ' || c == '.' || c == '(' || c == ')';
@@ -69,6 +71,9 @@ bool FontInstaller::isValidFamilyName(const char* name) {
   if (strstr(name, "..") != nullptr) return false;
   if (strchr(name, '/') != nullptr) return false;
   if (strchr(name, '\\') != nullptr) return false;
+  // A name of only dots and spaces opens the fonts folder itself, and a very long one would be cut
+  // to another name in the path buffers below.
+  if (name[strspn(name, ". ")] == '\0' || strlen(name) > MAX_NAME_BYTES) return false;
 
   for (const char* p = name; *p != '\0'; ++p) {
     char c = *p;
@@ -80,7 +85,7 @@ bool FontInstaller::isValidFamilyName(const char* name) {
 }
 
 bool FontInstaller::isValidCpfontFilename(const char* name) {
-  if (name == nullptr || name[0] == '\0') return false;
+  if (name == nullptr || name[0] == '\0' || strlen(name) > MAX_NAME_BYTES) return false;
 
   // Reject path separators / traversal up front. Anything that could escape
   // the family directory or refer to a different one is a hard reject.
@@ -141,15 +146,14 @@ bool FontInstaller::ensureFamilyDir(const char* familyName) {
   return true;
 }
 
-bool FontInstaller::validateCpfontFile(const char* path) {
+bool FontInstaller::validateCpfontFile(const char* path, const char* finalPath) {
   HalFile file;
   if (!Storage.openFileForRead("FONT", path, file)) {
     LOG_ERR("FONT", "Cannot open for validation: %s", path);
     return false;
   }
 
-  const size_t pathLength = strlen(path);
-  const bool ttf = pathLength > 4 && strcasecmp(path + pathLength - 4, ".ttf") == 0;
+  const bool ttf = FsHelpers::checkFileExtension(std::string_view(finalPath ? finalPath : path), ".ttf");
   uint8_t magic[CPFONT_MAGIC_LEN];
   size_t bytesRead = file.read(magic, CPFONT_MAGIC_LEN);
   file.close();
@@ -205,7 +209,6 @@ FontInstaller::Error FontInstaller::deleteFamily(const char* familyName) {
 #endif
   // A family may exist in either root (or, edge case, both). Remove from both.
   const char* roots[] = {SdCardFontRegistry::FONTS_DIR_HIDDEN, SdCardFontRegistry::FONTS_DIR_VISIBLE};
-  bool removedAny = false;
   bool sawAny = false;
   for (const char* root : roots) {
     char dirPath[192];
@@ -216,14 +219,12 @@ FontInstaller::Error FontInstaller::deleteFamily(const char* familyName) {
       LOG_ERR("FONT", "Failed to remove family dir: %s", dirPath);
       return Error::SD_WRITE_ERROR;
     }
-    removedAny = true;
   }
 
   if (!sawAny) {
     LOG_DBG("FONT", "Family not found in any fonts root: %s", familyName);
     return Error::OK;  // Already gone
   }
-  (void)removedAny;
 
   // If this was the active font, clear the setting
   if (strcmp(SETTINGS.sdFontFamilyName, familyName) == 0) {
