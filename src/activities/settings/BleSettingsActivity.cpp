@@ -151,7 +151,7 @@ void BleSettingsActivity::refresh() {
   const auto st = bleturner::status();
   char failure[48];
   if (!SETTINGS.ble.enabled || st.stopping) {
-    status = tr(STR_STATE_OFF);
+    status.clear();  // the switch says it
   } else if (bleturner::takeConnectFailure(failure, sizeof(failure))) {
     status = failure;
   } else if (!st.running) {
@@ -163,7 +163,7 @@ void BleSettingsActivity::refresh() {
   } else if (st.scanning) {
     status = tr(STR_BT_SCANNING);
   } else {
-    status = tr(STR_STATE_ON);
+    status.clear();
   }
 
   // Labels first: the rows point into them.
@@ -188,7 +188,7 @@ void BleSettingsActivity::refresh() {
   switch (view) {
     case View::Menu: {
       auto& enable = add(tr(STR_BT_PAGE_TURNER), static_cast<int16_t>(MenuAction::Enable));
-      enable.subtitle = status.c_str();
+      enable.subtitle = status.empty() ? nullptr : status.c_str();
       enable.toggle = true;
       enable.toggleChecked = SETTINGS.ble.enabled != 0;
       auto& scan = add(tr(STR_BT_SCAN), static_cast<int16_t>(MenuAction::Scan), st.running);

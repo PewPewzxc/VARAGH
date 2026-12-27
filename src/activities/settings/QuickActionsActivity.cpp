@@ -70,6 +70,11 @@ std::vector<uint8_t> availableActions() {
   }
   return actions;
 }
+std::string slotName(const uint8_t slot) {
+  char name[32];
+  snprintf(name, sizeof(name), tr(STR_QUICK_ACTION_NUMBER), slot + 1u);
+  return name;
+}
 }  // namespace
 
 #ifdef SIMULATOR
@@ -130,7 +135,7 @@ void QuickActionsActivity::editSlot(uint8_t slot) {
                  [](const uint8_t action) { return I18N.get(QuickActions::actionLabel(action)); });
   const auto currentIt = std::find(actions.begin(), actions.end(), draftSlots[slot]);
   const uint8_t current = currentIt == actions.end() ? 0 : static_cast<uint8_t>(currentIt - actions.begin());
-  popup.show(StrId::STR_QUICK_ACTIONS, labels, current, [this, slot, actions](int selected) {
+  popup.show(slotName(slot).c_str(), labels, current, [this, slot, actions](int selected) {
     if (selected < 0 || static_cast<size_t>(selected) >= actions.size()) return;
     draftSlots[slot] = actions[selected];
     save();
@@ -204,7 +209,7 @@ void QuickActionsActivity::buildListScreen(UiApp::ScreenType& screen) {
   rowValues[0] = triggerLabel(draftTrigger);
   for (uint8_t i = 0; i < 5; ++i) {
     const uint8_t action = draftSlots[i];
-    rowLabels[i + 1] = std::to_string(i + 1);
+    rowLabels[i + 1] = slotName(i);
     rowValues[i + 1] =
         QuickActions::isQuickActionSlotActionAvailable(action) ? I18N.get(QuickActions::actionLabel(action)) : "-";
   }
