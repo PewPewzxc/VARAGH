@@ -197,8 +197,9 @@ bool isLightTimeSetting(const SettingInfo& setting) {
 std::string formatSettingValue(const SettingInfo& setting) {
   if (isLightTimeSetting(setting)) {
     const uint16_t timeOfDay = SETTINGS.*(setting.value16Ptr);
-    const bool enabled = isNightTimeSetting(setting) ? SETTINGS.frontlightNightEnabled != 0
-                                                     : SETTINGS.frontlightScheduleEnabled != 0;
+    const bool enabled = isNightTimeSetting(setting)
+                             ? SETTINGS.frontlightNightEnabled != 0 || SETTINGS.screenDarkAtNight != 0
+                             : SETTINGS.frontlightScheduleEnabled != 0;
     if (!enabled || !FrontlightSchedule::isTimeOfDayValid(timeOfDay)) return "--";
     char valueBuffer[16];
     formatFrontlightScheduleTime(timeOfDay, valueBuffer, sizeof(valueBuffer));
