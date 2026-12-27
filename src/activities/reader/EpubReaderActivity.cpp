@@ -2582,6 +2582,8 @@ void EpubReaderActivity::openReaderMenu() {
     landingCache = LandingCache{};
     menuActivity->setLandingProvider(
         [this](const float percent, PercentLanding& out) { return describePercentTarget(percent, out); });
+    menuActivity->setPageExtras(readingPlaces.previous().has_value(),
+                                shownPageHasImages && SETTINGS.imageRendering == CrossPointSettings::IMAGES_DISPLAY);
   }
   if (!menuActivity) {
     LOG_ERR("ERS", "Could not allocate reader drawer");

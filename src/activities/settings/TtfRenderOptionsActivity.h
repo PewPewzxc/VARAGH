@@ -20,7 +20,7 @@ class TtfRenderOptionsActivity final : public Activity {
  public:
   enum class Row : uint8_t { Hinting, Raster, Interpreter, Weight, Slant, StemDarkening, Reset };
 
-  static const std::vector<std::string>* optionLabels(Row row);
+  static std::vector<const char*> optionLabels(Row row);
   static uint8_t selectedOption(const TtfRenderProfile& profile, Row row);
   static void setOption(TtfRenderProfile& profile, Row row, int index);
   static StrId titleId(Row row);

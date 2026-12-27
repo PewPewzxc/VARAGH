@@ -18,46 +18,21 @@
 
 namespace fui = freeink::ui;
 
-namespace {
-const std::vector<std::string>& hintingOptions() {
-  static const std::vector<std::string> values = {tr(STR_NONE_OPT), tr(STR_TTF_NATIVE), tr(STR_TTF_AUTO),
-                                                  tr(STR_LIGHT)};
-  return values;
-}
-const std::vector<std::string>& rasterOptions() {
-  static const std::vector<std::string> values = {tr(STR_TTF_GRAYSCALE), tr(STR_TTF_MONOCHROME)};
-  return values;
-}
-const std::vector<std::string>& interpreterOptions() {
-  static const std::vector<std::string> values = {tr(STR_DEFAULT_VALUE), "FreeType 35", "FreeType 40"};
-  return values;
-}
-const std::vector<std::string>& weightOptions() {
-  static const std::vector<std::string> values = {"-0.50 px", "-0.25 px", tr(STR_DEFAULT_VALUE), "+0.25 px", "+0.50 px",
-                                                  "+0.75 px", "+1.00 px"};
-  return values;
-}
-const std::vector<std::string>& slantOptions() {
-  static const std::vector<std::string> values = {tr(STR_NONE_OPT), tr(STR_TTF_GENTLE), tr(STR_TTF_MEDIUM),
-                                                  tr(STR_TTF_STRONG)};
-  return values;
-}
-}  // namespace
-
-const std::vector<std::string>* TtfRenderOptionsActivity::optionLabels(const Row row) {
+// Asked for each time, so the names follow the menu language.
+std::vector<const char*> TtfRenderOptionsActivity::optionLabels(const Row row) {
   switch (row) {
     case Row::Hinting:
-      return &hintingOptions();
+      return {tr(STR_NONE_OPT), tr(STR_TTF_NATIVE), tr(STR_TTF_AUTO), tr(STR_LIGHT)};
     case Row::Raster:
-      return &rasterOptions();
+      return {tr(STR_TTF_GRAYSCALE), tr(STR_TTF_MONOCHROME)};
     case Row::Interpreter:
-      return &interpreterOptions();
+      return {tr(STR_DEFAULT_VALUE), "FreeType 35", "FreeType 40"};
     case Row::Weight:
-      return &weightOptions();
+      return {"-0.50 px", "-0.25 px", tr(STR_DEFAULT_VALUE), "+0.25 px", "+0.50 px", "+0.75 px", "+1.00 px"};
     case Row::Slant:
-      return &slantOptions();
+      return {tr(STR_NONE_OPT), tr(STR_TTF_GENTLE), tr(STR_TTF_MEDIUM), tr(STR_TTF_STRONG)};
     default:
-      return nullptr;
+      return {};
   }
 }
 
@@ -141,10 +116,9 @@ const char* TtfRenderOptionsActivity::rowLabel(const Row row) {
 const char* TtfRenderOptionsActivity::rowValue(const Row row, const TtfRenderProfile& profile) {
   if (row == Row::StemDarkening) return profile.stemDarkening ? tr(STR_STATE_ON) : tr(STR_STATE_OFF);
   if (row == Row::Reset) return ">";
-  const auto* options = optionLabels(row);
-  if (options == nullptr || options->empty()) return "";
-  const size_t index = std::min<size_t>(selectedOption(profile, row), options->size() - 1);
-  return (*options)[index].c_str();
+  const auto options = optionLabels(row);
+  if (options.empty()) return "";
+  return options[std::min<size_t>(selectedOption(profile, row), options.size() - 1)];
 }
 
 void TtfRenderOptionsActivity::onEnter() {
@@ -187,14 +161,15 @@ void TtfRenderOptionsActivity::finishWithResult() {
 }
 
 void TtfRenderOptionsActivity::showOptions(const Row row) {
-  const auto* options = optionLabels(row);
-  if (options == nullptr) return;
-  optionPopup_.show(titleId(row), *options, selectedOption(profile_, row), [this, row](const int index) {
-    setOption(profile_, row, index);
-    if (row == Row::Hinting) rebuildRows();
-    save();
-    requestUpdate();
-  });
+  const auto options = optionLabels(row);
+  if (options.empty()) return;
+  optionPopup_.show(I18N.get(titleId(row)), std::vector<std::string>(options.begin(), options.end()),
+                    selectedOption(profile_, row), [this, row](const int index) {
+                      setOption(profile_, row, index);
+                      if (row == Row::Hinting) rebuildRows();
+                      save();
+                      requestUpdate();
+                    });
 }
 
 void TtfRenderOptionsActivity::activateSelected() {

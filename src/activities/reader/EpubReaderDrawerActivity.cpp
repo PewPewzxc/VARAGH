@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <numeric>
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
@@ -382,13 +383,13 @@ EpubReaderDrawerActivity::EpubReaderDrawerActivity(
     const bool isBookCompleted, const bool showReadingPaceReset, const bool globalStatsEnabled,
     const bool bookStatsEnabled, const uint32_t stableCurrentPage, const uint32_t stablePageCount,
     const uint16_t autoPageTurnIntervalSeconds, const bool automaticPageTurnActive,
-    ReaderOptionsActivity::SaveSettingsCallback saveReaderSettingsCallback, void* saveReaderSettingsContext,
-    ReaderOptionsActivity::SaveGlobalSettingsCallback saveGlobalSettingsCallback, void* saveGlobalSettingsContext,
-    ReaderOptionsActivity::GlobalSettingsEditCallback beginGlobalSettingsEditCallback,
+    SettingsCallback saveReaderSettingsCallback, void* saveReaderSettingsContext,
+    SettingsCallback saveGlobalSettingsCallback, void* saveGlobalSettingsContext,
+    SettingsCallback beginGlobalSettingsEditCallback,
     void* beginGlobalSettingsEditContext,
-    ReaderOptionsActivity::GlobalSettingsEditCallback endGlobalSettingsEditCallback, void* endGlobalSettingsEditContext,
+    SettingsCallback endGlobalSettingsEditCallback, void* endGlobalSettingsEditContext,
     const char* dictionaryFontFamilyName, const uint8_t dictionaryFontPointSize, const bool hasDictionaryFontOverride,
-    ReaderOptionsActivity::DictionaryFontChangedCallback dictionaryFontChangedCallback,
+    DictionaryFontChangedCallback dictionaryFontChangedCallback,
     void* dictionaryFontChangedContext, const ReaderDrawerState initialState,
     std::unique_ptr<EpubReaderPreviewModel> ownedPreviewModel)
     : Activity("EpubReaderDrawer", renderer, mappedInput),
@@ -451,7 +452,7 @@ void EpubReaderDrawerActivity::onEnter() {
 
   const ReaderDrawerCatalog catalog = makeReaderDrawerCatalog(
       {hasFootnotes, hasDictionary, hasBookmarks, hasClippings, showReadingPaceReset, stablePageCount > 0,
-       !mappedInput.hasTouchHardware(), globalStatsEnabled, bookStatsEnabled});
+       !mappedInput.hasTouchHardware(), globalStatsEnabled, bookStatsEnabled, hasPreviousPlace, hasPicture});
   for (size_t tab = 0; tab < rootRows.size(); ++tab) {
     rootRows[tab].reserve(catalog[tab].count);
     rootRows[tab].assign(catalog[tab].items.begin(), catalog[tab].items.begin() + catalog[tab].count);
@@ -587,12 +588,11 @@ void EpubReaderDrawerActivity::showTtfRenderingOptions(const RowId row) {
     default:
       return;
   }
-  const auto* options = TtfRenderOptionsActivity::optionLabels(optionRow);
-  if (options == nullptr) return;
-  std::vector<uint8_t> values;
-  values.reserve(options->size());
-  for (size_t i = 0; i < options->size(); ++i) values.push_back(static_cast<uint8_t>(i));
-  openEnumOptions(row, TtfRenderOptionsActivity::titleId(optionRow), *options, std::move(values),
+  const auto options = TtfRenderOptionsActivity::optionLabels(optionRow);
+  std::vector<uint8_t> values(options.size());
+  std::iota(values.begin(), values.end(), 0);
+  openEnumOptions(row, TtfRenderOptionsActivity::titleId(optionRow),
+                  std::vector<std::string>(options.begin(), options.end()), std::move(values),
                   TtfRenderOptionsActivity::selectedOption(ttfRenderProfile, optionRow));
 }
 #endif
@@ -1720,6 +1720,12 @@ void EpubReaderDrawerActivity::activateRow(const RowId row) {
       return;
     case RowId::SelectChapter:
       closeAndReturn(false, EpubReaderMenuAction::SELECT_CHAPTER, true);
+      return;
+    case RowId::PreviousPlace:
+      closeAndReturn(false, EpubReaderMenuAction::PREVIOUS_PLACE);
+      return;
+    case RowId::ZoomPicture:
+      closeAndReturn(false, EpubReaderMenuAction::ZOOM_PICTURE);
       return;
     case RowId::FindInBook:
       closeAndReturn(false, EpubReaderMenuAction::FIND_IN_BOOK, true);
@@ -3021,6 +3027,10 @@ const char* EpubReaderDrawerActivity::rowLabel(const RowId row) const {
       return tr(STR_IMAGES);
     case RowId::SelectChapter:
       return tr(STR_SELECT_CHAPTER);
+    case RowId::PreviousPlace:
+      return tr(STR_PREVIOUS_PLACE);
+    case RowId::ZoomPicture:
+      return tr(STR_ZOOM_PICTURE);
     case RowId::FindInBook:
       return tr(STR_FIND_IN_BOOK);
     case RowId::GoToPercent:
@@ -3210,6 +3220,8 @@ bool EpubReaderDrawerActivity::rowShowsNavigationCaret(const RowId row) const {
     case RowId::Screenshot:
     case RowId::DisplayQr:
     case RowId::Lookup:
+    case RowId::PreviousPlace:
+    case RowId::ZoomPicture:
     case RowId::SaveClipping:
     case RowId::ResetReadingPace:
     case RowId::ResetBookReaderSettings:

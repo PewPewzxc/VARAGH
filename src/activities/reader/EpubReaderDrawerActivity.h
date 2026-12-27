@@ -25,15 +25,11 @@
 #include "TtfRenderProfileStore.h"
 #endif
 
-struct ReaderOptionsActivity {
-  using SaveSettingsCallback = void (*)(void* ctx);
-  using SaveGlobalSettingsCallback = void (*)(void* ctx);
-  using GlobalSettingsEditCallback = void (*)(void* ctx);
-  using DictionaryFontChangedCallback = void (*)(void* ctx, const char* familyName, uint8_t pointSize);
-};
-
 class EpubReaderDrawerActivity final : public Activity {
  public:
+  using SettingsCallback = void (*)(void* ctx);
+  using DictionaryFontChangedCallback = void (*)(void* ctx, const char* familyName, uint8_t pointSize);
+
   explicit EpubReaderDrawerActivity(
       GfxRenderer& renderer, MappedInputManager& mappedInput, std::shared_ptr<Epub> epub,
       const EpubReaderPreviewModel* previewModel, float bookProgressPercent, uint32_t chapterPage,
@@ -41,16 +37,16 @@ class EpubReaderDrawerActivity final : public Activity {
       bool hasBookmarks, bool hasClippings, bool isCurrentPageBookmarked, bool isBookCompleted,
       bool showReadingPaceReset, bool globalStatsEnabled, bool bookStatsEnabled, uint32_t stableCurrentPage,
       uint32_t stablePageCount, uint16_t autoPageTurnIntervalSeconds, bool automaticPageTurnActive,
-      ReaderOptionsActivity::SaveSettingsCallback saveReaderSettingsCallback = nullptr,
+      SettingsCallback saveReaderSettingsCallback = nullptr,
       void* saveReaderSettingsContext = nullptr,
-      ReaderOptionsActivity::SaveGlobalSettingsCallback saveGlobalSettingsCallback = nullptr,
+      SettingsCallback saveGlobalSettingsCallback = nullptr,
       void* saveGlobalSettingsContext = nullptr,
-      ReaderOptionsActivity::GlobalSettingsEditCallback beginGlobalSettingsEditCallback = nullptr,
+      SettingsCallback beginGlobalSettingsEditCallback = nullptr,
       void* beginGlobalSettingsEditContext = nullptr,
-      ReaderOptionsActivity::GlobalSettingsEditCallback endGlobalSettingsEditCallback = nullptr,
+      SettingsCallback endGlobalSettingsEditCallback = nullptr,
       void* endGlobalSettingsEditContext = nullptr, const char* dictionaryFontFamilyName = nullptr,
       uint8_t dictionaryFontPointSize = 0, bool hasDictionaryFontOverride = false,
-      ReaderOptionsActivity::DictionaryFontChangedCallback dictionaryFontChangedCallback = nullptr,
+      DictionaryFontChangedCallback dictionaryFontChangedCallback = nullptr,
       void* dictionaryFontChangedContext = nullptr,
       ReaderDrawerState initialState = initialReaderDrawerState(CROSSINK_APP_CAP_TOUCH),
       std::unique_ptr<EpubReaderPreviewModel> ownedPreviewModel = nullptr);
@@ -82,6 +78,10 @@ class EpubReaderDrawerActivity final : public Activity {
   bool handleHomeGesture() override;
   // VARAGH: Go to % shows the chapter and page a percent lands on.
   void setLandingProvider(PercentLandingProvider provider) { landingProvider = std::move(provider); }
+  void setPageExtras(const bool previousPlace, const bool picture) {
+    hasPreviousPlace = previousPlace;
+    hasPicture = picture;
+  }
 
  private:
   PercentLandingProvider landingProvider;
@@ -131,6 +131,8 @@ class EpubReaderDrawerActivity final : public Activity {
   bool percentKeypadActive = false;
   bool percentConfirmLongPressFired = false;
   int percentBeforeKeypad = 0;
+  bool hasPreviousPlace = false;
+  bool hasPicture = false;
   bool hasFootnotes = false;
   bool hasDictionary = false;
   bool hasBookmarks = false;
@@ -178,18 +180,18 @@ class EpubReaderDrawerActivity final : public Activity {
   // above: keeps the render task's stack frame small.
   std::array<freeink::ui::KeyGridKey, 12> keypadKeys{};
 
-  ReaderOptionsActivity::SaveSettingsCallback saveReaderSettingsCallback = nullptr;
+  SettingsCallback saveReaderSettingsCallback = nullptr;
   void* saveReaderSettingsContext = nullptr;
-  ReaderOptionsActivity::SaveGlobalSettingsCallback saveGlobalSettingsCallback = nullptr;
+  SettingsCallback saveGlobalSettingsCallback = nullptr;
   void* saveGlobalSettingsContext = nullptr;
-  ReaderOptionsActivity::GlobalSettingsEditCallback beginGlobalSettingsEditCallback = nullptr;
+  SettingsCallback beginGlobalSettingsEditCallback = nullptr;
   void* beginGlobalSettingsEditContext = nullptr;
-  ReaderOptionsActivity::GlobalSettingsEditCallback endGlobalSettingsEditCallback = nullptr;
+  SettingsCallback endGlobalSettingsEditCallback = nullptr;
   void* endGlobalSettingsEditContext = nullptr;
   char dictionaryFontFamilyName[64] = {};
   uint8_t dictionaryFontPointSize = 0;
   bool hasDictionaryFontOverride = false;
-  ReaderOptionsActivity::DictionaryFontChangedCallback dictionaryFontChangedCallback = nullptr;
+  DictionaryFontChangedCallback dictionaryFontChangedCallback = nullptr;
   void* dictionaryFontChangedContext = nullptr;
   ButtonNavigator buttonNavigator;
   freeink::ui::GfxRendererTarget uiTarget;
