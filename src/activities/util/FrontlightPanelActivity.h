@@ -21,7 +21,7 @@ struct Rect;
 // dismisses it. State is persisted once on exit (SPIFFS write throttling).
 class FrontlightPanelActivity final : public Activity {
   // Control Center: two sliders with their end targets, eight buttons, the
-  // grabber and the outside-tap dismiss; reader details: a five-slot bar.
+  // grabber and the outside-tap dismiss.
   using UiApp = freeink::ui::FreeInkApp<24, 10>;
 
   ButtonNavigator buttonNavigator;
@@ -47,26 +47,12 @@ class FrontlightPanelActivity final : public Activity {
   // handle occupies its final band. Set by render() before the app lays out.
   int panelBottom = 0;
   freeink::ui::Rect drawerHandleRect{};
-  std::vector<std::string> readerTitleLines;
 
-  static void panelScreen(UiApp::ScreenType& screen, void* user);
   static void onBrightnessEvent(const freeink::ui::ActionEvent& event, void* user);
   static void onWarmthEvent(const freeink::ui::ActionEvent& event, void* user);
-  static void onToggleEvent(const freeink::ui::ActionEvent& event, void* user);
   static void onBrightnessStepEvent(const freeink::ui::ActionEvent& event, void* user);
   static void onWarmthStepEvent(const freeink::ui::ActionEvent& event, void* user);
-  static void onQuickActionEvent(const freeink::ui::ActionEvent& event, void* user);
   static void onDismissEvent(const freeink::ui::ActionEvent& event, void* user);
-  void buildPanelScreen(UiApp::ScreenType& screen);
-  void addStepSlider(UiApp::ScreenType& screen, const freeink::ui::Rect& row, uint8_t value,
-                     freeink::ui::ActionId sliderAction, freeink::ui::ActionId stepAction);
-  Rect homeButtonRect() const;
-  // Height of the drop-down, derived from the content it holds (header +
-  // sliders + toggle). Same layout math as buildPanelScreen so the frame,
-  // content margin, and dismiss threshold all agree.
-  int computePanelBottom() const;
-  void prepareReaderDetailsLayout();
-  void drawReaderDetails(UiApp::ScreenType& screen);
   // VARAGH Control Center (boards with a front light).
   static void onControlButtonEvent(const freeink::ui::ActionEvent& event, void* user);
   void drawThinSlider(int left, int right, int midY, int knobX, int knobD) const;
@@ -90,14 +76,10 @@ class FrontlightPanelActivity final : public Activity {
   void toggleLight();
   void toggleReaderTouchscreen();
   void close();
-  void activateQuickAction(int index);
   void openSyncDialog();
   void closeSyncDialog();
   void openReadingStats();
   void openGlobalSettings();
-  void drawHeader();
-  bool showsBookProgress() const;
-  void drawBookProgress();
 
  public:
   explicit FrontlightPanelActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
