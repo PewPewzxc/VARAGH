@@ -119,6 +119,7 @@ def run(reader, name, steps, bless):
             return True, f"FAIL {reader}/{name}: card settings: {put.stderr.strip()[-200:]}"
     saved = os.environ.get("VARAGH_EMU_FIRMWARE")  # a saved firmware.bin, to test while another build runs
     firmware = [saved, "--partitions", REPO / "partitions.csv"] if saved else [REPO / ".pio/build" / build]
+    extra = [*extra, *os.environ.get("VARAGH_EMU_EXTRA", "").split()]  # e.g. "--input-quiet 0 --timeout 120"
     r = sh(QEMU, "run", *firmware, "--machine", machine, *extra, "--sd", out / "card.img", "--sd-in-place",
            "--turbo", "--quiet", "--out", out / "run", "--script", out / "steps.txt")
     (out / "card.img").unlink(missing_ok=True)  # 2 GB per run otherwise

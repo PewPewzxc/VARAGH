@@ -191,9 +191,15 @@ void BleSettingsActivity::refresh() {
       enable.subtitle = status.c_str();
       enable.toggle = true;
       enable.toggleChecked = SETTINGS.ble.enabled != 0;
-      add(tr(STR_BT_SCAN), static_cast<int16_t>(MenuAction::Scan), st.running);
-      add(tr(STR_BT_PAIRED_REMOTES), static_cast<int16_t>(MenuAction::Paired), st.running);
+      auto& scan = add(tr(STR_BT_SCAN), static_cast<int16_t>(MenuAction::Scan), st.running);
+      scan.value = ">";
+      scan.opens = true;
+      auto& paired = add(tr(STR_BT_PAIRED_REMOTES), static_cast<int16_t>(MenuAction::Paired), st.running);
+      paired.value = ">";
+      paired.opens = true;
       auto& mapping = add(tr(STR_BT_MAP_BUTTONS), static_cast<int16_t>(MenuAction::Mapping), st.connected);
+      mapping.value = ">";
+      mapping.opens = true;
       if (!st.connected) mapping.subtitle = tr(STR_BT_CONNECT_REMOTE);
       break;
     }

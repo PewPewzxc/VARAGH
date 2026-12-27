@@ -10,6 +10,11 @@
 #include "CrossPointSettings.h"
 #include "DeviceCapabilities.h"
 #include "QuickActions.h"
+#include "MappedInputManager.h"
+#include "components/TouchHeaderBackButton.h"
+#include "components/UITheme.h"
+#include "components/UIThemeTokens.h"
+#include "components/UiAppHelpers.h"
 
 namespace {
 constexpr StrId triggerLabels[] = {
@@ -76,38 +81,27 @@ bool isTriggerAvailable(const QuickActions::Trigger trigger) {
 }  // namespace QuickActionsActivityTest
 #endif
 
+QuickActionsActivity::QuickActionsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
+    : Activity("QuickActions", renderer, mappedInput),
+      uiTarget(makeUiTarget(renderer)),
+      app(uiTarget, uiTarget.deviceContext()) {}
+
 void QuickActionsActivity::onEnter() {
   Activity::onEnter();
   popup.setDismissOnOutsideTouchDown(true);
   QuickActions::synchronize(SETTINGS);
   draftTrigger = static_cast<QuickActions::Trigger>(SETTINGS.quickActionsTrigger);
   std::copy_n(SETTINGS.quickActionSlots, draftSlots.size(), draftSlots.begin());
-  showOverview();
-}
-
-void QuickActionsActivity::showOverview() {
-  std::vector<std::string> rows;
-  rows.reserve(6);
   const auto triggers = availableTriggers();
   if (std::find(triggers.begin(), triggers.end(), draftTrigger) == triggers.end()) {
     draftTrigger = QuickActions::Trigger::None;
   }
-  rows.emplace_back(std::string(I18N.get(StrId::STR_SHORTCUT)) + ": " + triggerLabel(draftTrigger));
-  for (uint8_t i = 0; i < 5; ++i) {
-    const uint8_t action = draftSlots[i];
-    const char* label =
-        QuickActions::isQuickActionSlotActionAvailable(action) ? I18N.get(QuickActions::actionLabel(action)) : "-";
-    rows.emplace_back(std::to_string(i + 1) + ". " + label);
-  }
-  popup.showConfirmed(
-      StrId::STR_QUICK_ACTIONS, rows, 0,
-      [this](int selected) {
-        if (selected == 0)
-          editShortcut();
-        else if (selected > 0 && selected <= 5)
-          editSlot(static_cast<uint8_t>(selected - 1));
-      },
-      [this] { saveDraft(); }, [this] { finish(); });
+  selectedIndex = 0;
+  topIndex = 0;
+  uiReady = false;
+  applySharedUiTheme(app, uiTarget);
+  app.on(1, &QuickActionsActivity::onRowEvent, this);
+  app.setScreen(&QuickActionsActivity::listScreen, this);
   requestUpdate();
 }
 
@@ -123,9 +117,9 @@ void QuickActionsActivity::editShortcut() {
   popup.show(StrId::STR_SHORTCUT, labels, current, [this, triggers](int selected) {
     if (selected < 0 || static_cast<size_t>(selected) >= triggers.size()) return;
     draftTrigger = triggers[selected];
-    showOverview();
+    save();
   });
-  popup.setCancelCallback([this] { showOverview(); });
+  requestUpdate();
 }
 
 void QuickActionsActivity::editSlot(uint8_t slot) {
@@ -139,26 +133,117 @@ void QuickActionsActivity::editSlot(uint8_t slot) {
   popup.show(StrId::STR_QUICK_ACTIONS, labels, current, [this, slot, actions](int selected) {
     if (selected < 0 || static_cast<size_t>(selected) >= actions.size()) return;
     draftSlots[slot] = actions[selected];
-    showOverview();
+    save();
   });
-  popup.setCancelCallback([this] { showOverview(); });
+  requestUpdate();
 }
 
-void QuickActionsActivity::saveDraft() {
+void QuickActionsActivity::openSelected() {
+  if (selectedIndex == 0)
+    editShortcut();
+  else if (selectedIndex > 0 && selectedIndex < kRows)
+    editSlot(static_cast<uint8_t>(selectedIndex - 1));
+}
+
+// Every choice is kept at once, like on the other settings pages.
+void QuickActionsActivity::save() {
   QuickActions::applyTrigger(SETTINGS, draftTrigger);
   std::copy(draftSlots.begin(), draftSlots.end(), SETTINGS.quickActionSlots);
   SETTINGS.saveToFile();
-  finish();
+  requestUpdate();
+}
+
+void QuickActionsActivity::onRowEvent(const freeink::ui::ActionEvent& event, void* user) {
+  auto* self = static_cast<QuickActionsActivity*>(user);
+  if (self->popup.isActive() || event.value < 0 || event.value >= kRows) return;
+  self->selectedIndex = event.value;
+  self->app.clearTapFlash();
+  self->openSelected();
 }
 
 void QuickActionsActivity::loop() {
   if (popup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
-  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+  if (TouchHeaderBackButton::wasTapped(mappedInput, renderer) ||
+      mappedInput.wasPressed(MappedInputManager::Button::Back)) {
     finish();
+    return;
   }
+  if (uiReady) {
+    const auto snapshot = touchSnapshotFrom(mappedInput);
+    if (snapshot.touchPressed || snapshot.touchReleased) {
+      const auto event = app.route(snapshot);
+      if (app.invalidated()) requestUpdate();
+      if (event) return;
+    }
+  }
+  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+    openSelected();
+    return;
+  }
+  const auto move = [this](const int index) {
+    selectedIndex = index;
+    topIndex = followListSelection(selectedIndex, topIndex, visibleRows, kRows);
+    requestUpdate();
+  };
+  buttonNavigator.onNextRelease([this, &move] { move(ButtonNavigator::nextIndex(selectedIndex, kRows)); });
+  buttonNavigator.onPreviousRelease([this, &move] { move(ButtonNavigator::previousIndex(selectedIndex, kRows)); });
+}
+
+void QuickActionsActivity::listScreen(UiApp::ScreenType& screen, void* user) {
+  static_cast<QuickActionsActivity*>(user)->buildListScreen(screen);
+}
+
+void QuickActionsActivity::buildListScreen(UiApp::ScreenType& screen) {
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  screen.setContentMargin(
+      freeink::ui::Insets{static_cast<int16_t>(metrics.topPadding + TouchHeaderBackButton::height(metrics, mappedInput)),
+                          0, static_cast<int16_t>(metrics.buttonHintsHeight), 0});
+  screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
+
+  rowLabels[0] = tr(STR_SHORTCUT);
+  rowValues[0] = triggerLabel(draftTrigger);
+  for (uint8_t i = 0; i < 5; ++i) {
+    const uint8_t action = draftSlots[i];
+    rowLabels[i + 1] = std::to_string(i + 1);
+    rowValues[i + 1] =
+        QuickActions::isQuickActionSlotActionAvailable(action) ? I18N.get(QuickActions::actionLabel(action)) : "-";
+  }
+  for (int i = 0; i < kRows; ++i) {
+    rowItems[i].label = rowLabels[i].c_str();
+    rowItems[i].value = rowValues[i].c_str();
+    rowItems[i].actionValue = static_cast<int16_t>(i);
+    rowItems[i].picker = true;
+  }
+
+  freeink::ui::ListProps props;
+  props.items = rowItems;
+  props.count = kRows;
+  props.selectedIndex = static_cast<int16_t>(selectedIndex);
+  props.action = 1;
+  props.inputMask = freeink::ui::InputTouch;
+  props.valueInset = 8;
+  props.labelText = screen.theme().bodyText;
+  const auto rows = configureUiList(props, screen.theme(), screen.body());
+  visibleRows = rows > 0 ? rows : 1;
+  topIndex = scrollListBy(topIndex, 0, visibleRows, kRows);
+  props.topIndex = static_cast<uint16_t>(topIndex);
+  screen.list(props);
 }
 
 void QuickActionsActivity::render(RenderLock&&) {
+  if (popup.processRender(renderer, mappedInput)) return;
   renderer.clearScreen();
-  popup.processRender(renderer, mappedInput);
+  const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
+  if (mappedInput.hasTouchHardware()) {
+    TouchHeaderBackButton::draw(renderer, uiTarget, header, tr(STR_QUICK_ACTIONS), false);
+  } else {
+    GUI.drawHeader(renderer, header, tr(STR_QUICK_ACTIONS));
+  }
+  uiReady = false;
+  app.render();
+  uiReady = true;
+  const auto labels =
+      mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
+  GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  renderer.displayBuffer();
 }

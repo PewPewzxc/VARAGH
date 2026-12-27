@@ -1,0 +1,2 @@
+# round 3 page look
+@settings wait-screen wait:2 @set-network wait:4 touch:150,206 wait:5 shot:ble
