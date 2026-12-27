@@ -4,14 +4,17 @@
 #include <I18n.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <Utf8.h>
 
 #include <algorithm>
 #include <cstdio>
 
 #include "CrossPointSettings.h"
+#include "FileBrowserActionActivity.h"
 #include "FlashcardActivity.h"
 #include "MappedInputManager.h"
 #include "SdCardFontSystem.h"
+#include "activities/util/KeyboardEntryActivity.h"
 #include "components/SdFontPrewarm.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
@@ -30,9 +33,10 @@ std::string firstLine(const std::string& text) {
 }
 
 // Draw `text` wrapped to `width`, honouring its line breaks. Returns the y
-// after the last line, or stops early at maxY.
+// after the last line, or stops early at maxY. Lines above minY are only counted.
 int drawParagraphs(const GfxRenderer& renderer, const int fontId, const std::string& text, const int x, int y,
-                   const int width, const int maxY, const EpdFontFamily::Style style = EpdFontFamily::REGULAR) {
+                   const int width, const int minY, const int maxY,
+                   const EpdFontFamily::Style style = EpdFontFamily::REGULAR) {
   const int lineHeight = renderer.getLineHeight(fontId);
   size_t start = 0;
   while (start <= text.size() && y + lineHeight <= maxY) {
@@ -40,7 +44,7 @@ int drawParagraphs(const GfxRenderer& renderer, const int fontId, const std::str
     const std::string paragraph = text.substr(start, nl == std::string::npos ? std::string::npos : nl - start);
     const int maxLines = std::max(1, (maxY - y) / lineHeight);
     for (const auto& line : renderer.wrappedText(fontId, paragraph.c_str(), width, maxLines, style)) {
-      renderer.drawText(fontId, x, y, line.c_str(), true, style);
+      if (y >= minY) renderer.drawText(fontId, x, y, line.c_str(), true, style);
       y += lineHeight;
     }
     if (paragraph.empty()) y += lineHeight / 2;
@@ -104,7 +108,11 @@ void HighlightCategoryActivity::onRowEvent(const fui::ActionEvent& event, void* 
   if (event.value < 0 || event.value >= self->rowCount()) return;
   self->selectedIndex = event.value;
   self->app.clearTapFlash();
-  self->activateRow(event.value);
+  if (event.longPress) {
+    self->showEntryMenu(event.value);
+  } else {
+    self->activateRow(event.value);
+  }
 }
 
 void HighlightCategoryActivity::startPractice() {
@@ -125,7 +133,64 @@ void HighlightCategoryActivity::activateRow(const int row) {
   const size_t entry = static_cast<size_t>(row);
   if (entry >= offsets.size() || !HighlightStore::readEntry(categoryId, offsets[entry], detailEntry)) return;
   detailMode = true;
+  detailTop = 0;
   requestUpdate();
+}
+
+void HighlightCategoryActivity::showEntryMenu(const int row) {
+  const size_t entry = static_cast<size_t>(row);
+  {
+    RenderLock lock(*this);
+    if (entry >= offsets.size() || !HighlightStore::readEntry(categoryId, offsets[entry], detailEntry)) return;
+  }
+  std::vector<FileBrowserActionActivity::MenuItem> items{{FileBrowserAction::Rename, StrId::STR_HIGHLIGHT_NOTE},
+                                                         {FileBrowserAction::Delete, StrId::STR_DELETE}};
+  std::string title = detailEntry.text.substr(0, 80);
+  title.resize(utf8SafeTruncateBuffer(title.data(), static_cast<int>(title.size())));
+  auto menu = makeUniqueNoThrow<FileBrowserActionActivity>(renderer, mappedInput, std::move(title), std::move(items),
+                                                           menuHeld);
+  if (!menu) {
+    LOG_ERR("HLC", "OOM: entry menu");
+    return;
+  }
+  startActivityForResult(std::move(menu), [this, entry](const ActivityResult& result) {
+    menuHeld = false;
+    const auto* chosen = std::get_if<FileBrowserActionResult>(&result.data);
+    if (result.isCancelled || !chosen) {
+      requestUpdate();
+    } else if (static_cast<FileBrowserAction>(chosen->action) == FileBrowserAction::Delete) {
+      HighlightStore::deleteEntry(categoryId, entry);
+      detailMode = false;
+      reload();
+    } else {
+      editNote(entry);
+    }
+  });
+}
+
+void HighlightCategoryActivity::editNote(const size_t entry) {
+  auto keyboard = makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_HIGHLIGHT_NOTE),
+                                                           detailEntry.note, HighlightStore::MAX_NOTE_LENGTH);
+  if (!keyboard) {
+    LOG_ERR("HLC", "OOM: KeyboardEntryActivity");
+    return;
+  }
+  startActivityForResult(std::move(keyboard), [this, entry](const ActivityResult& result) {
+    const auto* typed = std::get_if<KeyboardResult>(&result.data);
+    if (!result.isCancelled && typed && typed->text != detailEntry.note) {
+      if (HighlightStore::setNote(categoryId, entry, typed->text)) {
+        RenderLock lock(*this);
+        detailEntry.note = typed->text;
+      } else {
+        {
+          RenderLock lock(*this);
+          GUI.drawPopup(renderer, tr(STR_CLIPPING_FAILED));
+        }
+        delay(1000);
+      }
+    }
+    reload();
+  });
 }
 
 void HighlightCategoryActivity::moveSelection(const int index) {
@@ -199,14 +264,16 @@ void HighlightCategoryActivity::buildListScreen(UiApp::ScreenType& screen) {
     if (w >= windowEntries.size()) continue;
     const auto& e = windowEntries[w];
     item.label = e.text.c_str();
-    windowSubtitles[static_cast<size_t>(i)] = isFlashcards() ? firstLine(e.meaning) : e.source;
+    windowSubtitles[static_cast<size_t>(i)] = !e.note.empty()   ? e.note
+                                              : isFlashcards() ? firstLine(e.meaning)
+                                                               : e.source;
     if (!windowSubtitles[static_cast<size_t>(i)].empty()) item.subtitle = windowSubtitles[static_cast<size_t>(i)].c_str();
   }
   props.items = windowItems.data();
   props.count = static_cast<uint16_t>(drawCount);
   props.selectedIndex = static_cast<int16_t>(practiceFocused() ? -1 : selectedIndex - topIndex);
   props.action = ACTION_ROW;
-  props.inputMask = fui::InputTouch;
+  props.inputMask = static_cast<uint16_t>(fui::InputTouch | fui::InputLongPress);
   props.topIndex = 0;
   screen.list(props);
   fui::drawListScrollIndicator(screen.target(), screen.body(), static_cast<size_t>(rowCount()), visibleRows, topIndex,
@@ -217,9 +284,37 @@ void HighlightCategoryActivity::buildListScreen(UiApp::ScreenType& screen) {
 void HighlightCategoryActivity::loop() {
   const bool back = TouchHeaderBackButton::wasTapped(mappedInput, renderer) ||
                     mappedInput.wasReleased(MappedInputManager::Button::Back);
+  if (menuHeld) {
+    // The hold that opened the menu ends without opening the entry.
+    if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) menuHeld = false;
+    return;
+  }
+  if (!practiceFocused() && rowCount() > 0 && mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
+      mappedInput.getHeldTime() >= SETTINGS.getHoldMs()) {
+    menuHeld = true;
+    showEntryMenu(selectedIndex);
+    return;
+  }
   if (detailMode) {
     int tx = 0;
     int ty = 0;
+    if (mappedInput.isScreenTouchLongPress(tx, ty, SETTINGS.getHoldMs())) {
+      mappedInput.suppressNextTouchTap();
+      showEntryMenu(selectedIndex);
+      return;
+    }
+    const auto scroll = [this](const bool down) {
+      if (down ? !detailMore : detailTop == 0) return;
+      detailTop = std::max(0, detailTop + (down ? 1 : -1) * renderer.getScreenHeight() / 2);
+      requestUpdate();
+    };
+    const auto swipe = mappedInput.wasSwipe();
+    if (swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Down) {
+      scroll(swipe == MappedInputManager::SwipeDir::Up);
+      return;
+    }
+    buttonNavigator.onNextRelease([&scroll] { scroll(true); });
+    buttonNavigator.onPreviousRelease([&scroll] { scroll(false); });
     if (back || mappedInput.wasScreenTapped(tx, ty) || mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
       detailMode = false;
       requestUpdate();
@@ -283,19 +378,29 @@ void HighlightCategoryActivity::renderDetail(const int textFont) {
   const int x = safe.x + margin;
   const int width = safe.width - margin * 2;
   const int maxY = safe.y + safe.height - metrics.buttonHintsHeight;
-  int y = safe.y + metrics.topPadding + metrics.verticalSpacing;
-  y = drawParagraphs(renderer, textFont, detailEntry.text, x, y, width, maxY, EpdFontFamily::BOLD);
+  const int minY = safe.y + metrics.topPadding + metrics.verticalSpacing;
+  int y = minY - detailTop;
+  y = drawParagraphs(renderer, textFont, detailEntry.text, x, y, width, minY, maxY, EpdFontFamily::BOLD);
   y += metrics.verticalSpacing;
   if (!detailEntry.meaning.empty()) {
-    y = drawParagraphs(renderer, textFont, detailEntry.meaning, x, y, width, maxY);
+    y = drawParagraphs(renderer, textFont, detailEntry.meaning, x, y, width, minY, maxY);
     y += metrics.verticalSpacing;
   }
   if (!detailEntry.context.empty()) {
-    y = drawParagraphs(renderer, textFont, detailEntry.context, x, y, width, maxY, EpdFontFamily::ITALIC);
+    y = drawParagraphs(renderer, textFont, detailEntry.context, x, y, width, minY, maxY, EpdFontFamily::ITALIC);
     y += metrics.verticalSpacing;
   }
-  if (!detailEntry.source.empty()) drawParagraphs(renderer, UI_10_FONT_ID, detailEntry.source, x, y, width, maxY);
-  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), "", "", "");
+  if (!detailEntry.note.empty()) {
+    y = drawParagraphs(renderer, textFont, std::string(tr(STR_HIGHLIGHT_NOTE)) + ": " + detailEntry.note, x, y, width,
+                       minY, maxY);
+    y += metrics.verticalSpacing;
+  }
+  if (!detailEntry.source.empty()) {
+    y = drawParagraphs(renderer, UI_10_FONT_ID, detailEntry.source, x, y, width, minY, maxY);
+  }
+  detailMore = y + renderer.getLineHeight(textFont) > maxY;
+  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), "",
+                                            detailTop > 0 ? tr(STR_DIR_UP) : "", detailMore ? tr(STR_DIR_DOWN) : "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 }
 
@@ -307,6 +412,7 @@ void HighlightCategoryActivity::render(RenderLock&&) {
     if (renderer.isSdCardFont(textFont)) {
       renderer.ensureSdCardFontReady(textFont, detailEntry.text.c_str(), 0x03);
       renderer.ensureSdCardFontReady(textFont, detailEntry.meaning.c_str(), 0x01);
+      if (!detailEntry.note.empty()) renderer.ensureSdCardFontReady(textFont, detailEntry.note.c_str(), 0x01);
       if (!detailEntry.context.empty()) renderer.ensureSdCardFontReady(textFont, detailEntry.context.c_str(), 0x04);
     }
     if (!drawWithSdFontPrewarm(renderer, textFont, [&] { renderDetail(textFont); })) {

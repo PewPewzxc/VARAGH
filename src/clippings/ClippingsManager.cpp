@@ -114,14 +114,14 @@ bool formatKindleAddedOn(char* buf, const size_t bufSize) {
 
 bool ClippingsManager::saveClipping(const std::string& bookTitle, const std::string& author,
                                     const std::string& chapterTitle, const int pageNumber,
-                                    const std::string& selectedText) {
+                                    const std::string& selectedText, const bool isNote) {
   FsFile file = Storage.open(CLIPPINGS_PATH, O_RDWR | O_CREAT | O_AT_END);
   if (!file) {
     LOG_ERR("CLIP", "Failed to open %s for append", CLIPPINGS_PATH);
     return false;
   }
 
-  std::string location = "- Your Highlight on Page " + std::to_string(pageNumber);
+  std::string location = (isNote ? "- Your Note on Page " : "- Your Highlight on Page ") + std::to_string(pageNumber);
   if (!chapterTitle.empty()) {
     location += " | " + chapterTitle;
   }

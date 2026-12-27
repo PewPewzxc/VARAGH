@@ -2,15 +2,20 @@
 
 #include <GfxRenderer.h>
 #include <I18n.h>
+#include <Logging.h>
+#include <Memory.h>
 
 #include <algorithm>
 #include <cstdio>
+#include <iterator>
 
 #include "MappedInputManager.h"
 #include "ReaderUtils.h"
 #include "activities/ActivityResult.h"
 #include "activities/home/FileBrowserActionActivity.h"
+#include "activities/util/KeyboardEntryActivity.h"
 #include "clippings/ClippingPreview.h"
+#include "clippings/ClippingsManager.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
 #include "components/UIThemeTokens.h"
@@ -198,12 +203,15 @@ int EpubReaderClippingListActivity::getDetailPageCount() const {
 }
 
 void EpubReaderClippingListActivity::closeDetail() {
-  detailMode = false;
-  detailPage = 0;
-  detailText.clear();
-  detailLines.clear();
-  detailLayoutWidth = 0;
-  detailLinesPerPage = 0;
+  {
+    RenderLock lock(*this);
+    detailMode = false;
+    detailPage = 0;
+    detailText.clear();
+    detailLines.clear();
+    detailLayoutWidth = 0;
+    detailLinesPerPage = 0;
+  }
   requestUpdate();
 }
 
@@ -225,12 +233,15 @@ void EpubReaderClippingListActivity::openSelectedDetail() {
   if (!CLIPPINGS.readClippingText(static_cast<size_t>(selectedIndex), text)) {
     text.clear();
   }
-  buildOneLineSnippetText(text, detailText);
-  detailMode = true;
-  detailPage = 0;
-  detailLayoutWidth = 0;
-  detailLinesPerPage = 0;
-  rebuildDetailLayoutIfNeeded();
+  {
+    RenderLock lock(*this);
+    buildOneLineSnippetText(text, detailText);
+    detailMode = true;
+    detailPage = 0;
+    detailLayoutWidth = 0;
+    detailLinesPerPage = 0;
+    rebuildDetailLayoutIfNeeded();
+  }
   requestUpdate();
 }
 
@@ -241,6 +252,14 @@ void EpubReaderClippingListActivity::rebuildDetailLayoutIfNeeded() {
 
   buildWrappedDetailLines(renderer, UI_10_FONT_ID, detailText, textWidth, detailLines);
   if (detailLines.empty()) detailLines.push_back("");
+  const Clipping* clipping = CLIPPINGS.clippingAt(static_cast<size_t>(selectedIndex));
+  if (clipping && !clipping->note.empty()) {
+    std::vector<std::string> noteLines;
+    buildWrappedDetailLines(renderer, UI_10_FONT_ID, std::string(tr(STR_HIGHLIGHT_NOTE)) + ": " + clipping->note,
+                            textWidth, noteLines);
+    detailLines.push_back("");
+    std::move(noteLines.begin(), noteLines.end(), std::back_inserter(detailLines));
+  }
   detailLayoutWidth = textWidth;
   detailLinesPerPage = linesPerPage;
   detailPage = std::min(detailPage, getDetailPageCount() - 1);
@@ -249,6 +268,7 @@ void EpubReaderClippingListActivity::rebuildDetailLayoutIfNeeded() {
 void EpubReaderClippingListActivity::deleteSelectedClipping() {
   if (selectedIndex < 0 || selectedIndex >= static_cast<int>(CLIPPINGS.clippingCount())) return;
 
+  RenderLock lock(*this);
   if (!CLIPPINGS.removeClippingAt(static_cast<size_t>(selectedIndex))) return;
 
   detailMode = false;
@@ -277,7 +297,8 @@ void EpubReaderClippingListActivity::showClippingActionMenu(const bool ignoreIni
   const uint16_t selectedStartWordIndex = selectedClipping->startWordIndex;
   const uint32_t selectedTimestamp = selectedClipping->timestamp;
   std::vector<FileBrowserActionActivity::MenuItem> items;
-  items.reserve(1);
+  items.reserve(2);
+  items.push_back({FileBrowserAction::Rename, StrId::STR_HIGHLIGHT_NOTE});
   items.push_back({FileBrowserAction::Delete, StrId::STR_DELETE});
 
   startActivityForResult(
@@ -292,7 +313,7 @@ void EpubReaderClippingListActivity::showClippingActionMenu(const bool ignoreIni
         }
 
         const auto* actionResult = std::get_if<FileBrowserActionResult>(&result.data);
-        if (!actionResult || static_cast<FileBrowserAction>(actionResult->action) != FileBrowserAction::Delete) {
+        if (!actionResult) {
           requestUpdate();
           return;
         }
@@ -303,12 +324,48 @@ void EpubReaderClippingListActivity::showClippingActionMenu(const bool ignoreIni
           if (clipping->spineIndex == selectedSpineIndex && clipping->startPage == selectedStartPage &&
               clipping->startWordIndex == selectedStartWordIndex && clipping->timestamp == selectedTimestamp) {
             selectedIndex = static_cast<int>(i);
-            deleteSelectedClipping();
+            if (static_cast<FileBrowserAction>(actionResult->action) == FileBrowserAction::Delete) {
+              deleteSelectedClipping();
+            } else {
+              editSelectedNote();
+            }
             return;
           }
         }
         requestUpdate();
       });
+}
+
+void EpubReaderClippingListActivity::editSelectedNote() {
+  const size_t index = static_cast<size_t>(selectedIndex);
+  auto keyboard = makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_HIGHLIGHT_NOTE),
+                                                           CLIPPINGS.clippingAt(index)->note, CLIPPING_NOTE_MAX);
+  if (!keyboard) {
+    LOG_ERR("CLIP", "OOM: KeyboardEntryActivity");
+    return;
+  }
+  startActivityForResult(std::move(keyboard), [this, index](const ActivityResult& result) {
+    const auto* typed = std::get_if<KeyboardResult>(&result.data);
+    const Clipping* clipping = CLIPPINGS.clippingAt(index);
+    if (!result.isCancelled && typed && clipping && typed->text != clipping->note) {
+      if (!CLIPPINGS.setNote(index, typed->text)) {
+        {
+          RenderLock lock(*this);
+          GUI.drawPopup(renderer, tr(STR_CLIPPING_FAILED));
+        }
+        delay(1000);
+      } else if (!typed->text.empty()) {
+        ClippingsManager::saveClipping(CLIPPINGS.getBookTitle(), CLIPPINGS.getBookAuthor(), clipping->chapterTitle,
+                                       clipping->startPage + 1, typed->text, true);
+      }
+      if (detailMode) {
+        RenderLock lock(*this);
+        detailLayoutWidth = 0;
+        rebuildDetailLayoutIfNeeded();
+      }
+    }
+    requestUpdate();
+  });
 }
 
 void EpubReaderClippingListActivity::loop() {
@@ -526,7 +583,11 @@ void EpubReaderClippingListActivity::buildListScreen(UiApp::ScreenType& screen) 
     fui::ListItem& item = uiItems[static_cast<size_t>(i)];
     item = fui::ListItem{};
     item.label = uiLabels[slot].c_str();
-    if (clipping) item.subtitle = clipping->chapterTitle[0] != '\0' ? clipping->chapterTitle : tr(STR_UNKNOWN_CHAPTER);
+    if (clipping) {
+      item.subtitle = !clipping->note.empty()             ? clipping->note.c_str()
+                      : clipping->chapterTitle[0] != '\0' ? clipping->chapterTitle
+                                                          : tr(STR_UNKNOWN_CHAPTER);
+    }
     item.actionValue = static_cast<int16_t>(i);
   }
 

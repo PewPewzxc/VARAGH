@@ -10,6 +10,7 @@ inline constexpr size_t CLIPPING_CHAPTER_TITLE_MAX = 48;
 // record. Match the reader's bounded selection-text budget so previews retain
 // a complete multi-paragraph selection without growing the saved-item index.
 inline constexpr size_t CLIPPING_TEXT_MAX = 4U * 1024U;
+inline constexpr size_t CLIPPING_NOTE_MAX = 300;  // characters typed into a note
 inline constexpr uint16_t CLIPPING_MAX_PER_BOOK = 256;
 inline constexpr uint16_t CLIPPING_MAX_PAGE_MATCHES = 16;
 inline constexpr uint32_t CLIPPING_WORD_LAYOUT_VERSION = 2;
@@ -44,6 +45,7 @@ struct Clipping {
   // record.
   uint8_t resolvedLayoutBoundaries = 0;
   char chapterTitle[CLIPPING_CHAPTER_TITLE_MAX] = {};
+  std::string note;  // the reader's own words, usually empty
 };
 
 struct ClippedBookEntry {
@@ -81,11 +83,15 @@ class ClippingStore {
                         uint16_t paragraphIndex, const std::string& text, uint16_t tableSelection,
                         uint32_t layoutSignature);
   bool removeClippingAt(size_t index);
+  // "" removes the note.
+  bool setNote(size_t index, const std::string& note);
   bool saveToFile();
   void clearAll();
 
   bool hasClippings() const { return !clippings.empty(); }
   size_t clippingCount() const { return clippings.size(); }
+  const std::string& getBookTitle() const { return bookTitle; }
+  const std::string& getBookAuthor() const { return bookAuthor; }
   const Clipping* clippingAt(size_t index) const;
   const std::vector<Clipping>& getClippings() const { return clippings; }
   bool cacheResolvedLayoutRange(size_t index, uint16_t page, uint16_t startWord, uint16_t endWord,
@@ -114,8 +120,8 @@ class ClippingStore {
   std::string bookAuthor;
   std::string storeFilePath;
   bool dirty = false;
+  bool damaged = false;  // the file could not be read to its end
 
-  bool readFromFile();
   bool readFromFile(const std::string& path, std::vector<Clipping>& out) const;
   bool writeToFile(const std::string* replacementText = nullptr, size_t replacementIndex = SIZE_MAX,
                    const std::string* sourcePathOverride = nullptr);

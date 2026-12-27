@@ -26,8 +26,9 @@ struct CategoryInfo {
 };
 
 constexpr size_t MAX_CATEGORIES = 32;
-constexpr size_t MAX_ENTRY_BYTES = 4096;    // longest line read back
+constexpr size_t MAX_ENTRY_BYTES = 8192;    // longest line read back
 constexpr size_t MAX_MEANING_BYTES = 1500;  // saved flashcard meaning
+constexpr size_t MAX_NOTE_LENGTH = 300;     // characters typed into a note
 
 // Create "Favorite Lines" and "Flashcards" the first time the store is used.
 void ensureDefaults();
@@ -49,6 +50,8 @@ bool readEntry(uint16_t id, uint32_t offset, HighlightFormat::Entry& out);
 bool readEntries(uint16_t id, const std::vector<uint32_t>& offsets, size_t first, size_t count,
                  std::vector<HighlightFormat::Entry>& out);
 bool deleteEntry(uint16_t id, size_t index);
+// Changes the reader's own note on an entry; "" removes it. Entry offsets change.
+bool setNote(uint16_t id, size_t index, const std::string& note);
 
 // Flashcard boxes (0 = new). Missing bytes read as 0.
 bool loadLevels(uint16_t id, size_t count, std::vector<uint8_t>& levels);

@@ -16,7 +16,7 @@
 // One highlight category. Rows are read from the SD card a screenful at a
 // time (the store keeps only a 4-byte offset per entry in RAM). Flashcard
 // categories show a "Practice" button under the list. Tap an entry to read it
-// in full; swipe it left to delete it.
+// in full; hold it to write a note on it or delete it (or swipe it left).
 class HighlightCategoryActivity final : public Activity {
  public:
   HighlightCategoryActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, uint16_t categoryId);
@@ -47,6 +47,8 @@ class HighlightCategoryActivity final : public Activity {
   Rect4 practiceRect() const;
   void activateRow(int row);
   void startPractice();
+  void showEntryMenu(int row);
+  void editNote(size_t entry);
   void moveSelection(int index);
   void drawPracticeButton();
   void renderDetail(int textFont);
@@ -63,6 +65,9 @@ class HighlightCategoryActivity final : public Activity {
   std::array<std::string, WINDOW> windowSubtitles{};
 
   bool detailMode = false;
+  int detailTop = 0;        // pixels of the entry scrolled away
+  bool detailMore = false;  // the entry goes on below the screen
+  bool menuHeld = false;    // Confirm still down from the hold that opened the menu
   HighlightFormat::Entry detailEntry;
 
   int selectedIndex = 0;

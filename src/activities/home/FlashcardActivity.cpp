@@ -84,19 +84,26 @@ void FlashcardActivity::onEnter() {
 }
 
 void FlashcardActivity::startSession() {
-  HighlightStore::loadLevels(categoryId, offsets.size(), levels);
-  order = HighlightFormat::reviewOrder(levels);
-  roundAnswers.assign(order.size(), 0);
-  finished = order.empty();
+  {
+    RenderLock lock(*this);
+    HighlightStore::loadLevels(categoryId, offsets.size(), levels);
+    order = HighlightFormat::reviewOrder(levels);
+    roundAnswers.assign(order.size(), 0);
+    finished = order.empty();
+  }
   showCard(0);
 }
 
 void FlashcardActivity::showCard(const size_t newPosition) {
   if (order.empty()) return;
-  position = std::min(newPosition, order.size() - 1);
-  flipped = false;
-  card = HighlightFormat::Entry{};
-  HighlightStore::readEntry(categoryId, offsets[order[position]], card);
+  {
+    // The last card may still be on its way to the screen.
+    RenderLock lock(*this);
+    position = std::min(newPosition, order.size() - 1);
+    flipped = false;
+    card = HighlightFormat::Entry{};
+    HighlightStore::readEntry(categoryId, offsets[order[position]], card);
+  }
   requestUpdate();
 }
 

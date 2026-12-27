@@ -127,4 +127,42 @@ TEST_F(HighlightStoreTest, NewIdsFollowTheHighest) {
   EXPECT_EQ(HighlightStore::listCategories().size(), 2u);
 }
 
+TEST_F(HighlightStoreTest, NoteIsKeptAndLeavesOtherEntriesAlone) {
+  const int id = HighlightStore::createCategory("Notes", CategoryType::Notes);
+  for (const char* w : {"eins", "zwei", "drei"}) ASSERT_TRUE(HighlightStore::addEntry(id, entry(w)));
+  ASSERT_TRUE(HighlightStore::setNote(id, 1, "Mein\tGedanke\nyes, یادداشت"));
+  std::vector<uint32_t> offsets;
+  std::vector<Entry> all;
+  ASSERT_TRUE(HighlightStore::loadEntryOffsets(id, offsets));
+  ASSERT_TRUE(HighlightStore::readEntries(id, offsets, 0, 9, all));
+  ASSERT_EQ(all.size(), 3u);
+  EXPECT_EQ(all[1].text, "zwei");
+  EXPECT_EQ(all[1].note, "Mein\tGedanke\nyes, یادداشت");
+  EXPECT_EQ(all[0].note + all[2].note, "");
+  ASSERT_TRUE(HighlightStore::setNote(id, 1, ""));
+  ASSERT_TRUE(HighlightStore::readEntry(id, offsets[1], all[1]));
+  EXPECT_EQ(all[1].note, "");
+}
+
+TEST_F(HighlightStoreTest, PowerLossLosesNoCategoryAndNoEntry) {
+  const int id = HighlightStore::createCategory("A", CategoryType::Notes);
+  ASSERT_TRUE(HighlightStore::addEntry(id, entry("eins")));
+  const std::string base = testRoot + "/.crosspoint/highlights/c" + std::to_string(id);
+  // Between the two renames of a rewrite.
+  std::filesystem::rename(base + ".txt", base + ".bak");
+  ASSERT_EQ(HighlightStore::listCategories().size(), 1u);
+  EXPECT_EQ(HighlightStore::listCategories()[0].count, 1u);
+  // In the middle of an append.
+  FILE* f = std::fopen((base + ".txt").c_str(), "ab");
+  std::fputs("half an ent", f);
+  std::fclose(f);
+  ASSERT_TRUE(HighlightStore::addEntry(id, entry("zwei")));
+  std::vector<uint32_t> offsets;
+  ASSERT_TRUE(HighlightStore::loadEntryOffsets(id, offsets));
+  ASSERT_EQ(offsets.size(), 3u);
+  Entry e;
+  ASSERT_TRUE(HighlightStore::readEntry(id, offsets[2], e));
+  EXPECT_EQ(e.text, "zwei");
+}
+
 }  // namespace

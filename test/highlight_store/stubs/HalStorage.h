@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <string>
 #include <utility>
+#include <vector>
 
 #ifndef O_RDONLY
 #define O_RDONLY 0x00
@@ -17,6 +18,9 @@
 #endif
 #ifndef O_CREAT
 #define O_CREAT 0x40
+#endif
+#ifndef O_TRUNC
+#define O_TRUNC 0x200
 #endif
 #ifndef O_APPEND
 #define O_APPEND 0x400
@@ -79,6 +83,13 @@ class HalFile {
     std::fseek(file_, pos, SEEK_SET);
     return static_cast<size_t>(n);
   }
+  size_t position() { return file_ ? static_cast<size_t>(std::ftell(file_)) : 0; }
+  bool seek(size_t offset) { return seekSet(offset); }
+  bool seekCur(long offset) {
+    const size_t target = position() + static_cast<size_t>(offset);
+    return target <= fileSize() && seekSet(target);
+  }
+  bool sync() { return file_ && std::fflush(file_) == 0; }
   bool seekSet(size_t offset) { return file_ && std::fseek(file_, static_cast<long>(offset), SEEK_SET) == 0; }
   int read(void* data, size_t length) { return file_ ? static_cast<int>(std::fread(data, 1, length, file_)) : -1; }
   int read() {
@@ -89,6 +100,8 @@ class HalFile {
   size_t write(const void* data, size_t length) { return file_ ? std::fwrite(data, 1, length, file_) : 0; }
   size_t write(uint8_t b) { return write(&b, 1); }
 };
+
+using FsFile = HalFile;
 
 class TestStorage {
  public:
@@ -110,6 +123,14 @@ class TestStorage {
       mode = "wb";
     }
     return HalFile(full, mode);
+  }
+  bool mkdir(const char* path) { return ensureDirectoryExists(path); }
+  std::vector<std::string> listFiles(const char* path, int maxFiles = 200) {
+    std::vector<std::string> names;
+    for (const auto& entry : std::filesystem::directory_iterator(testRoot + path)) {
+      if (static_cast<int>(names.size()) < maxFiles) names.push_back(entry.path().filename().string());
+    }
+    return names;
   }
   bool exists(const char* path) { return std::filesystem::exists(testRoot + path); }
   bool ensureDirectoryExists(const char* path) {

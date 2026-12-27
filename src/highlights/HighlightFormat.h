@@ -82,28 +82,33 @@ inline bool parseHeader(std::string_view line, CategoryType& type, std::string& 
   return true;
 }
 
-// Entry line: text, meaning, context sentence, source (book), added-at seconds.
+// Entry line: text, meaning, context sentence, source (book), added-at seconds, and since 1.6.0 the
+// reader's own note (only when there is one; older versions skip the extra field).
 struct Entry {
   std::string text;
   std::string meaning;
   std::string context;
   std::string source;
   uint32_t addedAt = 0;
+  std::string note;
 };
 
 inline std::string entryLine(const Entry& e) {
   const std::string added = std::to_string(e.addedAt);
-  return joinFields({e.text, e.meaning, e.context, e.source, added});
+  std::vector<std::string_view> fields{e.text, e.meaning, e.context, e.source, added};
+  if (!e.note.empty()) fields.push_back(e.note);
+  return joinFields(fields);
 }
 
 inline bool parseEntry(std::string_view line, Entry& out) {
   auto f = splitFields(line);
   if (f.empty() || f[0].empty()) return false;
-  f.resize(5);
+  f.resize(6);
   out.text = std::move(f[0]);
   out.meaning = std::move(f[1]);
   out.context = std::move(f[2]);
   out.source = std::move(f[3]);
+  out.note = std::move(f[5]);
   out.addedAt = 0;
   for (const char c : f[4]) {
     if (c < '0' || c > '9') break;

@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
-#include <functional>
+#include <utility>
 
 #include "clippings/ClippingPreview.h"
 
@@ -22,6 +22,9 @@ constexpr uint8_t VERSION = 4;
 constexpr size_t INITIAL_CLIPPING_RESERVE = 4;
 constexpr char CLIPPINGS_DIR[] = "/.crosspoint/clippings";
 constexpr size_t TEXT_COPY_BUFFER_SIZE = 128;
+// Longest note in bytes: 4 per typed character. The notes follow the last record as (record number,
+// length, text), where versions before 1.6.0 stop reading.
+constexpr size_t NOTE_MAX_BYTES = CLIPPING_NOTE_MAX * 4;
 
 struct ClippingFileHeader {
   std::string title;
@@ -34,6 +37,13 @@ struct ClippingFileHeader {
 std::string storeFilePathForBook(const std::string& filePath, const std::string& bookType) {
   const uint32_t crc = uzlib_crc32(filePath.data(), static_cast<unsigned int>(filePath.size()), 0);
   return std::string(CLIPPINGS_DIR) + "/" + bookType + "_" + std::to_string(crc) + ".bin";
+}
+
+// With its backup, which would otherwise bring deleted highlights back.
+void removeStoreFile(const std::string& path) {
+  for (const std::string& file : {path, path + ".bak"}) {
+    if (Storage.exists(file.c_str())) Storage.remove(file.c_str());
+  }
 }
 
 void copyBounded(char* dst, const size_t dstSize, const char* src) {
@@ -103,6 +113,7 @@ bool ClippingStore::loadForBook(const std::string& filePath, const std::string& 
   bookTitle = title;
   bookAuthor = author;
   dirty = false;
+  damaged = false;
   clippings.clear();
   if (clippings.capacity() < INITIAL_CLIPPING_RESERVE) {
     clippings.reserve(INITIAL_CLIPPING_RESERVE);
@@ -110,10 +121,13 @@ bool ClippingStore::loadForBook(const std::string& filePath, const std::string& 
 
   storeFilePath = storeFilePathForBook(filePath, bookType);
   if (!Storage.exists(storeFilePath.c_str())) {
-    return true;
+    // Power lost between the two renames of a save: the previous file is complete.
+    const std::string backupPath = storeFilePath + ".bak";
+    if (!Storage.exists(backupPath.c_str()) || !Storage.rename(backupPath.c_str(), storeFilePath.c_str())) return true;
   }
 
-  return readFromFile();
+  damaged = !readFromFile(storeFilePath, clippings);
+  return !damaged;
 }
 
 void ClippingStore::unload() {
@@ -175,6 +189,15 @@ bool ClippingStore::removeClippingAt(const size_t index) {
     return false;
   }
   return true;
+}
+
+bool ClippingStore::setNote(const size_t index, const std::string& note) {
+  if (index >= clippings.size() || note.size() > NOTE_MAX_BYTES) return false;
+  std::string previous = std::exchange(clippings[index].note, note);
+  dirty = true;
+  if (saveToFile()) return true;
+  clippings[index].note = std::move(previous);
+  return false;
 }
 
 const Clipping* ClippingStore::clippingAt(const size_t index) const {
@@ -257,12 +280,8 @@ bool ClippingStore::saveToFile() {
 void ClippingStore::clearAll() {
   std::vector<Clipping>().swap(clippings);
   dirty = false;
-  if (!storeFilePath.empty() && Storage.exists(storeFilePath.c_str())) {
-    Storage.remove(storeFilePath.c_str());
-  }
+  if (!storeFilePath.empty()) removeStoreFile(storeFilePath);
 }
-
-bool ClippingStore::readFromFile() { return readFromFile(storeFilePath, clippings); }
 
 bool ClippingStore::readFromFile(const std::string& path, std::vector<Clipping>& out) const {
   out.clear();
@@ -359,6 +378,14 @@ bool ClippingStore::readFromFile(const std::string& path, std::vector<Clipping>&
     out.push_back(std::move(clipping));
   }
 
+  uint16_t index = 0;
+  uint16_t length = 0;
+  while (serialization::tryReadPod(f, index) && serialization::tryReadPod(f, length) && index < count &&
+         length <= NOTE_MAX_BYTES) {
+    std::string note(length, '\0');
+    if (f.read(note.data(), length) != length) break;
+    out[index].note = std::move(note);
+  }
   f.close();
   return true;
 }
@@ -456,7 +483,16 @@ bool ClippingStore::writeToFile(const std::string* replacementText, const size_t
     newTextLengths.push_back(textLen);
   }
 
-  if (!f.sync()) {
+  bool notesWritten = true;
+  for (uint16_t i = 0; i < count && notesWritten; ++i) {
+    const std::string& note = clippings[i].note;
+    const uint16_t length = static_cast<uint16_t>(note.size());
+    if (length == 0) continue;
+    notesWritten = serialization::tryWritePod(f, i) && serialization::tryWritePod(f, length) &&
+                   f.write(note.data(), length) == length;
+  }
+
+  if (!notesWritten || !f.sync()) {
     LOG_ERR("CLIP", "Failed to sync clipping file: %s", tmpPath.c_str());
     f.close();
     if (source) source.close();
@@ -479,7 +515,11 @@ bool ClippingStore::writeToFile(const std::string* replacementText, const size_t
     return false;
   }
   if (replacingDestination && Storage.exists(backupPath.c_str())) {
-    Storage.remove(backupPath.c_str());
+    // Keep what could not be read: the new file holds only the readable highlights.
+    if (!damaged || !Storage.rename(backupPath.c_str(), (storeFilePath + ".damaged").c_str())) {
+      Storage.remove(backupPath.c_str());
+    }
+    damaged = false;
   }
   for (uint16_t i = 0; i < count; ++i) {
     clippings[i].textOffset = newTextOffsets[i];
@@ -498,8 +538,9 @@ bool ClippingStore::getAllClippedBooks(std::vector<ClippedBookEntry>& out) {
 
   const auto files = Storage.listFiles(CLIPPINGS_DIR);
   for (const auto& name : files) {
-    ClippingFileHeader header;
     const std::string fullPath = std::string(CLIPPINGS_DIR) + "/" + name.c_str();
+    if (!fullPath.ends_with(".bin") && !fullPath.ends_with(".bak")) continue;
+    ClippingFileHeader header;
     if (!readClippingFileHeader(fullPath, name.c_str(), header)) continue;
     if (header.path.empty() || header.count == 0 || !Storage.exists(header.path.c_str())) continue;
 
@@ -517,10 +558,7 @@ bool ClippingStore::getAllClippedBooks(std::vector<ClippedBookEntry>& out) {
 }
 
 void ClippingStore::deleteForFilePath(const std::string& filePath, const std::string& bookType) {
-  const std::string path = storeFilePathForBook(filePath, bookType);
-  if (Storage.exists(path.c_str())) {
-    Storage.remove(path.c_str());
-  }
+  removeStoreFile(storeFilePathForBook(filePath, bookType));
 }
 
 bool ClippingStore::migrateForFilePath(const std::string& oldFilePath, const std::string& newFilePath,

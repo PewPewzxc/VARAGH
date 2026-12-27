@@ -17,6 +17,7 @@ constexpr const char* INIT_MARKER = "/.crosspoint/highlights/.init";
 void textPath(const uint16_t id, char* out, const size_t size) { snprintf(out, size, "%s/c%u.txt", DIR, id); }
 void levelPath(const uint16_t id, char* out, const size_t size) { snprintf(out, size, "%s/c%u.lvl", DIR, id); }
 void tempPath(char* out, const size_t size) { snprintf(out, size, "%s/tmp.part", DIR); }
+void backupPath(const uint16_t id, char* out, const size_t size) { snprintf(out, size, "%s/c%u.bak", DIR, id); }
 
 // Buffered line reader: SD reads are far cheaper in chunks than per byte.
 class LineReader {
@@ -78,19 +79,21 @@ bool readHeader(const uint16_t id, CategoryInfo& info, const bool countEntries) 
   return true;
 }
 
-bool parseCategoryFileName(const char* name, uint16_t& id) {
+bool parseCategoryFileName(const char* name, uint16_t& id, bool& backup) {
   if (name[0] != 'c') return false;
   unsigned value = 0;
   const char* p = name + 1;
   if (*p < '0' || *p > '9') return false;
   while (*p >= '0' && *p <= '9') value = value * 10 + static_cast<unsigned>(*p++ - '0');
-  if (std::strcmp(p, ".txt") != 0 || value == 0 || value > UINT16_MAX) return false;
+  backup = std::strcmp(p, ".bak") == 0;
+  if ((!backup && std::strcmp(p, ".txt") != 0) || value == 0 || value > UINT16_MAX) return false;
   id = static_cast<uint16_t>(value);
   return true;
 }
 
 std::vector<uint16_t> categoryIds() {
   std::vector<uint16_t> ids;
+  std::vector<uint16_t> backups;
   HalFile dir = Storage.open(DIR);
   if (!dir || !dir.isDirectory()) return ids;
   char name[64];
@@ -101,19 +104,38 @@ std::vector<uint16_t> categoryIds() {
     if (!isDir) entry.getName(name, sizeof(name));
     entry.close();
     uint16_t id = 0;
-    if (!isDir && parseCategoryFileName(name, id) && ids.size() < MAX_CATEGORIES) ids.push_back(id);
+    bool backup = false;
+    if (isDir || !parseCategoryFileName(name, id, backup)) continue;
+    std::vector<uint16_t>& list = backup ? backups : ids;
+    if (list.size() < MAX_CATEGORIES) list.push_back(id);
   }
   dir.close();
+  // Power lost while a category was rewritten: the old file is still there under its second name.
+  for (const uint16_t id : backups) {
+    char path[64];
+    char backup[64];
+    textPath(id, path, sizeof(path));
+    backupPath(id, backup, sizeof(backup));
+    if (std::find(ids.begin(), ids.end(), id) != ids.end()) {
+      Storage.remove(backup);
+    } else if (ids.size() < MAX_CATEGORIES && Storage.rename(backup, path)) {
+      ids.push_back(id);
+    }
+  }
   std::sort(ids.begin(), ids.end());
   return ids;
 }
 
-// Copy `src` to a temp file, letting `keep` drop lines, then replace `src`.
-// Line 0 is the header. Used for the rare rewrite paths (rename, delete).
-template <typename KeepFn>
-bool rewriteLines(const char* src, KeepFn&& keep, const std::string* replacementHeader) {
+// Copy a category to a temp file, letting `edit(lineNumber, line)` change a line or drop it (false),
+// then replace the category. Line 0 is the header, entry i is line i + 1.
+template <typename EditFn>
+bool rewriteLines(const uint16_t id, EditFn&& edit) {
+  char src[64];
   char tmp[64];
+  char backup[64];
+  textPath(id, src, sizeof(src));
   tempPath(tmp, sizeof(tmp));
+  backupPath(id, backup, sizeof(backup));
   HalFile in;
   if (!Storage.openFileForRead("HLS", src, in)) return false;
   HalFile out;
@@ -126,8 +148,7 @@ bool rewriteLines(const char* src, KeepFn&& keep, const std::string* replacement
   size_t lineNo = 0;
   bool ok = true;
   while (ok && reader.next(line, MAX_ENTRY_BYTES)) {
-    if (lineNo == 0 && replacementHeader) line = *replacementHeader;
-    if (lineNo == 0 || keep(lineNo - 1)) ok = writeAll(out, line) && out.write('\n') == 1;
+    if (edit(lineNo, line)) ok = writeAll(out, line) && out.write('\n') == 1;
     ++lineNo;
   }
   in.close();
@@ -137,8 +158,14 @@ bool rewriteLines(const char* src, KeepFn&& keep, const std::string* replacement
     LOG_ERR("HLS", "Rewrite of %s failed", src);
     return false;
   }
-  Storage.remove(src);
-  return Storage.rename(tmp, src);
+  if (Storage.exists(backup)) Storage.remove(backup);
+  if (!Storage.rename(src, backup)) return false;
+  if (!Storage.rename(tmp, src)) {
+    Storage.rename(backup, src);
+    return false;
+  }
+  Storage.remove(backup);
+  return true;
 }
 
 }  // namespace
@@ -188,10 +215,10 @@ int createCategory(const std::string& name, const HighlightFormat::CategoryType 
 bool renameCategory(const uint16_t id, const std::string& name) {
   CategoryInfo info;
   if (!readHeader(id, info, false)) return false;
-  char path[64];
-  textPath(id, path, sizeof(path));
-  const std::string header = HighlightFormat::headerLine(info.type, name);
-  return rewriteLines(path, [](size_t) { return true; }, &header);
+  return rewriteLines(id, [&](const size_t lineNo, std::string& line) {
+    if (lineNo == 0) line = HighlightFormat::headerLine(info.type, name);
+    return true;
+  });
 }
 
 bool deleteCategory(const uint16_t id) {
@@ -206,11 +233,16 @@ bool addEntry(const uint16_t id, const HighlightFormat::Entry& entry) {
   char path[64];
   textPath(id, path, sizeof(path));
   if (!Storage.exists(path)) return false;
-  HalFile file = Storage.open(path, O_WRONLY | O_APPEND);
+  HalFile file = Storage.open(path, O_RDWR);
   if (!file) {
     LOG_ERR("HLS", "Cannot append to %s", path);
     return false;
   }
+  // A line cut off by a power loss must not swallow this one.
+  const size_t size = file.fileSize();
+  char last = '\n';
+  if (size > 0 && (!file.seekSet(size - 1) || file.read(&last, 1) != 1 || !file.seekSet(size))) return false;
+  if (last != '\n' && file.write('\n') != 1) return false;
   const bool ok = writeAll(file, HighlightFormat::entryLine(entry)) && file.write('\n') == 1;
   file.close();
   return ok;
@@ -268,9 +300,7 @@ bool readEntries(const uint16_t id, const std::vector<uint32_t>& offsets, const 
 }
 
 bool deleteEntry(const uint16_t id, const size_t index) {
-  char path[64];
-  textPath(id, path, sizeof(path));
-  if (!rewriteLines(path, [index](const size_t entryIndex) { return entryIndex != index; }, nullptr)) return false;
+  if (!rewriteLines(id, [index](const size_t lineNo, std::string&) { return lineNo != index + 1; })) return false;
 
   // Keep the level file aligned: drop the same byte.
   char lvl[64];
@@ -290,6 +320,17 @@ bool deleteEntry(const uint16_t id, const size_t index) {
   const bool ok = levels.empty() || out.write(levels.data(), levels.size()) == levels.size();
   out.close();
   return ok;
+}
+
+bool setNote(const uint16_t id, const size_t index, const std::string& note) {
+  return rewriteLines(id, [&](const size_t lineNo, std::string& line) {
+    HighlightFormat::Entry entry;
+    if (lineNo == index + 1 && HighlightFormat::parseEntry(line, entry)) {
+      entry.note = note;
+      line = HighlightFormat::entryLine(entry);
+    }
+    return true;
+  });
 }
 
 bool loadLevels(const uint16_t id, const size_t count, std::vector<uint8_t>& levels) {

@@ -57,5 +57,6 @@ class EpubReaderClippingListActivity final : public Activity {
   void openSelectedDetail();
   void rebuildDetailLayoutIfNeeded();
   void showClippingActionMenu(bool ignoreInitialConfirmRelease);
+  void editSelectedNote();
   void renderDetail();
 };
