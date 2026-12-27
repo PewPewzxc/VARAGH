@@ -7,6 +7,7 @@ add_executable(DictLayoutTest
 target_link_libraries(DictLayoutTest PRIVATE
   crosspoint_test_common
   GTest::gtest_main
+  $<TARGET_NAME_IF_EXISTS:expat>
 )
 
 target_include_directories(DictLayoutTest PRIVATE

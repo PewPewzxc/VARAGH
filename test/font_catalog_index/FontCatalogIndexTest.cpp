@@ -13,8 +13,8 @@ static void put(const char* path, const char* text) {
   std::ofstream(testRoot + path) << text;
 }
 int main() {
-  char temp[] = "/tmp/crossink-font-index-XXXXXX";
-  testRoot = mkdtemp(temp);
+  testRoot = (std::filesystem::temp_directory_path() / ("crossink-font-index-" + std::to_string(getpid()))).generic_string();
+  std::filesystem::create_directories(testRoot);
   put("/.fonts/Bitmap/Bitmap_10.cpfont", "bitmap10");
   put("/.fonts/Bitmap/Bitmap_14.cpfont", "bitmap14");
   put("/fonts/Bitmap/Bitmap_22.cpfont", "shadowed");

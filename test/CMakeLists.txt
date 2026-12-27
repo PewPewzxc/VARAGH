@@ -24,6 +24,22 @@ FetchContent_MakeAvailable(googletest)
 
 set(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
 
+# Windows (MinGW) has no expat, zlib, aligned_alloc or sanitizer libraries: use the bundled copies.
+if(MINGW)
+  list(PREPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/mingw)
+  add_compile_options(-include ${CMAKE_CURRENT_SOURCE_DIR}/mingw/aligned_alloc.h)
+  add_library(expat STATIC ${REPO_ROOT}/lib/expat/xmlparse.c ${REPO_ROOT}/lib/expat/xmlrole.c
+    ${REPO_ROOT}/lib/expat/xmltok.c)
+  target_include_directories(expat PUBLIC ${REPO_ROOT}/lib/expat)
+  target_compile_definitions(expat PUBLIC XML_STATIC PRIVATE XML_GE=0 XML_CONTEXT_BYTES=0)
+  add_library(EXPAT::EXPAT ALIAS expat)
+  add_library(zlib_miniz STATIC ${REPO_ROOT}/lib/miniz/third_party/miniz.c)
+  target_include_directories(zlib_miniz PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/mingw)
+  target_link_options(zlib_miniz INTERFACE -Wl,--allow-multiple-definition)  # the firmware compiles its own trimmed miniz
+  add_library(ZLIB::ZLIB ALIAS zlib_miniz)
+  set(SANITIZE OFF CACHE BOOL "" FORCE)
+endif()
+
 add_library(crosspoint_test_common INTERFACE)
 target_include_directories(crosspoint_test_common INTERFACE
   ${REPO_ROOT}
