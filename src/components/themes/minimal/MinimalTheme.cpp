@@ -649,13 +649,13 @@ void MinimalTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, cons
 
   const int pageHeight = renderer.getScreenHeight();
   const int screenWidth = renderer.getScreenWidth();
-  constexpr int buttonWidth = 80;
+  constexpr int buttonWidth = 92;
   constexpr int smallButtonHeight = 15;
   constexpr int buttonHeight = MinimalMetrics::values.buttonHintsHeight;
   constexpr int buttonY = MinimalMetrics::values.buttonHintsHeight;
   constexpr int textYOffset = 7;
-  constexpr int x4ButtonPositions[] = {58, 146, 254, 342};
-  constexpr int x3ButtonPositions[] = {65, 157, 291, 383};
+  constexpr int x4ButtonPositions[] = {40, 136, 252, 348};
+  constexpr int x3ButtonPositions[] = {57, 153, 283, 379};
   const int* buttonPositions = screenWidth > 500 ? x3ButtonPositions : x4ButtonPositions;
   const char* labels[] = {btn1, btn2, btn3, btn4};
   const int selectedIndex = homeButtonHintSelection;
