@@ -45,26 +45,20 @@ TEST_F(BookCacheUtilsTest, ClearsDerivedFilesWhileKeepingReadingState) {
   EXPECT_EQ(fake::directoryEntriesByPath[cachePath], 0u);
 }
 
-TEST_F(BookCacheUtilsTest, RetryRecoversStatsAfterFailedRestore) {
-  fake::failRenameToPath = cachePath + "/stats_v5.bin";
-  ASSERT_FALSE(clearBookCachePreservingUserState("/a.epub"));
-  ASSERT_TRUE(Storage.exists((cachePath + ".upload_preserve_stats_v5.bin").c_str()));
-  ASSERT_TRUE(Storage.exists((cachePath + ".upload_preserve_stats_pending").c_str()));
-
+TEST_F(BookCacheUtilsTest, FailedDeletionIsReportedAndKeepsReadingState) {
+  fake::add(cachePath + "/stats_v5.bin.bak", "older");
+  fake::failRemovePath = cachePath + "/book.bin";
+  EXPECT_FALSE(clearBookCachePreservingUserState("/a.epub"));
+  expectUserStateIntact();
   ASSERT_TRUE(clearBookCachePreservingUserState("/a.epub"));
   expectUserStateIntact();
-  EXPECT_FALSE(Storage.exists((cachePath + ".upload_preserve_stats_v5.bin").c_str()));
-  EXPECT_FALSE(Storage.exists((cachePath + ".upload_preserve_stats_pending").c_str()));
+  EXPECT_TRUE(Storage.exists((cachePath + "/stats_v5.bin.bak").c_str()));
 }
 
-TEST_F(BookCacheUtilsTest, RetryRecoversProgressAfterFailedRestore) {
-  fake::failRenameToPath = cachePath + "/progress.bin";
-  ASSERT_FALSE(clearBookCachePreservingUserState("/a.epub"));
-  ASSERT_TRUE(Storage.exists((cachePath + ".upload_preserve_progress.bin").c_str()));
-
-  ASSERT_TRUE(clearBookCachePreservingUserState("/a.epub"));
-  expectUserStateIntact();
-  EXPECT_FALSE(Storage.exists((cachePath + ".upload_preserve_progress.bin").c_str()));
+TEST_F(BookCacheUtilsTest, ClearingFromSettingsKeepsOnlyStatistics) {
+  ASSERT_TRUE(clearBookCacheDirectoryPreservingStats(cachePath));
+  EXPECT_TRUE(Storage.exists((cachePath + "/stats_v5.bin").c_str()));
+  EXPECT_FALSE(Storage.exists((cachePath + "/progress.bin").c_str()));
 }
 
 TEST_F(BookCacheUtilsTest, BookTrackingDefaultsOnAndGlobalOffTakesPrecedence) {

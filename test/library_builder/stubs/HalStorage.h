@@ -22,6 +22,7 @@ inline int failRead = -1;
 inline int failWrite = -1;
 inline int failRename = -1;
 inline std::string failRenameToPath;
+inline std::string failRemovePath;
 inline int failAlloc = -1;
 inline bool failDirectorySeek = false;
 inline std::string failDirectoryIterationPath;
@@ -55,6 +56,7 @@ inline void reset() {
   failWrite = -1;
   failRename = -1;
   failRenameToPath.clear();
+  failRemovePath.clear();
   failAlloc = -1;
   failDirectorySeek = false;
   failDirectoryIterationPath.clear();
@@ -106,6 +108,7 @@ class HalFile {
   std::string path;
   size_t pos = 0;
   bool iterationFailed_ = false;
+  std::vector<std::string> children;
 
   explicit operator bool() const { return bool(node); }
   bool isOpen() const { return bool(node); }
@@ -123,15 +126,16 @@ class HalFile {
   bool allocationFailed() const { return false; }
   bool iterationFailed() const { return iterationFailed_; }
   HalFile openNextFile() {
-    std::vector<std::string> children;
-    for (const auto& [name, value] : fake::files) {
-      std::string parent = name.substr(0, name.find_last_of('/'));
-      if (parent.empty()) parent = "/";
-      if (name != path && parent == path) children.push_back(name);
-    }
-    const auto extras = fake::extraDirectoryEntries.find(path);
-    if (extras != fake::extraDirectoryEntries.end()) {
-      children.insert(children.end(), extras->second.begin(), extras->second.end());
+    if (children.empty()) {  // listed once, so deleting entries does not move the others
+      for (const auto& [name, value] : fake::files) {
+        std::string parent = name.substr(0, name.find_last_of('/'));
+        if (parent.empty()) parent = "/";
+        if (name != path && parent == path) children.push_back(name);
+      }
+      const auto extras = fake::extraDirectoryEntries.find(path);
+      if (extras != fake::extraDirectoryEntries.end()) {
+        children.insert(children.end(), extras->second.begin(), extras->second.end());
+      }
     }
     if (pos >= children.size()) {
       if (!fake::failDirectoryIterationPath.empty() && path == fake::failDirectoryIterationPath) {
@@ -235,7 +239,13 @@ class HalStorage {
   bool openFileForWrite(const char* module, const std::string& path, HalFile& file) {
     return openFileForWrite(module, path.c_str(), file);
   }
-  bool remove(const char* path) { return fake::files.erase(path) != 0; }
+  bool remove(const char* path) {
+    if (!fake::failRemovePath.empty() && fake::failRemovePath == path) {
+      fake::failRemovePath.clear();
+      return false;
+    }
+    return fake::files.erase(path) != 0;
+  }
   bool removeDir(const char* path) {
     if (!exists(path)) return false;
     const std::string prefix = std::string(path) + "/";
