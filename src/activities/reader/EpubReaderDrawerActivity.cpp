@@ -878,11 +878,16 @@ void EpubReaderDrawerActivity::buildRows(UiApp::ScreenType& screen) {
     fui::SettingRowProps props;
     props.label = rowLabel(row, i);
     props.value = rowValue(row, value, sizeof(value));
+    // A long dictionary or font name must leave room for the row's own name.
+    const std::string shortValue =
+        props.value ? renderer.truncatedText(uiScaleSpec().bodyFontId, props.value, rect.width / 2) : std::string();
+    if (props.value) props.value = shortValue.c_str();
     props.action = ACTION_ROW;
     props.valueId = static_cast<int16_t>(i);
     props.drawChevron = rowInfo(row).opens;
     props.drawPicker = !props.drawChevron && props.value != nullptr;
     props.labelText = theme.bodyText;
+    props.labelText.maxLines = 2;
     props.valueText = theme.bodyText;
     if (buttonDevice) props.minTouchSize = rowHeight;
     setDrawerSelectionStyle(props.styles);
