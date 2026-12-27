@@ -23,6 +23,7 @@
 #include "MappedInputManager.h"
 #include "QuickActions.h"
 #include "ReaderUtils.h"
+#include "ReadingSession.h"
 #include "RecentBooksStore.h"
 #include "XtcReaderChapterSelectionActivity.h"
 #include "XtcReaderMenuActivity.h"
@@ -783,22 +784,10 @@ void XtcReaderActivity::commitReadingStats() {
   if (!xtc) {
     return;
   }
-  if (statsTrackingActive) recordCurrentPageReadingTime("reader_exit");
-  const uint32_t elapsedSecs = sessionReadingSeconds;
-  if (statsTrackingActive && elapsedSecs >= 60) {
-    stats.sessionCount++;
-    globalStats.totalSessions++;
-  }
-  if (statsTrackingActive && elapsedSecs >= 10) {
-    stats.totalReadingSeconds += elapsedSecs;
-    globalStats.totalReadingSeconds += elapsedSecs;
-    if (hasSessionStartLocalDateTime) {
-      stats.recordReadingSpan(sessionStartLocalDateTime, elapsedSecs);
-      globalStats.recordReadingSpan(sessionStartLocalDateTime, elapsedSecs);
-    }
-    if (elapsedSecs >= 120 && !stats.startDateManual && !stats.startDate.isValid() && hasSessionStartLocalDateTime) {
-      stats.startDate = sessionStartLocalDateTime.date;
-    }
+  if (statsTrackingActive) {
+    recordCurrentPageReadingTime("reader_exit");
+    commitReadingSession(stats, globalStats, sessionReadingSeconds,
+                         hasSessionStartLocalDateTime ? &sessionStartLocalDateTime : nullptr);
   }
   if (statsTrackingActive || paceDirty || pendingStatsCommit) {
     if (stats.save(xtc->getCachePath()) && (statsTrackingActive || pendingStatsCommit)) globalStats.save();
@@ -882,9 +871,13 @@ std::unique_ptr<Activity> XtcReaderActivity::createFrontlightReadingStatsActivit
                                               getCurrentBookProgressPercent(), false, 0, globalStats);
 }
 
+void XtcReaderActivity::applyBookStatsEditsFromDisk() {
+  if (xtc) importStatsEdits(stats, BookReadingStats::load(xtc->getCachePath()));
+  importStatsEdits(globalStats, GlobalReadingStats::load());
+}
+
 void XtcReaderActivity::onFrontlightPanelClosed() {
-  globalStats = GlobalReadingStats::load();
-  stats = xtc ? BookReadingStats::load(xtc->getCachePath()) : stats;
+  applyBookStatsEditsFromDisk();
   resumeReadingStatsTimer("frontlight_panel_return");
   requestUpdate();
 }
@@ -925,8 +918,7 @@ void XtcReaderActivity::openReadingStats() {
     return;
   }
   startActivityForResult(std::move(bookStats), [this](const ActivityResult&) {
-    if (xtc) stats = BookReadingStats::load(xtc->getCachePath());
-    globalStats = GlobalReadingStats::load();
+    applyBookStatsEditsFromDisk();
     resumeReadingStatsTimer("book_stats_return");
     requestUpdate();
   });

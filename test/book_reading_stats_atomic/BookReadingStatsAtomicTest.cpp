@@ -1,4 +1,5 @@
 #include <BookReadingStats.h>
+#include <ReadingSession.h>
 #include <HalStorage.h>
 #include <gtest/gtest.h>
 
@@ -127,4 +128,33 @@ TEST_F(BookReadingStatsAtomicTest, FailedFallbackRemovalKeepsCanonicalStats) {
 
   EXPECT_TRUE(Storage.exists(statsPath.c_str()));
   EXPECT_EQ(BookReadingStats::load(CACHE_PATH).totalReadingSeconds, 456U);
+}
+
+TEST(ReadingSession, StatsScreenKeepsTheOpenSessionAndTakesOverEdits) {
+  BookReadingStats live;
+  live.totalReadingSeconds = 500;
+  live.totalPagesTurned = 40;  // 10 of them not on the card yet
+  BookReadingStats saved = live;
+  saved.totalPagesTurned = 30;
+  saved.isCompleted = true;
+  importStatsEdits(live, saved);
+  EXPECT_EQ(live.totalPagesTurned, 40u);
+  EXPECT_TRUE(live.isCompleted);
+
+  importStatsEdits(live, BookReadingStats{});  // reset on the statistics screen
+  EXPECT_EQ(live.totalPagesTurned, 0u);
+  EXPECT_FALSE(live.isCompleted);
+}
+
+TEST(ReadingSession, ShortVisitsAreNotSessions) {
+  BookReadingStats book;
+  GlobalReadingStats global;
+  commitReadingSession(book, global, 9, nullptr);
+  EXPECT_EQ(book.totalReadingSeconds, 0u);
+  commitReadingSession(book, global, 59, nullptr);
+  EXPECT_EQ(book.totalReadingSeconds, 59u);
+  EXPECT_EQ(book.sessionCount, 0);
+  commitReadingSession(book, global, 60, nullptr);
+  EXPECT_EQ(global.totalSessions, 1u);
+  EXPECT_EQ(global.totalReadingSeconds, 119u);
 }
