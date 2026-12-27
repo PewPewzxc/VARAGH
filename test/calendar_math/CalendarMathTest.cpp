@@ -76,3 +76,41 @@ TEST(CalendarMath, PersianDatesInsideTheYear) {
   EXPECT_EQ(calmath::toPersian(Date{2026, 12, 21}), (Date{1405, 9, 30}));
   EXPECT_STREQ(calmath::persianMonthName(7), "Mehr");
 }
+
+// Every day from 1 January 2024 to 2060, one after the other: no day skipped or doubled in either
+// calendar. The Persian leap years are those of the computed spring equinox in Tehran.
+TEST(CalendarMath, EveryDayUntil2060) {
+  constexpr int kPersianLeapYears[] = {1403, 1408, 1412, 1416, 1420, 1424, 1428, 1432, 1436};
+  const auto persianMonthDays = [&](const int year, const int month) {
+    if (month < 12) return month <= 6 ? 31 : 30;
+    for (const int leap : kPersianLeapYears) {
+      if (leap == year) return 30;
+    }
+    return 29;
+  };
+  Date day{2024, 1, 1};
+  Date persian{1402, 10, 11};
+  int weekday = 0;  // a Monday
+  while (day.year <= 2060) {
+    ASSERT_EQ(calmath::weekday(day), weekday);
+    ASSERT_EQ(calmath::toPersian(day), persian) << day.year << "-" << int(day.month) << "-" << int(day.day);
+    weekday = (weekday + 1) % 7;
+    if (++persian.day > persianMonthDays(persian.year, persian.month)) {
+      persian.day = 1;
+      if (++persian.month > 12) {
+        persian.month = 1;
+        ++persian.year;
+      }
+    }
+    Date next = day;
+    if (++next.day > calmath::daysInMonth(day.year, day.month)) {
+      next.day = 1;
+      if (++next.month > 12) {
+        next.month = 1;
+        ++next.year;
+      }
+    }
+    ASSERT_EQ(calmath::addDays(day, 1), next);
+    day = next;
+  }
+}

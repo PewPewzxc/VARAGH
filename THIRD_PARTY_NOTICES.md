@@ -25,6 +25,7 @@ Fetched by PlatformIO at the versions pinned in `platformio.ini`, or vendored in
 | ArduinoJson (Benoit Blanchon) | MIT |
 | QRCode (Richard Moore) | MIT |
 | SdFat (Bill Greiman) | MIT |
+| lowzag, progressive JPEG decoder (`lib/ProgressiveJpeg`), © 2026 Tom (defensiblelogic.com) | MIT |
 | expat, miniz, MiniBidi (`lib/`) | MIT |
 | uzlib (`lib/`) | zlib licence |
 | Lucide icons (inside the SDK); Tabler Icons and Lucide as the models for several of VARAGH's own icon drawings in `src/components/icons` (since 1.3.0, drawn by `scripts/generate_varagh_icons.py`) | ISC, MIT |
