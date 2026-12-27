@@ -16,6 +16,7 @@ const std::string& Epub::getLanguage() const {
 }
 BookMetadataCache::SpineEntry Epub::getSpineItem(int) const { return {}; }
 BookMetadataCache::TocEntry Epub::getTocItem(int) const { return {}; }
+bool Epub::loadChapterCss(const std::string&, const std::string&) const { return true; }
 int Epub::getTocItemsCount() const { return 0; }
 int Epub::getTocIndexForSpineIndex(int) const { return -1; }
 bool Epub::readItemContentsToStream(const std::string&, Print&, size_t, bool) const { return false; }

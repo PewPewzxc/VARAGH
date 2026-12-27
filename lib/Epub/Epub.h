@@ -105,6 +105,8 @@ class Epub {
   bool parseTocNcxFile() const;
   bool parseTocNavFile() const;
   CssParseStatus parseCssFiles(bool forceRebuild = false) const;
+  // Writes the rules of `files` to the cache folder of cssParser. `wholeBook` also lists the files for loadChapterCss.
+  CssParseStatus compileCssFiles(const std::vector<std::string>& files, bool wholeBook) const;
   void discoverCssFilesFromZip();
   void releaseCssFileList();
 
@@ -222,6 +224,8 @@ class Epub {
                                  uint16_t sourceSiblingIndex, int& currentSpineIndex,
                                  uint16_t& currentSiblingIndex) const;
   CssParser* getCssParser() const { return cssParser.get(); }
+  // Loads the rules that apply to one chapter into getCssParser(); htmlPath is its text on the card.
+  bool loadChapterCss(const std::string& htmlPath, const std::string& chapterHref) const;
   int resolveHrefToSpineIndex(const std::string& href, int sourceSpineIndex) const;
 
  private:

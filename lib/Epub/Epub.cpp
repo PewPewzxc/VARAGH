@@ -27,6 +27,7 @@
 #include "Epub/image/OptimizerIndex.h"
 #include "Epub/parsers/ContainerParser.h"
 #include "Epub/parsers/ContentOpfParser.h"
+#include "Epub/parsers/StylesheetLinks.h"
 #include "Epub/parsers/TocNavParser.h"
 #include "Epub/parsers/TocNcxParser.h"
 
@@ -308,6 +309,10 @@ std::string getAdaptiveThumbBmpPathForDimensions(const std::string& cachePath, i
 std::string legacyCachePathForFilePath(const std::string& filepath, const std::string& cacheDir) {
   return cacheDir + "/epub_" + std::to_string(std::hash<std::string>{}(filepath));
 }
+
+constexpr char CHAPTER_CSS_DIR[] = "/css";
+constexpr char CSS_CATALOG_FILE[] = "/files.txt";
+constexpr size_t MAX_CATALOG_FILES = 128;
 
 class CoverImageRefScanner final : public Print {
  public:
@@ -768,10 +773,6 @@ void Epub::releaseCssFileList() {
 }
 
 Epub::CssParseStatus Epub::parseCssFiles(const bool forceRebuild) const {
-  const size_t maxCssFileSize = CssParser::maxSourceBytes();
-  // Minimum heap required before attempting CSS parsing
-  constexpr size_t MIN_HEAP_FOR_CSS_PARSING = 64 * 1024;  // 64KB
-
   // Cache validation is intentionally disk-only here. Hydrating the rules just
   // to inspect the header duplicates the section builder's peak allocation.
   if (!forceRebuild) {
@@ -791,6 +792,14 @@ Epub::CssParseStatus Epub::parseCssFiles(const bool forceRebuild) const {
     }
   }
 
+  return compileCssFiles(cssFiles, true);
+}
+
+Epub::CssParseStatus Epub::compileCssFiles(const std::vector<std::string>& files, const bool wholeBook) const {
+  const size_t maxCssFileSize = CssParser::maxSourceBytes();
+  // Minimum heap required before attempting CSS parsing
+  constexpr size_t MIN_HEAP_FOR_CSS_PARSING = 64 * 1024;  // 64KB
+
   // No cache yet - parse CSS files. If memory runs out partway through, keep
   // the rules already parsed and persist them as a marked partial cache so
   // chapter layout can still use most of the book's stylesheet.
@@ -808,30 +817,30 @@ Epub::CssParseStatus Epub::parseCssFiles(const bool forceRebuild) const {
   std::unique_ptr<ZipFile::EntryIdentity[]> cssIdentities;
   std::unique_ptr<ZipFile::EntryIdentity[]> parsedIdentities;
   size_t parsedIdentityCount = 0;
-  if (cssFiles.size() > 1 && cssFiles.size() <= UINT16_MAX) {
-    cssTargets = makeUniqueNoThrow<ZipFile::EntryTarget[]>(cssFiles.size());
-    cssIdentities = makeUniqueNoThrow<ZipFile::EntryIdentity[]>(cssFiles.size());
-    parsedIdentities = makeUniqueNoThrow<ZipFile::EntryIdentity[]>(cssFiles.size());
+  if (files.size() > 1 && files.size() <= UINT16_MAX) {
+    cssTargets = makeUniqueNoThrow<ZipFile::EntryTarget[]>(files.size());
+    cssIdentities = makeUniqueNoThrow<ZipFile::EntryIdentity[]>(files.size());
+    parsedIdentities = makeUniqueNoThrow<ZipFile::EntryIdentity[]>(files.size());
     if (!cssTargets || !cssIdentities || !parsedIdentities) {
       LOG_ERR("EBP", "Could not allocate CSS duplicate metadata; parsing all stylesheets");
       cssTargets.reset();
       cssIdentities.reset();
       parsedIdentities.reset();
     } else {
-      for (size_t i = 0; i < cssFiles.size(); ++i) {
-        cssTargets[i] = {ZipFile::fnvHash64(cssFiles[i].data(), cssFiles[i].size()),
-                         static_cast<uint16_t>(cssFiles[i].size()), static_cast<uint16_t>(i), cssFiles[i].c_str()};
+      for (size_t i = 0; i < files.size(); ++i) {
+        cssTargets[i] = {ZipFile::fnvHash64(files[i].data(), files[i].size()),
+                         static_cast<uint16_t>(files[i].size()), static_cast<uint16_t>(i), files[i].c_str()};
       }
-      std::sort(cssTargets.get(), cssTargets.get() + cssFiles.size(),
+      std::sort(cssTargets.get(), cssTargets.get() + files.size(),
                 [](const ZipFile::EntryTarget& a, const ZipFile::EntryTarget& b) {
                   return a.hash < b.hash || (a.hash == b.hash && a.len < b.len);
                 });
-      ZipFile(filepath).fillEntryIdentities(cssTargets.get(), cssFiles.size(), cssIdentities.get(), cssFiles.size());
+      ZipFile(filepath).fillEntryIdentities(cssTargets.get(), files.size(), cssIdentities.get(), files.size());
     }
   }
 
-  for (size_t cssFileIndex = 0; cssFileIndex < cssFiles.size(); ++cssFileIndex) {
-    const auto& cssPath = cssFiles[cssFileIndex];
+  for (size_t cssFileIndex = 0; cssFileIndex < files.size(); ++cssFileIndex) {
+    const auto& cssPath = files[cssFileIndex];
     const auto* identity = cssIdentities ? &cssIdentities[cssFileIndex] : nullptr;
     if (identity && identity->found) {
       const auto duplicate = std::find_if(parsedIdentities.get(), parsedIdentities.get() + parsedIdentityCount,
@@ -894,7 +903,7 @@ Epub::CssParseStatus Epub::parseCssFiles(const bool forceRebuild) const {
       failedCssFileIndex = cssFileIndex + 1;
       failedCssPath = cssPath;
       LOG_ERR("EBP", "CSS parsing failed for file %zu/%zu after %zu parsed files: %s", failedCssFileIndex,
-              cssFiles.size(), parsedCssFileCount, cssPath.c_str());
+              files.size(), parsedCssFileCount, cssPath.c_str());
       parsedAllCss = false;
     } else {
       ++parsedCssFileCount;
@@ -930,12 +939,82 @@ Epub::CssParseStatus Epub::parseCssFiles(const bool forceRebuild) const {
   }
 
   LOG_DBG("EBP", "Loaded %zu %s CSS style rules from %zu/%zu files", cssParser->ruleCount(),
-          parsedAllCss ? "complete" : "partial", parsedCssFileCount, cssFiles.size());
+          parsedAllCss ? "complete" : "partial", parsedCssFileCount, files.size());
   if (skippedDuplicateCount > 0) {
     LOG_DBG("EBP", "Skipped %zu byte-identical CSS files", skippedDuplicateCount);
   }
+  if (wholeBook) {
+    const std::string chapterCssDir = cachePath + CHAPTER_CSS_DIR;
+    Storage.removeDir(chapterCssDir.c_str());
+    // An imported sheet is not named in the chapters, so with @import all rules stay together.
+    std::string catalog;
+    size_t distinct = 0;
+    for (size_t i = 0; i < files.size() && files.size() <= MAX_CATALOG_FILES && !cssParser->sawImport(); ++i) {
+      size_t group = i;
+      for (size_t k = 0; k < i && cssIdentities && cssIdentities[i].found && group == i; ++k) {
+        if (cssIdentities[k].found && cssIdentities[k].crc32 == cssIdentities[i].crc32 &&
+            cssIdentities[k].uncompressedSize == cssIdentities[i].uncompressedSize) {
+          group = k;
+        }
+      }
+      if (group == i) ++distinct;
+      catalog += std::to_string(group) + "\t" + files[i] + "\n";
+    }
+    if (distinct > 1 && parsedAllCss) {
+      Storage.mkdir(chapterCssDir.c_str());
+      HalFile out;
+      const std::string path = chapterCssDir + CSS_CATALOG_FILE;
+      if (!Storage.openFileForWrite("EBP", path, out) ||
+          out.write(catalog.data(), catalog.size()) != catalog.size() || !out.close()) {
+        LOG_ERR("EBP", "Could not write the list of style sheets");
+        Storage.remove(path.c_str());
+      }
+    }
+  }
   cssParser->clear();
   return parsedAllCss ? CssParseStatus::Complete : CssParseStatus::Partial;
+}
+
+bool Epub::loadChapterCss(const std::string& htmlPath, const std::string& chapterHref) const {
+  cssParser->clear();
+  cssParser->setCachePath(cachePath);
+
+  std::string catalog;
+  std::vector<std::string> sheets;
+  HalFile file;
+  const std::string chapterCssDir = cachePath + CHAPTER_CSS_DIR;
+  const std::string catalogPath = chapterCssDir + CSS_CATALOG_FILE;
+  if (Storage.exists(catalogPath.c_str()) && Storage.openFileForRead("EBP", catalogPath, file)) {
+    const size_t size = file.size();
+    if (size <= MAX_CATALOG_FILES * 256) {
+      catalog.resize(size);
+      if (file.read(catalog.data(), size) != static_cast<int>(size)) catalog.clear();
+    }
+    file.close();
+    if (!catalog.empty() && Storage.openFileForRead("EBP", htmlPath, file)) {
+      sheets = chapterOnlyStylesheets(readStylesheetLinks(file, chapterHref), catalog);
+      file.close();
+    }
+  }
+  if (!sheets.empty()) {
+    uint64_t hash = 0;
+    for (const auto& sheet : sheets) {
+      hash = (hash ^ ZipFile::fnvHash64(sheet.data(), sheet.size())) * 1099511628211ULL;
+    }
+    char name[18];
+    snprintf(name, sizeof(name), "/%08lx%08lx", static_cast<unsigned long>(hash >> 32),
+             static_cast<unsigned long>(hash & 0xffffffffULL));
+    const std::string dir = chapterCssDir + name;
+    cssParser->setCachePath(dir);
+    if (cssParser->hasCache() && cssParser->loadFromCache()) return true;
+    Storage.mkdir(dir.c_str());
+    if (compileCssFiles(sheets, false) == CssParseStatus::Complete && cssParser->loadFromCache()) return true;
+    LOG_ERR("EBP", "No rules for this chapter alone, using those of the whole book");
+    cssParser->clear();
+    cssParser->deleteCache();
+    cssParser->setCachePath(cachePath);
+  }
+  return cssParser->loadFromCache();
 }
 
 // load in the meta data for the epub file

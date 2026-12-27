@@ -196,12 +196,12 @@ bool unzipHtml(const Epub& epub, GfxRenderer& renderer, const int fontId, const 
   return false;
 }
 
-CssParser* loadSectionCss(Epub& epub) {
+CssParser* loadSectionCss(Epub& epub, const std::string& htmlPath, const std::string& chapterHref) {
   CssParser* const cssParser = epub.getCssParser();
   if (!cssParser) return nullptr;
   const SpeedProfile::Scope profile(SpeedProfile::Css);
   const auto before = MemoryBudget::snapshot();
-  const bool loaded = cssParser->loadFromCache();
+  const bool loaded = epub.loadChapterCss(htmlPath, chapterHref);
   const auto after = MemoryBudget::snapshot();
   LOG_DBG("SCT", "CSS cache load: ok=%u partial=%u rules=%u free=%u->%u maxAlloc=%u->%u", loaded ? 1U : 0U,
           cssParser->isCachePartial() ? 1U : 0U, static_cast<unsigned>(cssParser->ruleCount()), before.freeHeap,
@@ -681,7 +681,7 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
   std::string contentBase = (lastSlash != std::string::npos) ? localPath.substr(0, lastSlash + 1) : "";
   std::string imageBasePath = epub->getCachePath() + "/img_" + std::to_string(spineIndex) + "_";
 
-  CssParser* const cssParser = embeddedStyle ? loadSectionCss(*epub) : nullptr;
+  CssParser* const cssParser = embeddedStyle ? loadSectionCss(*epub, parsePath, localPath) : nullptr;
   auto tocAnchors = buildOptions.isPreview() ? std::vector<std::string>{} : collectTocAnchors(*epub, spineIndex);
 
   ChapterHtmlSlimParser visitor(
@@ -975,7 +975,7 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
   ctx->contentBase = (lastSlash != std::string::npos) ? localPath.substr(0, lastSlash + 1) : "";
   ctx->imageBasePath = epub->getCachePath() + "/img_" + std::to_string(spineIndex) + "_";
 
-  if (embeddedStyle) ctx->cssParser = loadSectionCss(*epub);
+  if (embeddedStyle) ctx->cssParser = loadSectionCss(*epub, ctx->parsePath, localPath);
   auto tocAnchors = buildOptions.isPreview() ? std::vector<std::string>{} : collectTocAnchors(*epub, spineIndex);
 
   BuildContext* ctxPtr = ctx.get();

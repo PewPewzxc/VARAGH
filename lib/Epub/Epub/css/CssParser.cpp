@@ -1039,6 +1039,7 @@ bool CssParser::loadFromStream(FsFile& source) {
 
   bool inAtRule = false;
   int atDepth = 0;
+  std::string atName;
 
   int bodyDepth = 0;
   bool skippingRule = false;
@@ -1047,6 +1048,10 @@ bool CssParser::loadFromStream(FsFile& source) {
 
   auto handleChar = [&](const char c) {
     if (inAtRule) {
+      if (atName.size() < 6) {
+        atName.push_back(static_cast<char>(c | 0x20));
+        if (atName == "import") sawImport_ = true;
+      }
       if (c == '{') {
         ++atDepth;
       } else if (c == '}') {
@@ -1065,6 +1070,7 @@ bool CssParser::loadFromStream(FsFile& source) {
       if (c == '@' && selector.empty()) {
         inAtRule = true;
         atDepth = 0;
+        atName.clear();
         return;
       }
       if (c == '{') {

@@ -56,7 +56,7 @@ class CssParser {
 
   // Bump when CSS cache format or rules change; section caches are invalidated when this changes
   static constexpr uint32_t CSS_CACHE_MAGIC = 0x435843FF;  // bytes: 0xFF, "CXC"
-  static constexpr uint8_t CSS_CACHE_VERSION = 23;  // 22: font-weight/style inherit; 23: text-transform
+  static constexpr uint8_t CSS_CACHE_VERSION = 24;  // 23: text-transform; 24: style sheets per chapter
 
   // Source text is streamed, never loaded as one allocation. PSRAM readers
   // can admit larger publisher stylesheets; rule-count and internal-heap
@@ -68,6 +68,12 @@ class CssParser {
 
   explicit CssParser(std::string cachePath) : cachePath(std::move(cachePath)) {}
   ~CssParser() = default;
+
+  // Folder of the rules to load or save next.
+  void setCachePath(std::string path) { cachePath = std::move(path); }
+
+  // An @import was skipped: which rules a sheet stands for is then unknown.
+  [[nodiscard]] bool sawImport() const { return sawImport_; }
 
   // Non-copyable
   CssParser(const CssParser&) = delete;
@@ -140,6 +146,7 @@ class CssParser {
     cacheIndexLoaded_ = false;
     cachedRuleCount_ = 0;
     cachePartial_ = false;
+    sawImport_ = false;
   }
 
   /**
@@ -233,6 +240,7 @@ class CssParser {
   ParsedRule** parsedRuleBuckets_ = nullptr;
   ParsedRule* parsedRuleHead_ = nullptr;
   size_t psramParsedRuleCount_ = 0;
+  bool sawImport_ = false;
   size_t parsedRuleCount() const { return rulesBySelector_.size() + psramParsedRuleCount_; }
   ParsedRule* findPsramParsedRule(std::string_view selector) const;
   bool addPsramParsedRule(std::string_view selector, const CssStyle& style);
