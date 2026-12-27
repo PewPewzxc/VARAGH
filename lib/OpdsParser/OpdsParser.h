@@ -5,7 +5,12 @@
 #include <cstddef>
 #include <string>
 
-constexpr size_t MAX_OPDS_FEED_ENTRIES = 50;
+// Catalogs send pages of up to about 60 entries (calibre-web). What does not fit is left out.
+#ifdef BOARD_HAS_PSRAM
+constexpr size_t MAX_OPDS_FEED_ENTRIES = 200;
+#else
+constexpr size_t MAX_OPDS_FEED_ENTRIES = 64;
+#endif
 
 /**
  * Type of OPDS entry.
@@ -25,86 +30,6 @@ struct OpdsEntry {
   std::string title;
   std::string author;  // Only for books
   std::string href;    // Navigation URL or epub download URL
-  std::string id;
-};
-
-// Legacy alias for backward compatibility
-using OpdsBook = OpdsEntry;
-
-/**
- * Lightweight read-only view over parsed OPDS entries.
- *
- * This keeps old range-for call sites working without bringing back a
- * heap-growing vector inside the parser.
- */
-class OpdsEntryView {
- public:
-  OpdsEntryView() = default;
-  OpdsEntryView(const OpdsEntry* entries, size_t count) : entries(entries), count(count) {}
-
-  const OpdsEntry* begin() const { return entries; }
-  const OpdsEntry* end() const { return entries ? entries + count : nullptr; }
-  const OpdsEntry* data() const { return entries; }
-  size_t size() const { return count; }
-  bool empty() const { return count == 0; }
-  const OpdsEntry& operator[](size_t index) const { return entries[index]; }
-
- private:
-  const OpdsEntry* entries = nullptr;
-  size_t count = 0;
-};
-
-/**
- * Lightweight read-only view over parsed OPDS book entries.
- */
-class OpdsBookView {
- public:
-  class Iterator {
-   public:
-    Iterator(const OpdsEntry* current, const OpdsEntry* end) : current(current), end(end) { skipNonBooks(); }
-
-    const OpdsEntry& operator*() const { return *current; }
-    const OpdsEntry* operator->() const { return current; }
-    Iterator& operator++() {
-      if (current != end) ++current;
-      skipNonBooks();
-      return *this;
-    }
-    bool operator==(const Iterator& other) const { return current == other.current; }
-    bool operator!=(const Iterator& other) const { return !(*this == other); }
-
-   private:
-    void skipNonBooks() {
-      while (current != end && current->type != OpdsEntryType::BOOK) {
-        ++current;
-      }
-    }
-
-    const OpdsEntry* current = nullptr;
-    const OpdsEntry* end = nullptr;
-  };
-
-  OpdsBookView() = default;
-  OpdsBookView(const OpdsEntry* entries, size_t count) : entries(entries), count(count) {}
-
-  Iterator begin() const { return Iterator(entries, entries ? entries + count : nullptr); }
-  Iterator end() const {
-    const OpdsEntry* endEntry = entries ? entries + count : nullptr;
-    return Iterator(endEntry, endEntry);
-  }
-  bool empty() const { return size() == 0; }
-  size_t size() const {
-    size_t books = 0;
-    for (const auto& entry : *this) {
-      (void)entry;
-      ++books;
-    }
-    return books;
-  }
-
- private:
-  const OpdsEntry* entries = nullptr;
-  size_t count = 0;
 };
 
 /**
@@ -115,7 +40,7 @@ class OpdsBookView {
  *   OpdsEntry entries[MAX_OPDS_FEED_ENTRIES];
  *   OpdsParser parser(entries);
  *   if (parser.parse(xmlData, xmlLength)) {
- *     for (const auto& entry : parser.getEntries()) {
+ *     for (size_t i = 0; i < parser.getEntryCount(); ++i) {
  *       if (entry.type == OpdsEntryType::BOOK) {
  *         // Downloadable book
  *       } else {
@@ -155,8 +80,6 @@ class OpdsParser final : public Print {
     if (!entries || index >= entryCount) return nullptr;
     return &entries[index];
   }
-  OpdsEntryView getEntries() const { return OpdsEntryView(entries, entryCount); }
-  OpdsBookView getBooks() const { return OpdsBookView(entries, entryCount); }
   bool wasTruncated() const { return truncated; }
 
   /**
@@ -191,7 +114,6 @@ class OpdsParser final : public Print {
   bool inTitle = false;
   bool inAuthor = false;
   bool inAuthorName = false;
-  bool inId = false;
 
   bool errorOccured = false;
   OpdsParserError errorReason = OpdsParserError::NONE;

@@ -9,7 +9,6 @@
 namespace {
 constexpr size_t MAX_TITLE_CHARS = 160;
 constexpr size_t MAX_AUTHOR_CHARS = 120;
-constexpr size_t MAX_ID_CHARS = 128;
 constexpr size_t MAX_HREF_CHARS = 768;
 constexpr size_t MAX_SEARCH_TEMPLATE_CHARS = 768;
 constexpr size_t MAX_PAGE_URL_CHARS = 768;
@@ -109,7 +108,7 @@ void OpdsParser::clear() {
   prevPageUrl.clear();
   currentEntry = OpdsEntry{};
   currentText.clear();
-  inEntry = inTitle = inAuthor = inAuthorName = inId = false;
+  inEntry = inTitle = inAuthor = inAuthorName = false;
   errorOccured = !entries || entryCapacity == 0;
   errorReason = errorOccured ? OpdsParserError::NO_ENTRY_BUFFER : OpdsParserError::NONE;
   resetXmlParser();
@@ -191,7 +190,7 @@ void XMLCALL OpdsParser::startElement(void* userData, const XML_Char* name, cons
             self->currentEntry.type = OpdsEntryType::BOOK;
             assignBounded(self->currentEntry.href, href, MAX_HREF_CHARS);
           }
-        } else if (type && strstr(type, "application/atom+xml") != nullptr) {
+        } else if (type && strstr(type, "application/atom+xml") != nullptr && (!rel || strcmp(rel, "search") != 0)) {
           if (self->currentEntry.type != OpdsEntryType::BOOK) {
             self->currentEntry.type = OpdsEntryType::NAVIGATION;
             assignBounded(self->currentEntry.href, href, MAX_HREF_CHARS);
@@ -217,9 +216,6 @@ void XMLCALL OpdsParser::startElement(void* userData, const XML_Char* name, cons
   } else if (self->inAuthor && (strcmp(name, "name") == 0 || strstr(name, ":name") != nullptr)) {
     self->inAuthorName = true;
     self->currentText.clear();
-  } else if (strcmp(name, "id") == 0 || strstr(name, ":id") != nullptr) {
-    self->inId = true;
-    self->currentText.clear();
   }
 }
 
@@ -244,9 +240,6 @@ void XMLCALL OpdsParser::endElement(void* userData, const XML_Char* name) {
     } else if (self->inAuthorName && (strcmp(name, "name") == 0 || strstr(name, ":name") != nullptr)) {
       if (self->currentEntry.author.empty()) self->currentEntry.author = std::move(self->currentText);
       self->inAuthorName = false;
-    } else if (strcmp(name, "id") == 0 || strstr(name, ":id") != nullptr) {
-      if (self->inId) self->currentEntry.id = std::move(self->currentText);
-      self->inId = false;
     }
   }
 }
@@ -257,7 +250,5 @@ void XMLCALL OpdsParser::characterData(void* userData, const XML_Char* s, const 
     appendBounded(self->currentText, s, len, MAX_TITLE_CHARS);
   } else if (self->inAuthorName) {
     appendBounded(self->currentText, s, len, MAX_AUTHOR_CHARS);
-  } else if (self->inId) {
-    appendBounded(self->currentText, s, len, MAX_ID_CHARS);
   }
 }

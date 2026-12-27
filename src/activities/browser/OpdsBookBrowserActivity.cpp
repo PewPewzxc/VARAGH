@@ -27,6 +27,7 @@
 #include "components/icons/listIcons.h"
 #include "fontIds.h"
 #include "network/HttpDownloader.h"
+#include "network/StagedFile.h"
 #include "util/BookCacheUtils.h"
 #include "util/StringUtils.h"
 #include "util/UrlUtils.h"
@@ -34,6 +35,13 @@
 namespace fui = freeink::ui;
 
 namespace {
+// "Failed to fetch feed (HTTP 401)": the number tells a wrong password from a wrong address or a broken server.
+std::string failureText(const char* message, const int httpStatus) {
+  if (httpStatus == 0 || httpStatus == 200) return message;
+  if (httpStatus == 401 || httpStatus == 403) return tr(STR_OPDS_LOGIN_REFUSED);
+  return std::string(message) + " (HTTP " + std::to_string(httpStatus) + ")";
+}
+
 constexpr size_t OPDS_BROWSER_ENTRY_CAPACITY = MAX_OPDS_FEED_ENTRIES + 2;
 constexpr size_t OPDS_DOWNLOAD_BUFFER_SIZE = 2048;
 constexpr fui::ActionId ACTION_ROW = 1;
@@ -481,17 +489,17 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   searchTemplate = "simulator://search?query={searchTerms}";
 
   if (path.empty()) {
-    appendEntry(OpdsEntry{OpdsEntryType::NAVIGATION, "Browse fiction", "", "/fiction", ""});
+    appendEntry(OpdsEntry{OpdsEntryType::NAVIGATION, "Browse fiction", "", "/fiction"});
     appendEntry(OpdsEntry{OpdsEntryType::BOOK, "The Left Hand of Darkness", "Ursula K. Le Guin",
-                          "/books/the-left-hand-of-darkness.epub", ""});
+                          "/books/the-left-hand-of-darkness.epub"});
     appendEntry(
-        OpdsEntry{OpdsEntryType::BOOK, "A Room of One's Own", "Virginia Woolf", "/books/a-room-of-ones-own.epub", ""});
-    appendEntry(OpdsEntry{OpdsEntryType::BOOK, "Frankenstein", "Mary Shelley", "/books/frankenstein.epub", ""});
+        OpdsEntry{OpdsEntryType::BOOK, "A Room of One's Own", "Virginia Woolf", "/books/a-room-of-ones-own.epub"});
+    appendEntry(OpdsEntry{OpdsEntryType::BOOK, "Frankenstein", "Mary Shelley", "/books/frankenstein.epub"});
   } else {
     appendEntry(
-        OpdsEntry{OpdsEntryType::BOOK, "The Dispossessed", "Ursula K. Le Guin", "/books/the-dispossessed.epub", ""});
-    appendEntry(OpdsEntry{OpdsEntryType::BOOK, "Kindred", "Octavia E. Butler", "/books/kindred.epub", ""});
-    appendEntry(OpdsEntry{OpdsEntryType::BOOK, "The Time Machine", "H. G. Wells", "/books/the-time-machine.epub", ""});
+        OpdsEntry{OpdsEntryType::BOOK, "The Dispossessed", "Ursula K. Le Guin", "/books/the-dispossessed.epub"});
+    appendEntry(OpdsEntry{OpdsEntryType::BOOK, "Kindred", "Octavia E. Butler", "/books/kindred.epub"});
+    appendEntry(OpdsEntry{OpdsEntryType::BOOK, "The Time Machine", "H. G. Wells", "/books/the-time-machine.epub"});
   }
 
   selectorIndex = 0;
@@ -520,12 +528,14 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
     HttpDownloader::DownloadOptions downloadOptions;
     downloadOptions.transport = HttpDownloader::Transport::WOLFSSL;
     downloadOptions.authorizationOrigin = authorizationOrigin;
+    int httpStatus = 0;
+    downloadOptions.httpStatus = &httpStatus;
     const auto result = HttpDownloader::streamUrl(
         url, [&stream](const uint8_t* data, const size_t len) { return stream.write(data, len) == len; }, nullptr,
         server.username, server.password, std::move(downloadOptions));
     if (result != HttpDownloader::OK) {
       state = BrowserState::ERROR;
-      errorMessage = tr(STR_FETCH_FEED_FAILED);
+      errorMessage = failureText(tr(STR_FETCH_FEED_FAILED), httpStatus);
       requestUpdate();
       return;
     }
@@ -553,13 +563,13 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
     }
     entries[0] = OpdsEntry{OpdsEntryType::NAVIGATION,
                            std::string(mappedInput.resolveLabel(mappedInput.withPreviousPageArrow(tr(STR_PREV_PAGE)))),
-                           "", prevUrl, ""};
+                           "", prevUrl};
     entryCount++;
   }
   if (!nextUrl.empty() &&
       !appendEntry(OpdsEntry{OpdsEntryType::NAVIGATION,
                              std::string(mappedInput.resolveLabel(mappedInput.withNextPageArrow(tr(STR_NEXT_PAGE)))),
-                             "", nextUrl, ""})) {
+                             "", nextUrl})) {
     LOG_DBG("OPDS", "No room for next-page entry");
   }
 
@@ -682,8 +692,12 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book) {
   int lastRenderedPercent = -1;
   unsigned long lastProgressUpdateMs = 0;
 
-  const auto result = HttpDownloader::downloadToFile(
-      downloadUrl, filename,
+  int httpStatus = 0;
+  downloadOptions.httpStatus = &httpStatus;
+  // A book of the same name stays until the new copy is complete.
+  StagedFile staged("/.crosspoint/opds-download.tmp");
+  auto result = HttpDownloader::downloadToFile(
+      downloadUrl, staged.tempPath(),
       [this, &cancelRequested, &lastRenderedPercent, &lastProgressUpdateMs](const size_t downloaded,
                                                                             const size_t total) {
         downloadProgress = downloaded;
@@ -712,6 +726,7 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book) {
       },
       &cancelRequested, server.username, server.password, downloadOptions);
 
+  if (result == HttpDownloader::OK && !staged.publish(filename.c_str())) result = HttpDownloader::FILE_ERROR;
   if (result == HttpDownloader::OK) {
     clearBookCache(filename);
     state = BrowserState::BROWSING;
@@ -725,7 +740,7 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book) {
     state = BrowserState::BROWSING;
   } else {
     state = BrowserState::ERROR;
-    errorMessage = tr(STR_DOWNLOAD_FAILED);
+    errorMessage = failureText(tr(STR_DOWNLOAD_FAILED), httpStatus);
   }
   requestUpdate();
 }

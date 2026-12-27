@@ -25,3 +25,17 @@ TEST(OpdsParserTest, MultipleAuthorsKeepFirstAuthor) {
   ASSERT_NE(parser.getEntry(0), nullptr);
   EXPECT_EQ(parser.getEntry(0)->author, "Main Author Name");
 }
+
+TEST(OpdsParserTest, SearchLinkInsideAnEntryIsNotItsTarget) {
+  constexpr char feed[] =
+      R"(<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Authors</title>)"
+      R"(<link type="application/atom+xml" href="/authors"/>)"
+      R"(<link rel="search" type="application/atom+xml" href="/search?q={searchTerms}"/></entry></feed>)";
+  OpdsEntry entries[MAX_OPDS_FEED_ENTRIES];
+  OpdsParser parser(entries);
+
+  ASSERT_TRUE(parser.parse(feed, sizeof(feed) - 1));
+  ASSERT_EQ(parser.getEntryCount(), 1u);
+  EXPECT_EQ(parser.getEntry(0)->href, "/authors");
+  EXPECT_EQ(parser.getSearchTemplate(), "/search?q={searchTerms}");
+}

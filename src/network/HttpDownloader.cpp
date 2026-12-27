@@ -31,6 +31,9 @@ constexpr int HTTP_READ_POLL_TIMEOUT_MS = 5000;
 constexpr uint32_t DOWNLOAD_IDLE_TIMEOUT_MS = 30000;
 constexpr size_t DEFAULT_DOWNLOAD_BUFFER_SIZE = 2048;
 constexpr uint8_t MAX_REDIRECTS = 5;
+constexpr size_t MAX_TEXT_RESPONSE_BYTES = 16 * 1024;
+// The kept part is not a beginning of what the server has now: start again without it.
+constexpr int HTTP_RANGE_NOT_SATISFIABLE = 416;
 
 void logNetworkState(const char* phase) {
   LOG_DBG("HTTP", "%s: heap free=%u maxAlloc=%u wifi=%d rssi=%d", phase, ESP.getFreeHeap(), ESP.getMaxAllocHeap(),
@@ -228,6 +231,10 @@ HttpDownloader::DownloadError runGetWolfSsl(const std::string& url, const std::s
     }
 
     const bool isResumeResponse = sink.resumeOffset > 0 && status == 206;
+    if (sink.resumeOffset > 0 && status == HTTP_RANGE_NOT_SATISFIABLE) {
+      sink.rangeIgnored = true;
+      return HttpDownloader::HTTP_ERROR;
+    }
     if (status != 200 && !isResumeResponse) {
       LOG_ERR("HTTP", "Unexpected status: %d", status);
       return HttpDownloader::HTTP_ERROR;
@@ -346,6 +353,11 @@ HttpDownloader::DownloadError runGetDefault(const std::string& url, const std::s
     }
 
     const bool isResumeResponse = sink.resumeOffset > 0 && status == 206;
+    if (sink.resumeOffset > 0 && status == HTTP_RANGE_NOT_SATISFIABLE) {
+      sink.rangeIgnored = true;
+      esp_http_client_cleanup(client);
+      return HttpDownloader::HTTP_ERROR;
+    }
     if (status != 200 && !isResumeResponse) {
       LOG_ERR("HTTP", "Unexpected status: %d", status);
       logNetworkState("Unexpected status");
@@ -363,9 +375,6 @@ HttpDownloader::DownloadError runGetDefault(const std::string& url, const std::s
     const size_t bodyLength = responseLength > 0 ? static_cast<size_t>(responseLength) : 0;
     sink.total = bodyLength > 0 ? sink.resumeOffset + bodyLength : 0;
     sink.downloaded = sink.resumeOffset;
-    if (sink.total > 0) {
-    } else {
-    }
 #ifdef ESP_ERR_HTTP_EAGAIN
     err = esp_http_client_set_timeout_ms(client, readPollMs);
     if (err != ESP_OK) {
@@ -426,8 +435,6 @@ HttpDownloader::DownloadError runGetDefault(const std::string& url, const std::s
 #ifdef ESP_ERR_HTTP_EAGAIN
       lastReadMs = millis();
 #endif
-      if (sink.total > 0 && sink.total <= PROGRESS_UPDATE_BYTES) {
-      }
       progressNotifier.notify(sink.downloaded, false);
       if (sink.total > 0 && sink.downloaded >= sink.total) break;
       delay(0);
@@ -481,6 +488,7 @@ bool HttpDownloader::fetchUrl(const std::string& url, std::string& outContent, c
   return fetchUrl(
       url,
       [&outContent](const uint8_t* data, size_t len) {
+        if (outContent.size() + len > MAX_TEXT_RESPONSE_BYTES) return false;
         outContent.append(reinterpret_cast<const char*>(data), len);
         return true;
       },
@@ -578,14 +586,10 @@ HttpDownloader::DownloadError HttpDownloader::downloadToFile(const std::string& 
     sink.resumeOffset = 0;
     sink.downloaded = 0;
     sink.total = 0;
-    sink.write = [&](const uint8_t* data, size_t len) { return openOutputFile() && file.write(data, len) == len; };
     result = runGet(url, username, password, options.authorizationOrigin, sink, bufferSize, options.transport);
   }
 
-  if (fileOpen) {
-    file.flush();
-    file.close();
-  }
+  if (fileOpen && !file.close() && result == OK) result = FILE_ERROR;
 
   if (result != OK) {
     LOG_ERR("HTTP", "Transfer failed: error=%d downloaded=%zu expected=%zu preservePartial=%d resumePartial=%d",
