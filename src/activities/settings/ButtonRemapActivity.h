@@ -28,6 +28,8 @@ class ButtonRemapActivity final : public Activity {
 
   // Index of the logical role currently awaiting input.
   uint8_t currentStep = 0;
+  enum class ExitAction : uint8_t { None, Save, Reset, Cancel };
+  ExitAction exitAction = ExitAction::None;
   // Temporary mapping from logical role -> hardware button index.
   uint8_t tempMapping[4] = {0xFF, 0xFF, 0xFF, 0xFF};
   // Error banner timing (used when reassigning duplicate buttons).
@@ -46,6 +48,7 @@ class ButtonRemapActivity final : public Activity {
                               const freeink::ui::ListProps& props) const;
   // Commit temporary mapping to settings.
   void applyTempMapping();
+  void resetMapping();
   // Returns false if a hardware button is already assigned to a different role.
   bool validateUnassigned(uint8_t pressedButton);
   // Labels for UI display.

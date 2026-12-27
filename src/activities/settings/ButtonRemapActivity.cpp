@@ -36,6 +36,7 @@ void ButtonRemapActivity::onEnter() {
 
   // Start with all roles unassigned to avoid duplicate blocking.
   currentStep = 0;
+  exitAction = ExitAction::None;
   tempMapping[0] = kUnassigned;
   tempMapping[1] = kUnassigned;
   tempMapping[2] = kUnassigned;
@@ -67,26 +68,22 @@ void ButtonRemapActivity::loop() {
   // - Up: reset mapping to defaults and exit.
   // - Down: cancel without saving.
   if (mappedInput.wasPressed(MappedInputManager::Button::Up)) {
-    // Persist default mapping immediately so the user can recover quickly.
-    if (readerMode) {
-      SETTINGS.readerFrontButtonsEnabled = 0;  // Revert to system mapping
-      SETTINGS.readerFrontButtonBack = CrossPointSettings::FRONT_HW_BACK;
-      SETTINGS.readerFrontButtonConfirm = CrossPointSettings::FRONT_HW_CONFIRM;
-      SETTINGS.readerFrontButtonLeft = CrossPointSettings::FRONT_HW_LEFT;
-      SETTINGS.readerFrontButtonRight = CrossPointSettings::FRONT_HW_RIGHT;
-    } else {
-      SETTINGS.frontButtonBack = CrossPointSettings::FRONT_HW_BACK;
-      SETTINGS.frontButtonConfirm = CrossPointSettings::FRONT_HW_CONFIRM;
-      SETTINGS.frontButtonLeft = CrossPointSettings::FRONT_HW_LEFT;
-      SETTINGS.frontButtonRight = CrossPointSettings::FRONT_HW_RIGHT;
-    }
-    SETTINGS.saveToFile();
-    finish();
-    return;
+    exitAction = ExitAction::Reset;
+  } else if (mappedInput.wasPressed(MappedInputManager::Button::Down)) {
+    exitAction = ExitAction::Cancel;
   }
-
-  if (mappedInput.wasPressed(MappedInputManager::Button::Down)) {
-    // Exit without changing settings.
+  if (exitAction != ExitAction::None) {
+    // Leave only after every button is up: a later release would act in Settings, under the new mapping.
+    using Button = MappedInputManager::Button;
+    for (const auto button : {Button::Back, Button::Confirm, Button::Left, Button::Right, Button::Up, Button::Down}) {
+      if (mappedInput.isPressed(button) || mappedInput.wasReleased(button)) return;
+    }
+    if (exitAction == ExitAction::Reset) {
+      resetMapping();
+    } else if (exitAction == ExitAction::Save) {
+      applyTempMapping();
+    }
+    if (exitAction != ExitAction::Cancel) SETTINGS.saveToFile();
     finish();
     return;
   }
@@ -112,11 +109,7 @@ void ButtonRemapActivity::loop() {
     currentStep++;
 
     if (currentStep >= kRoleCount) {
-      // All roles assigned; save to settings and exit.
-      applyTempMapping();
-      SETTINGS.saveToFile();
-      finish();
-      return;
+      exitAction = ExitAction::Save;  // applied once the last button is released
     }
 
     requestUpdate();
@@ -257,6 +250,21 @@ void ButtonRemapActivity::drawSelectedValueBadge(UiApp::ScreenType& screen, cons
   screen.target().fill(badge, fui::Paint::solid(fui::Color::Black), radius);
   screen.target().text(fui::Rect{static_cast<int16_t>(badge.x + kValueBadgePadding), badge.y, valueWidth, badge.height},
                        value, valueStyle);
+}
+
+void ButtonRemapActivity::resetMapping() {
+  if (readerMode) {
+    SETTINGS.readerFrontButtonsEnabled = 0;  // Revert to system mapping
+    SETTINGS.readerFrontButtonBack = CrossPointSettings::FRONT_HW_BACK;
+    SETTINGS.readerFrontButtonConfirm = CrossPointSettings::FRONT_HW_CONFIRM;
+    SETTINGS.readerFrontButtonLeft = CrossPointSettings::FRONT_HW_LEFT;
+    SETTINGS.readerFrontButtonRight = CrossPointSettings::FRONT_HW_RIGHT;
+  } else {
+    SETTINGS.frontButtonBack = CrossPointSettings::FRONT_HW_BACK;
+    SETTINGS.frontButtonConfirm = CrossPointSettings::FRONT_HW_CONFIRM;
+    SETTINGS.frontButtonLeft = CrossPointSettings::FRONT_HW_LEFT;
+    SETTINGS.frontButtonRight = CrossPointSettings::FRONT_HW_RIGHT;
+  }
 }
 
 void ButtonRemapActivity::applyTempMapping() {
