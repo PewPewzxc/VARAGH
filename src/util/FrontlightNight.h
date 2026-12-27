@@ -23,10 +23,10 @@ bool isNight();
 // Make the night (or day) set live and drive the light with it. Returns true
 // when it switched. The caller persists the settings.
 bool setNight(bool night);
-// Boot, before Frontlight.begin(): pick the set the clock asks for.
+// Boot, before Frontlight.begin(): pick the set, and dark or light pages, the clock asks for.
 void applyAtBoot();
 // Main loop: follows the schedule each time it crosses Night From / Night
-// Until. A switch made with the Control Center button holds until then.
+// Until; so does dark mode, if asked to. A switch made by hand holds until then.
 // Returns true when it switched (the caller persists).
 bool tick();
 

@@ -133,6 +133,7 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "util/Dictionary.h"
 #include "util/DictionaryRegistry.h"
 #include "util/FrontlightNight.h"
+#include "util/LowBattery.h"
 #include "util/FrontlightSchedule.h"
 #include "util/LocalClockOffset.h"
 #include "util/ScreenshotUtil.h"
@@ -1363,6 +1364,7 @@ void setupDisplayAndFonts(const bool seamless, const bool loadReaderResources, c
   display.setFastLink(SETTINGS.fastScreenLink != 0);
 #endif
   renderer.begin();
+  renderer.setFadingFix(SETTINGS.fadingFix);  // the first screens are drawn before loop() runs
   display.setInverted(SETTINGS.screenInverted != 0);
   // FreeInkUI headers need more than 4 KB once the render loop and nested
   // screen builders share the task stack. Some S3 network flows can render a
@@ -1651,12 +1653,13 @@ void setup() {
   // skips the panel-clearing pass and the X3 initial-full-sync arming (see
   // HalDisplay::begin), so the first paint is FAST_REFRESH (~500ms) over the
   // retained frame and input dispatches against a visible UI.
+  bool stateChanged = false;
   if (APP_STATE.quickLockResumePending) {
     // A timeout wake starts an unlocked session. Keep this separate from the
     // persisted short Power-button wake policy used before settings load.
     APP_STATE.quickLockResumePending = false;
     APP_STATE.quickLockRestoreFrontlight = false;
-    APP_STATE.saveToFile();
+    stateChanged = true;
   }
   // A boot-screen folder or an explicitly selected BMP opts a reader into
   // seeing its boot image after a power-button wake as well as a cold boot.
@@ -1676,6 +1679,25 @@ void setup() {
                             : isSilentReboot   ? BootResume::Silent
                             : skipSplashOnWake ? BootResume::SplashlessWake
                                                : BootResume::Splash;
+  if (resume == BootResume::SplashlessWake) {
+    // One-shot flag: re-arm the splash for the next ordinary boot.
+    APP_STATE.showBootScreen = true;
+    stateChanged = true;
+  }
+  // An ordinary start continues where sleep began, unless Back is held. The note of the app or book is
+  // cleared first: one that hangs or crashes on opening leads Home on the next start instead of a loop.
+  const bool mayResume = !recoveryFirmwareMode && !rebootedFromPanic && resume != BootResume::Network &&
+                         resume != BootResume::Silent && !mappedInputManager.isPressed(MappedInputManager::Button::Back);
+  uint8_t resumeApp = 0;
+  std::string resumeBook;
+  if (mayResume && !APP_STATE.lastSleepFromReader && gpio.hasTouch()) {
+    std::swap(resumeApp, APP_STATE.lastSleepApp);
+  } else if (mayResume && APP_STATE.lastSleepFromReader && APP_STATE.readerActivityLoadCount == 0) {
+    std::swap(resumeBook, APP_STATE.openEpubPath);
+    if (!resumeBook.empty()) APP_STATE.readerActivityLoadCount++;
+  }
+  // One save for all of it, before any painting, so a hang there is covered too.
+  if (stateChanged || resumeApp != 0 || !resumeBook.empty()) APP_STATE.saveToFile();
   bool isUc8279X3 = false;
 #ifndef SIMULATOR
   isUc8279X3 = gpio.deviceIsX3() && BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX3Uc8279;
@@ -1700,11 +1722,6 @@ void setup() {
               static_cast<unsigned long>(snapshotTarget), ESP.getFreeHeap(), ESP.getMaxAllocHeap());
       break;
     case BootResume::SplashlessWake:
-      // One-shot flag: re-arm the splash for the next ordinary boot. Save
-      // before any painting so a hang in the blocking paint path can't strand
-      // us in a splashless-with-no-frame loop on the next boot.
-      APP_STATE.showBootScreen = true;
-      APP_STATE.saveToFile();
       if (shouldRestoreSleepFrame && loadSleepFrameBuffer()) {
         if (gpio.deviceIsX3()) {
           // begin() clears the X3 controller RAM. Restore the saved frame as
@@ -1836,19 +1853,9 @@ void setup() {
     } else {
       activityManager.goHome(HomeMenuItem::NONE, homeRefreshMode);
     }
-  } else if (APP_STATE.lastSleepApp != 0 && !APP_STATE.lastSleepFromReader && gpio.hasTouch() &&
-             !mappedInputManager.isPressed(MappedInputManager::Button::Back)) {
-    // VARAGH: sleep began inside an app, so waking returns to it, as it does to
-    // a book. The note is cleared first: an app that cannot be opened leads
-    // Home on the next start instead of being tried again.
-    const uint8_t app = APP_STATE.lastSleepApp;
-    APP_STATE.lastSleepApp = 0;
-    APP_STATE.saveToFile();
-    activityManager.goToApps(app);
-  } else if (APP_STATE.openEpubPath.empty() || !APP_STATE.lastSleepFromReader ||
-             mappedInputManager.isPressed(MappedInputManager::Button::Back) || APP_STATE.readerActivityLoadCount > 0) {
-    // Boot to home screen if no book is open, last sleep was not from reader, back button is held, or reader activity
-    // crashed (indicated by readerActivityLoadCount > 0)
+  } else if (resumeApp != 0) {
+    activityManager.goToApps(resumeApp);
+  } else if (resumeBook.empty()) {
     // On X4, use the first Home paint to clean the retained sleep image.
     const auto homeRefreshMode =
         resume == BootResume::SplashlessWake && shouldClearX4WakeGhosting() && !x4WakeFrameAlreadyCleaned
@@ -1856,12 +1863,7 @@ void setup() {
             : HalDisplay::FAST_REFRESH;
     activityManager.goHome(HomeMenuItem::NONE, homeRefreshMode);
   } else {
-    // Clear app state to avoid getting into a boot loop if the epub doesn't load
-    const auto path = APP_STATE.openEpubPath;
-    APP_STATE.openEpubPath = "";
-    APP_STATE.readerActivityLoadCount++;
-    APP_STATE.saveToFile();
-    activityManager.goToReader(path, false, allowFastInitialReaderRefresh);
+    activityManager.goToReader(resumeBook, false, allowFastInitialReaderRefresh);
   }
 
   if (resume == BootResume::Silent || resume == BootResume::Network) {
@@ -2146,17 +2148,31 @@ void loop() {
 #else
   const bool usbConnected = gpio.isUsbConnectedCached();
 #endif
-  if (usbConnected) {
-    static unsigned long lastBatteryPollTime = 0UL;
-    static uint16_t lastBatteryPercent = 0xFFFF;
-    if (millis() - lastBatteryPollTime >= 60000UL) {
-      lastBatteryPollTime = millis();
-      const uint16_t percent = powerManager.getBatteryPercentage();
-      if (lastBatteryPercent != 0xFFFF && percent != lastBatteryPercent) {
-        activityManager.requestUpdate();
-      }
-      lastBatteryPercent = percent;
+  static unsigned long lastBatteryPollTime = 0UL;
+  static uint16_t lastBatteryPercent = 0xFFFF;
+  static unsigned long batteryPopupTime = 0UL;
+  if (millis() - lastBatteryPollTime >= 60000UL) {
+    lastBatteryPollTime = millis();
+    const uint16_t percent = powerManager.getBatteryPercentage();
+    if (usbConnected && lastBatteryPercent != 0xFFFF && percent != lastBatteryPercent) {
+      activityManager.requestUpdate();
     }
+    lastBatteryPercent = percent;
+    const uint8_t warning = LowBattery::nextWarning(APP_STATE.lowBatteryWarning, percent, usbConnected);
+    if (warning != APP_STATE.lowBatteryWarning) {
+      const bool warn = warning > APP_STATE.lowBatteryWarning;
+      APP_STATE.lowBatteryWarning = warning;
+      APP_STATE.saveToFile();
+      if (warn) {
+        RenderLock lock;
+        GUI.drawPopup(renderer, warning == 1 ? tr(STR_BATTERY_LOW) : tr(STR_BATTERY_ALMOST_EMPTY));
+        batteryPopupTime = millis() | 1;
+      }
+    }
+  }
+  if (batteryPopupTime != 0 && millis() - batteryPopupTime >= 4000UL) {
+    batteryPopupTime = 0;
+    activityManager.requestUpdate();
   }
 
   const unsigned long activityStartTime = millis();
@@ -2165,10 +2181,9 @@ void loop() {
   mappedInputManager.clearInjectedReleases();
   // Wi-Fi switched on from the Control Center lives outside the reader too.
   if (OnlineWifi::manualOn()) OnlineWifi::tick();
-  if (SETTINGS.frontlightNightEnabled != 0 || FrontlightNight::isNight()) {
-    if (FrontlightNight::tick()) {
-      activityManager.persistGlobalSettings();
-    }
+  if (const uint8_t wasDark = SETTINGS.screenInverted; FrontlightNight::tick()) {
+    activityManager.persistGlobalSettings();
+    if (wasDark != SETTINGS.screenInverted) activityManager.requestUpdate();
   }
 #if CROSSINK_APP_CAP_TOUCH
   // A delayed Home event is valid for this activity dispatch only. If an

@@ -189,13 +189,15 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio) const {
 
 uint16_t HalPowerManager::getBatteryPercentage() const {
   static const BatteryMonitor battery;
-  if (BoardConfig::ACTIVE.batteryGauge.gaugeAddr != 0) {
-    const unsigned long now = millis();
-    if (_batteryLastPollMs != 0 && (now - _batteryLastPollMs) < BATTERY_POLL_MS) {
-      return _batteryCachedPercent;
-    }
+  const bool usesGauge = BoardConfig::ACTIVE.batteryGauge.gaugeAddr != 0;
+  const unsigned long now = millis();
+  if (_batteryLastPollMs != 0 && (now - _batteryLastPollMs) < BATTERY_POLL_MS) {
+    return usesGauge ? _batteryCachedPercent : _batteryCachedPercent / 10;
+  }
+  const bool firstReading = _batteryLastPollMs == 0;
+  _batteryLastPollMs = now | 1;
 
-    _batteryLastPollMs = now;
+  if (usesGauge) {
     uint16_t percent = 0;
     if (!battery.readPercentageChecked(percent)) {
       return _batteryCachedPercent;
@@ -204,8 +206,10 @@ uint16_t HalPowerManager::getBatteryPercentage() const {
     return _batteryCachedPercent;
   }
 
-  // smooth the battery %.
-  if (_batteryCachedPercent == 0) {
+  // Smooth the battery %, but start again when the cable goes in or out: charging lifts the voltage at once.
+  const bool usb = gpio.isUsbConnectedCached();
+  if (firstReading || usb != _batteryReadOnUsb) {
+    _batteryReadOnUsb = usb;
     _batteryCachedPercent = 10 * battery.readPercentage();
   } else {
     _batteryCachedPercent = (_batteryCachedPercent * 9 + battery.readPercentage() * 10) / 10;

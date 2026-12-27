@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "FrontlightSchedule.h"
+#include "LowBattery.h"
 
 namespace {
 constexpr uint16_t timeOfDay(const uint8_t hour, const uint8_t minute = 0) {
@@ -111,4 +112,16 @@ TEST(LightSlider, KnobOverhangReachesTheEnds) {
   EXPECT_EQ(travelPermille(897, 300, 64), 1000);  // pixel 268: knob at the end
   EXPECT_EQ(travelPermille(500, 300, 64), 495);   // pixel 149: 117 of 236
   EXPECT_EQ(travelPermille(500, 40, 64), 0);      // no travel: no division by zero
+}
+
+TEST(LowBattery, WarnsOnceAtTenAndOnceAtFivePercent) {
+  using LowBattery::nextWarning;
+  EXPECT_EQ(nextWarning(0, 11, false), 0);
+  EXPECT_EQ(nextWarning(0, 10, false), 1);
+  EXPECT_EQ(nextWarning(1, 12, false), 1);  // a small jump of the reading does not warn again
+  EXPECT_EQ(nextWarning(1, 5, false), 2);
+  EXPECT_EQ(nextWarning(2, 6, false), 2);
+  EXPECT_EQ(nextWarning(2, 6, true), 0);
+  EXPECT_EQ(nextWarning(2, 16, false), 0);
+  EXPECT_EQ(nextWarning(0, 0, false), 0);  // no reading
 }
