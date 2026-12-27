@@ -193,6 +193,7 @@ class ChapterHtmlSlimParser {
   size_t boxScopeCount_ = 0;
   size_t blockStyleCount_ = 0;
   std::array<int, MAX_BLOCK_STYLE_DEPTH> blockStyleDepths_{};  // element depth of each entry
+  std::array<uint16_t, MAX_BLOCK_STYLE_DEPTH> containerWidths_{};  // room for pictures inside each entry
   bool effectiveBold = false;
   bool effectiveItalic = false;
   bool effectiveUnderline = false;

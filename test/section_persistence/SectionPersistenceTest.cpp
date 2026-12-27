@@ -36,8 +36,8 @@ extern bool hyphenationTableMissing;  // SectionPersistenceLinkStubs.cpp
 
 namespace {
 // VARAGH 1.5.0. Previous = CrossInk 1.6.1 (v80), older = VARAGH 1.1.0 (v78).
-constexpr uint8_t kFullVersion = 192;
-constexpr uint8_t kPartialVersion = 0xE3;
+constexpr uint8_t kFullVersion = 193;
+constexpr uint8_t kPartialVersion = 0xE4;
 constexpr uint8_t kPreviousFullVersion = 80;
 constexpr uint8_t kPreviousPartialVersion = 0xC1;
 constexpr uint8_t kOlderFullVersion = 78;

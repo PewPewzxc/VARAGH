@@ -965,13 +965,15 @@ int ParsedText::resolveFirstLineIndent(const bool isFirstLine, const GfxRenderer
   if (!isFirstLine || isContinuation_ || !naturalAlign) {
     return 0;
   }
-  if (blockStyle.textIndentDefined) {
-    if (blockStyle.textIndent < 0 || !extraParagraphSpacing || forceParagraphIndents) {
-      return blockStyle.textIndent;
-    }
-    return 0;
+  if (!blockStyle.textIndentDefined) return 0;
+  if (blockStyle.textIndent < 0) {
+    // Where the margin was capped, the first line hangs back to the edge of the text at most (plus what
+    // the book itself puts further out).
+    const int inset = blockStyle.isRtl ? blockStyle.rightInset() : blockStyle.leftInset();
+    const int removed = blockStyle.isRtl ? blockStyle.cappedRight : blockStyle.cappedLeft;
+    return std::max<int>(blockStyle.textIndent, std::min({0, -inset, blockStyle.textIndent + removed}));
   }
-  return 0;
+  return !extraParagraphSpacing || forceParagraphIndents ? blockStyle.textIndent : 0;
 }
 
 // Consumes data to minimize memory usage

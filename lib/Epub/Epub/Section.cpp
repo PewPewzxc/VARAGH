@@ -59,11 +59,12 @@ constexpr uint32_t SECTION_CACHE_MAGIC = 0x535843FF;  // bytes: 0xFF, "CXS"
 // 190: Persian Focus Reading bolds every word start (joined across the cut) and keeps half-space words whole.
 // 191: no line break between a dash and closing punctuation or inside a number; text-transform.
 // 192: titles stay with their text and are not hyphenated, link targets on the right page, inherited block styles.
-constexpr uint8_t SECTION_FILE_VERSION = 192;
+// 193: style sheets per chapter, hanging indents at capped margins, pictures follow the width of their block.
+constexpr uint8_t SECTION_FILE_VERSION = 193;
 // Suspended incremental build: valid pages plus LUTs and a parse-watermark trailer.
 // Change this with layout or payload changes so stale partial pages cannot resume
 // under a different layout contract.
-constexpr uint8_t SECTION_FILE_PARTIAL_VERSION = 0xE3;  // must differ from 182 (0xB6)
+constexpr uint8_t SECTION_FILE_PARTIAL_VERSION = 0xE4;  // must differ from 182 (0xB6)
 constexpr uint32_t HEADER_SIZE =
     sizeof(SECTION_CACHE_MAGIC) + sizeof(uint8_t) + sizeof(int) + sizeof(float) + sizeof(bool) + sizeof(bool) +
     sizeof(uint8_t) + sizeof(uint16_t) + sizeof(uint16_t) + sizeof(bool) + sizeof(bool) + sizeof(uint8_t) +

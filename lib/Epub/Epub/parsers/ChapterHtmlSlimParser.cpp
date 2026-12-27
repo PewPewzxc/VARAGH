@@ -392,6 +392,14 @@ BlockStyle ChapterHtmlSlimParser::pushBlockStyle(BlockStyle ownStyle, const CssS
   const auto accumulated =
       blockStyleBuf_[blockStyleCount_ - 1].getCombinedBlockStyle(ownStyle, BlockStyle::CombineAxis::Horizontal);
   if (blockStyleCount_ < MAX_BLOCK_STYLE_DEPTH) {
+    const int parentWidth = containerWidths_[blockStyleCount_ - 1];
+    int width = std::max(1, parentWidth - std::max<int>(0, ownStyle.totalHorizontalInset()));
+    if (embeddedStyle && !isLightMode() && cssStyle.hasImageWidth()) {
+      const float emSize = static_cast<float>(renderer.getFontAscenderSize(fontId));
+      const float wanted = cssStyle.imageWidth.toPixels(emSize, static_cast<float>(parentWidth));
+      if (wanted >= 1.0f && wanted < static_cast<float>(width)) width = static_cast<int>(wanted + 0.5f);
+    }
+    containerWidths_[blockStyleCount_] = static_cast<uint16_t>(width);
     blockStyleDepths_[blockStyleCount_] = depth;
     blockStyleBuf_[blockStyleCount_++] = accumulated;
   } else {
@@ -2427,11 +2435,11 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
                 }
                 const bool hasCssHeight = imgStyle.hasImageHeight();
                 const bool hasCssWidth = imgStyle.hasImageWidth();
-                int containerWidth = self->viewportWidth;
+                int containerWidth = self->containerWidths_[self->blockStyleCount_ - 1];
                 if (self->currentTextBlock) {
                   const int inset = self->currentTextBlock->getBlockStyle().totalHorizontalInset();
                   if (inset > 0 && inset < self->viewportWidth) {
-                    containerWidth = self->viewportWidth - inset;
+                    containerWidth = std::min(containerWidth, self->viewportWidth - inset);
                   }
                 }
 
@@ -2521,7 +2529,7 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
                 // centered, page-breaking placement below.
                 const bool inlineImage =
                     self->currentTextBlock && self->tableDepth == 0 && !self->inRuby && displayWidth > 0 &&
-                    displayHeight > 0 && displayWidth < containerWidth &&
+                    displayHeight > 0 && displayWidth < containerWidth && displayHeight <= self->viewportHeight / 2 &&
                     (displayInlineImage || (imgStyle.hasDisplay() && imgStyle.display == CssDisplay::Inline) ||
                      displayHeight <= self->effectiveLineHeight() * 2) &&
                     !displayBlockImage && !(imgStyle.hasDisplay() && imgStyle.display == CssDisplay::Block);
@@ -3630,6 +3638,7 @@ bool ChapterHtmlSlimParser::beginParse() {
   }
   inlineStyleCount_ = 0;
   blockStyleCount_ = 0;
+  containerWidths_[0] = viewportWidth;
   blockStyleBuf_[blockStyleCount_++] = rootBlockStyle;
 
   auto paragraphAlignmentBlockStyle = BlockStyle();

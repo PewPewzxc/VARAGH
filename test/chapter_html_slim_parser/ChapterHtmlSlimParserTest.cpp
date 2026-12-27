@@ -41,6 +41,7 @@ class ChapterHtmlSlimParserTest : public ::testing::TestWithParam<const char*> {
     parser.inlineStyleBuf_ = inlineStyles.data();
     parser.blockStyleBuf_ = blockStyles.data();
     parser.blockStyleCount_ = 1;
+    parser.containerWidths_[0] = parser.viewportWidth;
   }
 };
 
@@ -615,3 +616,50 @@ TEST_F(ChapterPagesTest, InvisibleMarksInTextKeepThePositionCount) {
 }
 
 }  // namespace
+
+TEST_F(ChapterPagesTest, HangingIndentStaysInsideTheTextWhenTheMarginIsCapped) {
+  // The reader caps margins at 2em, here 24 pixels. Line starts of the first two lines.
+  renderer.textAdvancePerChar = 8;
+  const auto lineStarts = [&](const char* outer, const char* own) {
+    parser.currentPage.reset();
+    open("div", "style", outer);
+    open("p", "style", own);
+    for (int i = 0; i < 120; ++i) text("words ");
+    close("p");
+    close("div");
+    parser.makePages();
+    std::vector<int> starts;
+    for (const auto& element : parser.currentPage->elements) {
+      if (element->getTag() != TAG_PageLine) continue;
+      starts.push_back(element->xPos + static_cast<const PageLine&>(*element).getBlock()->wordXpos(0));
+    }
+    starts.resize(2, -999);
+    return std::make_pair(starts[0], starts[1]);
+  };
+  EXPECT_EQ(lineStarts("margin-left: 4em", "text-indent: -4em"), std::make_pair(0, 24));
+  EXPECT_EQ(lineStarts("margin-left: 0", "margin-left: 5em; text-indent: -3em"), std::make_pair(0, 24));
+  EXPECT_EQ(lineStarts("margin-left: 4em", "text-indent: -5em"), std::make_pair(-12, 24));
+  EXPECT_EQ(lineStarts("margin-left: 2em", "text-indent: -1em"), std::make_pair(12, 24));
+}
+
+TEST_F(ChapterPagesTest, PictureWidthFollowsTheBlockAroundIt) {
+  epub.optimizerImageAvailable = true;
+  epub.optimizerImageWidth = 800;
+  epub.optimizerImageHeight = 400;
+  open("div", "style", "width: 50%");
+  open("p");
+  open("img", "src", "ornament.jpg");
+  close("img");
+  close("p");
+  close("div");
+  open("img", "src", "wide.jpg");
+  close("img");
+
+  std::vector<int> widths;
+  for (const auto& element : parser.currentPage->elements) {
+    if (element->getTag() == TAG_PageImage) {
+      widths.push_back(static_cast<const PageImage&>(*element).getImageBlock().getWidth());
+    }
+  }
+  EXPECT_EQ(widths, (std::vector<int>{240, 480}));
+}

@@ -329,12 +329,13 @@ class CoverImageRefScanner final : public Print {
 
  private:
   static constexpr size_t kMaxImageRefLen = 512;
-  static constexpr const char* kXlinkPattern = "xlink:href=\"";
-  static constexpr const char* kSrcPattern = "src=\"";
+  static constexpr const char* kHrefPattern = "href=";  // also ends xlink:href=
+  static constexpr const char* kSrcPattern = "src=";
 
-  size_t xlinkMatched = 0;
+  size_t hrefMatched = 0;
   size_t srcMatched = 0;
   bool collecting = false;
+  char quote = '\0';
   std::string candidate;
 
   static bool isSupportedImageRef(const std::string& ref) {
@@ -344,20 +345,16 @@ class CoverImageRefScanner final : public Print {
 
   void consume(const char c) {
     if (collecting) {
-      if (c == '"') {
-        if (isSupportedImageRef(candidate)) {
-          imageRef = candidate;
-        }
-        candidate.clear();
+      if (!quote) {
+        quote = c;
+        collecting = c == '"' || c == '\'';
+      } else if (c == quote) {
+        candidate.resize(std::min(candidate.size(), candidate.find_first_of("?#")));
+        if (isSupportedImageRef(candidate)) imageRef = candidate;
         collecting = false;
-        xlinkMatched = 0;
-        srcMatched = 0;
-        return;
-      }
-      if (candidate.size() < kMaxImageRefLen) {
+      } else if (candidate.size() < kMaxImageRefLen) {
         candidate.push_back(c);
       } else {
-        candidate.clear();
         collecting = false;
       }
       return;
@@ -370,11 +367,13 @@ class CoverImageRefScanner final : public Print {
       return c == pattern[0] ? size_t{1} : size_t{0};
     };
 
-    xlinkMatched = advance(kXlinkPattern, xlinkMatched);
+    hrefMatched = advance(kHrefPattern, hrefMatched);
     srcMatched = advance(kSrcPattern, srcMatched);
 
-    if (kXlinkPattern[xlinkMatched] == '\0' || kSrcPattern[srcMatched] == '\0') {
+    if (kHrefPattern[hrefMatched] == '\0' || kSrcPattern[srcMatched] == '\0') {
+      hrefMatched = srcMatched = 0;
       collecting = true;
+      quote = '\0';
       candidate.clear();
     }
   }
@@ -641,20 +640,21 @@ bool Epub::parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata, const 
 
   bookMetadata.coverItemHref = opfParser.coverItemHref;
 
-  // Guide-based cover fallback: if no cover found via metadata/properties,
-  // try extracting the image reference from the guide's cover page XHTML
-  if (bookMetadata.coverItemHref.empty() && !opfParser.guideCoverPageHref.empty()) {
-    LOG_DBG("EBP", "No cover from metadata, trying guide cover page: %s", opfParser.guideCoverPageHref.c_str());
-    CoverImageRefScanner scanner;
-    if (readItemContentsToStream(opfParser.guideCoverPageHref, scanner, 512) && !scanner.imageRef.empty()) {
-      std::string coverPageBase;
-      const auto lastSlash = opfParser.guideCoverPageHref.rfind('/');
-      if (lastSlash != std::string::npos) {
-        coverPageBase = opfParser.guideCoverPageHref.substr(0, lastSlash + 1);
-      }
-      bookMetadata.coverItemHref =
-          FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(coverPageBase + scanner.imageRef));
-      LOG_DBG("EBP", "Found cover image from guide: %s", bookMetadata.coverItemHref.c_str());
+  // Covers are made from JPG, PNG and GIF. When the book names an SVG, take the picture inside it; without
+  // one, or without any cover, the picture on the cover page of the guide.
+  const bool svgCover = FsHelpers::checkFileExtension(bookMetadata.coverItemHref, ".svg");
+  if (svgCover || bookMetadata.coverItemHref.empty()) {
+    for (const std::string& page : {svgCover ? bookMetadata.coverItemHref : std::string{}, opfParser.guideCoverPageHref}) {
+      if (page.empty()) continue;
+      CoverImageRefScanner scanner;
+      if (!readItemContentsToStream(page, scanner, 512) || scanner.imageRef.empty()) continue;
+      const std::string image = FsHelpers::normalisePath(page.substr(0, page.rfind('/') + 1) +
+                                                         FsHelpers::decodeUriEscapes(scanner.imageRef));
+      size_t size = 0;
+      if (!getItemSize(image, &size)) continue;
+      LOG_DBG("EBP", "Found cover image in %s: %s", page.c_str(), image.c_str());
+      bookMetadata.coverItemHref = image;
+      break;
     }
   }
 
