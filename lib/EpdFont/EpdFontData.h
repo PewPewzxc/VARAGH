@@ -266,7 +266,7 @@ constexpr bool isSpaceFallback(uint32_t cp) {
          (cp >= 0x2060 && cp <= 0x2063) || cp == 0x205F || cp == 0x3000;
 }
 constexpr uint32_t aliasCodepoint(uint32_t cp) {
-  // Capital sharp s is in no built-in font: draw the small one rather than a box.
+  // Many fonts from the card lack the capital sharp s: draw the small one rather than a box.
   if (cp == 0x1E9E) return 0x00DF;
   return cp == MODIFIER_LETTER_TURNED_COMMA ? LEFT_SINGLE_QUOTATION_MARK : cp;
 }

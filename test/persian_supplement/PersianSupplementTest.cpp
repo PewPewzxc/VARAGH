@@ -1,4 +1,9 @@
 #include <EpdFontFamily.h>
+#include <builtinFonts/inter_10_bold.h>
+#include <builtinFonts/inter_10_regular.h>
+#include <builtinFonts/inter_12_bold.h>
+#include <builtinFonts/inter_12_regular.h>
+#include <builtinFonts/inter_8_regular.h>
 #include <builtinFonts/lexenddeca_14_bold.h>
 #include <builtinFonts/lexenddeca_14_regular.h>
 #include <builtinFonts/vazirmatn_persian_14_bold.h>
@@ -40,4 +45,18 @@ TEST(PersianSupplement, BoldTextUsesTheBoldPersianFont) {
     EXPECT_EQ(withBoldPersian.getGlyph(cp, EpdFontFamily::REGULAR), persian.getGlyph(cp)) << std::hex << cp;
   }
   EXPECT_TRUE(withBoldPersian.drawsCodepoint(0x062E, EpdFontFamily::BOLD));
+}
+
+// Book titles in menus: the hamza of ۀ, tashdid and the vowel marks were missing there.
+TEST(PersianSupplement, MenuFontsHaveTheMarksAndTheCapitalSharpS) {
+  for (const auto* data : {&inter_8_regular, &inter_10_regular, &inter_10_bold, &inter_12_regular, &inter_12_bold}) {
+    const EpdFont font(data);
+    for (const uint32_t cp : {0x064Bu, 0x0650u, 0x0651u, 0x0654u, 0x0670u}) {
+      ASSERT_TRUE(font.getGlyph(cp)) << std::hex << cp;
+      EXPECT_EQ(font.getGlyph(cp)->advanceX, 0) << std::hex << cp;
+    }
+    EXPECT_GT(font.getGlyph(0x1E9E)->width, font.getGlyph(0x00DF)->width);
+  }
+  EXPECT_GT(latin.getGlyph(0x1E9E)->width, 0);
+  EXPECT_NE(latin.getGlyph(0x1E9E), latin.getGlyph(0x00DF));
 }
