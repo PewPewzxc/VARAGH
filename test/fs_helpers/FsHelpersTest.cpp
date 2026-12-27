@@ -1,9 +1,12 @@
 #include <gtest/gtest.h>
 
 #include <cstdio>
+#include <cstring>
 #include <string>
+#include <vector>
 
 #include "FsHelpers.h"
+#include "NaturalSort.h"
 
 namespace {
 
@@ -67,6 +70,20 @@ TEST(FsHelpersTest, FirmwareRootItems) {
   EXPECT_TRUE(FsHelpers::isFirmwareRootItem("/Dictionaries"));
   EXPECT_FALSE(FsHelpers::isFirmwareRootItem("/books/crash_report.txt"));
   EXPECT_FALSE(FsHelpers::isFirmwareRootItem("/fonts and type.epub"));
+}
+
+TEST(NaturalSort, PersianAndGermanAlphabet) {
+  std::vector<std::string> names = {"یاد", "گل", "Zebra", "بهار", "Bär 10", "کتاب", "وطن", "Bar", "پدر", "Bär 9", "همت", "ژاله", "تار"};
+  FsHelpers::sortFileList(names);
+  const std::vector<std::string> expected = {"Bar", "Bär 9", "Bär 10", "Zebra", "بهار", "پدر", "تار", "ژاله", "کتاب", "گل", "وطن", "همت", "یاد"};
+  EXPECT_EQ(names, expected);
+  // The stored key of large folders gives the same order.
+  for (size_t i = 1; i < names.size(); i++) {
+    uint8_t a[27]{}, b[27]{};
+    FsHelpers::naturalSortKey(names[i - 1].c_str(), a, sizeof(a));
+    FsHelpers::naturalSortKey(names[i].c_str(), b, sizeof(b));
+    EXPECT_LE(memcmp(a, b, sizeof(a)), 0) << names[i];
+  }
 }
 
 }  // namespace

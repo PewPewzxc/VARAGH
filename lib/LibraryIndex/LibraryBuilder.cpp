@@ -4,6 +4,7 @@
 #include <BufferedFile.h>
 #include <Epub.h>
 #include <FsHelpers.h>
+#include <PersianOrder.h>
 #include <HalStorage.h>
 #include <Logging.h>
 #include <Memory.h>
@@ -971,7 +972,8 @@ bool emitIndex(const char* folderStagePath, WalkState& st, const uint16_t* order
           break;
       }
 
-      const std::string key = authorLen == 0 ? std::string() : surnameKey(std::string_view(author, authorLen));
+      std::string key = authorLen == 0 ? std::string() : surnameKey(std::string_view(author, authorLen));
+      toPersianOrder(key);
       if (key.empty()) {
         // 0xFF outranks every folded byte, so unknown authors stay at the end.
         memset(authorSort[i].key, 0xFF, sizeof(authorSort[i].key));
@@ -992,7 +994,8 @@ bool emitIndex(const char* folderStagePath, WalkState& st, const uint16_t* order
         if (authorLen > 0 && !readStageAt(static_cast<uint64_t>(src) * STAGE_STRIDE + offsetof(StagedEntry, author),
                                           author, std::min<size_t>(authorLen, sizeof(author))))
           return false;
-        const std::string key = authorLen == 0 ? std::string() : surnameKey(std::string_view(author, authorLen));
+        std::string key = authorLen == 0 ? std::string() : surnameKey(std::string_view(author, authorLen));
+        toPersianOrder(key);
         if (key.empty()) {
           memset(segment, 0xFF, sizeof(SortKey::key));
         } else {
@@ -1136,6 +1139,7 @@ bool emitIndex(const char* folderStagePath, WalkState& st, const uint16_t* order
                                         author, std::min<size_t>(authorLen, sizeof(author))))
         return false;
       foldInto(std::string_view(author, authorLen), foldedAuthor);
+      toPersianOrder(foldedAuthor);
       if (foldedAuthor.empty()) {
         memset(segment, 0xFF, sizeof(SortKey::key));
       } else {
@@ -1181,6 +1185,7 @@ bool emitIndex(const char* folderStagePath, WalkState& st, const uint16_t* order
       }
       if (length > 0 && !readStageAt(base + textOffset, value, length)) return false;
       foldInto(std::string_view(value, length), foldedMetadata);
+      toPersianOrder(foldedMetadata);
       if (foldedMetadata.empty()) {
         memset(segment, 0xFF, sizeof(SortKey::key));
       } else {
@@ -1569,18 +1574,23 @@ static bool rebuildLibraryIndex(const char* rootPath, BuildStats& stats, const b
           Storage.remove(folderStagePath.c_str());
           return false;
         }
+        std::string title(r.fold, std::min<size_t>(r.foldLen, sizeof(r.fold)));
+        toPersianOrder(title);
         memset(keys[i].key, 0, sizeof(keys[i].key));
-        memcpy(keys[i].key, r.fold, std::min<size_t>(r.foldLen, sizeof(keys[i].key)));
+        memcpy(keys[i].key, title.data(), std::min(title.size(), sizeof(keys[i].key)));
         keys[i].ordinal = i;
       }
       const auto loadTitleSegment = [&stage](const uint16_t ordinal, const size_t offset, char* key) {
         const uint64_t position = static_cast<uint64_t>(ordinal) * STAGE_STRIDE + offsetof(StagedEntry, record) +
-                                  offsetof(ClixRecord, fold) + offset;
-        if (!stage.seekSet(position) || stage.read(reinterpret_cast<uint8_t*>(key), sizeof(SortKey::key)) !=
-                                            static_cast<int>(sizeof(SortKey::key))) {
+                                  offsetof(ClixRecord, fold);
+        std::string title(CLIX_FOLD_BYTES, '\0');
+        if (!stage.seekSet(position) ||
+            stage.read(reinterpret_cast<uint8_t*>(title.data()), title.size()) != static_cast<int>(title.size())) {
           LOG_ERR("LIBIDX", "title sort: staged fold read failed at %u", static_cast<unsigned>(position));
           return false;
         }
+        toPersianOrder(title);
+        memcpy(key, title.data() + offset, sizeof(SortKey::key));
         return true;
       };
       delay(1);

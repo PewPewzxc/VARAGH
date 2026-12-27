@@ -740,6 +740,19 @@ TEST_F(LibraryBuilderTest, SortsPastTheFirstTwelveTitleAndSurnameBytes) {
   EXPECT_EQ(pathAt(index, SortOrder::AuthorAsc, 1), "/a.epub");
 }
 
+TEST_F(LibraryBuilderTest, PersianTitlesFollowThePersianAlphabet) {
+  fake::add("/c.epub");
+  bookMetadata["/a.epub"].title = "همای";
+  bookMetadata["/b.epub"].title = "گلستان";
+  bookMetadata["/c.epub"].title = "پنجره";
+  initial();
+  LibraryIndexFile index;
+  ASSERT_TRUE(index.open(INDEX));
+  EXPECT_EQ(pathAt(index, SortOrder::TitleAsc, 0), "/c.epub");
+  EXPECT_EQ(pathAt(index, SortOrder::TitleAsc, 1), "/b.epub");
+  EXPECT_EQ(pathAt(index, SortOrder::TitleAsc, 2), "/a.epub");
+}
+
 TEST_F(LibraryBuilderTest, FirstNameAndLastNameAuthorOrdersDiffer) {
   fake::add("/c.epub");
   bookMetadata["/a.epub"].author = "Zoe Adams";

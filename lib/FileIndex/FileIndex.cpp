@@ -14,7 +14,7 @@ namespace {
 constexpr const char* INDEX_ROOT = "/.crosspoint";
 constexpr const char* INDEX_DIR = "/.crosspoint/fileindex";
 constexpr char MAGIC[4] = {'C', 'P', 'F', 'I'};
-constexpr uint8_t INDEX_VERSION = 1;
+constexpr uint8_t INDEX_VERSION = 2;
 constexpr size_t CHUNK_ENTRIES = 64;
 constexpr size_t NAME_BUF_SIZE = FileIndex::MAX_NAME + 1;
 constexpr uint8_t SECTION_DIR = 1;
