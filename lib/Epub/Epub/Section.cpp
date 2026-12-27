@@ -59,8 +59,9 @@ constexpr uint32_t SECTION_CACHE_MAGIC = 0x535843FF;  // bytes: 0xFF, "CXS"
 // 190: Persian Focus Reading bolds every word start (joined across the cut) and keeps half-space words whole.
 // 191: no line break between a dash and closing punctuation or inside a number; text-transform.
 // 192: titles stay with their text and are not hyphenated, link targets on the right page, inherited block styles.
-// 193: style sheets per chapter, hanging indents at capped margins, pictures follow the width of their block.
-constexpr uint8_t SECTION_FILE_VERSION = 193;
+// 194: style sheets per chapter, hanging indents at capped margins, pictures follow the width of their block
+// (193 = 0xC1 marks a partial cache of CrossInk 1.6.1).
+constexpr uint8_t SECTION_FILE_VERSION = 194;
 // Suspended incremental build: valid pages plus LUTs and a parse-watermark trailer.
 // Change this with layout or payload changes so stale partial pages cannot resume
 // under a different layout contract.
