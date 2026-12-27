@@ -112,6 +112,8 @@ class DictionaryLookupController {
   bool hasFailureFeedback() const { return state == LookupState::NotFound || state == LookupState::ReadError; }
   const char* getFailureMessage() const;
   bool dismissFailureForDictionarySwitch();
+  // Lets the reader pick another dictionary and looks the same word up in it.
+  void openDictionarySwitch();
   // No overlay needs it any more; kept while DictionaryDefinitionActivity still asks.
   bool requiresBackgroundRedrawAfterOverlay() const { return false; }
   bool consumeFullScreenChildDisturbance() {

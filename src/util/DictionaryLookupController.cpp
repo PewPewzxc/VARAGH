@@ -11,7 +11,9 @@
 
 #include "network/OnlineDictionary.h"
 #include "../activities/Activity.h"
+#include "../activities/network/OnlineDictionaryActivity.h"
 #include "../activities/reader/DictionarySuggestionsActivity.h"
+#include "../activities/settings/DictionarySelectActivity.h"
 #include "CrossPointSettings.h"
 #include "DictionaryLookupWorker.h"
 #include "MappedInputManager.h"
@@ -436,6 +438,43 @@ void DictionaryLookupController::lookupOrPopup(const std::string& rawWord, const
   } else {
     startLookup(cleaned);
   }
+}
+
+void DictionaryLookupController::openDictionarySwitch() {
+  auto picker = makeUniqueNoThrow<DictionarySelectActivity>(renderer, mappedInput, cachePath, true, true);
+  if (!picker) {
+    LOG_ERR("DICT", "OOM: DictionarySelectActivity");
+    return;
+  }
+
+  owner.startActivityForResult(std::move(picker), [this](const ActivityResult& result) {
+    if (result.isCancelled) {
+      owner.requestUpdate();
+      return;
+    }
+    const auto* selection = std::get_if<FilePathResult>(&result.data);
+    if (!selection) {
+      LOG_ERR("DICT", "Dictionary switch returned no path");
+      owner.requestUpdate();
+      return;
+    }
+    if (selection->path == OnlineDictionary::kSwitchPath) {
+      // A word already fetched is read from the card; otherwise the device
+      // is now on its way into the Wi-Fi boot.
+      const std::string saved =
+          OnlineDictionaryActivity::begin(renderer, mappedInput, lookupWord, cachePath);
+      if (saved.empty()) {
+        owner.requestUpdate();
+        return;
+      }
+      Dictionary::setLookupDictPathOverride(saved.c_str());
+      startLookup(onlinedict::normalizeWord(lookupWord), false);
+      return;
+    }
+    Dictionary::setLookupDictPathOverride(selection->path.c_str());
+    Dictionary::rememberSelectedDictPath(selection->path.c_str(), cachePath.c_str());
+    startLookup(lookupWord, false);
+  });
 }
 
 void DictionaryLookupController::showMemoryErrorAndReset() {

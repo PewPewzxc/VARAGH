@@ -19,7 +19,6 @@
 #include <type_traits>
 
 #include "../network/OnlineDictionaryActivity.h"
-#include "../settings/DictionarySelectActivity.h"
 #include "ClipSelectionPaging.h"
 #include "CrossPointSettings.h"
 #include "DictionaryDefinitionActivity.h"
@@ -1328,7 +1327,10 @@ void DictionaryWordSelectActivity::openAddTo(const std::string& text, const size
     if (HighlightStore::addEntry(categoryId, entry)) {
       if (known) {
         const std::string notice = std::string(tr(STR_ADDED_TO)) + " " + category.name;
-        GUI.drawPopup(renderer, notice.c_str());
+        {
+          RenderLock lock(*this);
+          GUI.drawPopup(renderer, notice.c_str());
+        }
         delay(900);
       }
     } else {
@@ -1340,41 +1342,8 @@ void DictionaryWordSelectActivity::openAddTo(const std::string& text, const size
 }
 
 void DictionaryWordSelectActivity::openDictionarySwitch() {
-  auto picker = makeUniqueNoThrow<DictionarySelectActivity>(renderer, mappedInput, cachePath, true, true);
-  if (!picker) {
-    LOG_ERR("DICT", "OOM: DictionarySelectActivity");
-    return;
-  }
-
-  startActivityForResult(std::move(picker), [this](const ActivityResult& result) {
-    forceFullRepaintOnNextRender();
-    if (result.isCancelled) {
-      requestUpdate();
-      return;
-    }
-    const auto* selection = std::get_if<FilePathResult>(&result.data);
-    if (!selection) {
-      LOG_ERR("DICT", "Dictionary switch returned no path");
-      requestUpdate();
-      return;
-    }
-    if (selection->path == OnlineDictionary::kSwitchPath) {
-      // A word already fetched is read from the card; otherwise the device
-      // is now on its way into the Wi-Fi boot.
-      const std::string saved =
-          OnlineDictionaryActivity::begin(renderer, mappedInput, controller.getLookupWord(), cachePath);
-      if (saved.empty()) {
-        requestUpdate();
-        return;
-      }
-      Dictionary::setLookupDictPathOverride(saved.c_str());
-      controller.startLookup(onlinedict::normalizeWord(controller.getLookupWord()), false);
-      return;
-    }
-    Dictionary::setLookupDictPathOverride(selection->path.c_str());
-    Dictionary::rememberSelectedDictPath(selection->path.c_str(), cachePath.c_str());
-    controller.startLookup(controller.getLookupWord(), false);
-  });
+  forceFullRepaintOnNextRender();
+  controller.openDictionarySwitch();
 }
 
 void DictionaryWordSelectActivity::loop() {
@@ -1469,6 +1438,11 @@ void DictionaryWordSelectActivity::loop() {
         break;
       case DictionaryLookupController::LookupEvent::Cancelled:
         flashcardCategoryForLookup_ = UINT16_MAX;
+        // A selection that failed to go on to the next page left no page to return to.
+        if (!page) {
+          DictUtils::cancelAndFinish(*this);
+          break;
+        }
         resetCrossPageSelection();
         forceFullRepaintOnNextRender();
         requestUpdate();
@@ -1665,6 +1639,7 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
     return;
   }
 
+  if (!page) return;
   if (page->hasImages()) {
     GfxRenderer::FrameBufferLoan loan(renderer);
     page->prepareImageCaches();

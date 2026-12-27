@@ -60,13 +60,14 @@ std::vector<LookupHistory::Entry> LookupHistory::readRecent(const std::string& p
     lineLen = 0;
   };
 
-  while (file.available()) {
-    const int byte = file.read();
-    if (byte < 0) break;
-    if (byte == '\n' || byte == '\r') {
-      retainLine();
-    } else if (lineLen < static_cast<int>(sizeof(lineBuf)) - 1) {
-      lineBuf[lineLen++] = static_cast<char>(byte);
+  char chunk[256];
+  for (int count; (count = file.read(chunk, sizeof(chunk))) > 0;) {
+    for (int i = 0; i < count; ++i) {
+      if (chunk[i] == '\n' || chunk[i] == '\r') {
+        retainLine();
+      } else if (lineLen < static_cast<int>(sizeof(lineBuf)) - 1) {
+        lineBuf[lineLen++] = chunk[i];
+      }
     }
   }
   retainLine();

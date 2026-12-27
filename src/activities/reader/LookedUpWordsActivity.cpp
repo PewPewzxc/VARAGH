@@ -122,6 +122,7 @@ void LookedUpWordsActivity::buildHistoryScreen(UiApp::ScreenType& screen) {
 
 void LookedUpWordsActivity::onExit() {
   controller.onExit();
+  Dictionary::clearLookupDictPathOverride();
   Activity::onExit();
 }
 
@@ -182,7 +183,11 @@ void LookedUpWordsActivity::loop() {
         });
         break;
       }
+      case DictionaryLookupController::LookupEvent::SwitchDictionary:
+        controller.openDictionarySwitch();
+        break;
       case DictionaryLookupController::LookupEvent::NotFoundDismissedBack:
+        Dictionary::clearLookupDictPathOverride();
         reloadEntries();
         requestUpdate();
         break;

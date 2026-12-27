@@ -641,7 +641,7 @@ void ClipSelectionActivity::drawHighlights() {
 }
 
 int ClipSelectionActivity::lineEndForward(const int orderIdx) const {
-  const int total = static_cast<int>(readingOrder.size());
+  const int total = static_cast<int>(readingOrderSize);
   const auto& words = wordStore.words;
   const WordRef& current = words[readingOrder[orderIdx]];
   for (int i = orderIdx + 1; i < total; ++i) {

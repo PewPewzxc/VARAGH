@@ -192,7 +192,7 @@ class DictionaryWordSelectActivity final : public Activity {
   struct SelectionMark {
     int16_t left, top, right;
   };
-  static constexpr int kMaxSelectionMarks = 8;
+  static constexpr int kMaxSelectionMarks = 48;  // one per line: more than fit on a page
   SelectionMark selectionMarks_[kMaxSelectionMarks]{};
   uint8_t selectionMarkCount_ = 0;
   void rememberSelection();
