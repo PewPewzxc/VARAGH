@@ -3,12 +3,15 @@
 #include <I18n.h>
 
 #include <algorithm>
+#include <atomic>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "GfxRenderer.h"
 #include "MappedInputManager.h"
+#include "activities/RenderLock.h"
 #include "components/TouchActionButtons.h"
 #include "components/UIScale.h"
 #include "components/UIThemeTokens.h"
@@ -29,56 +32,19 @@ class OptionPopup {
 
   void show(StrId titleId, const StrId* optionIds, int optionCount, int currentIndex, std::function<void(int)> onSelect,
             Note note = Note()) {
-    title = I18N.get(titleId);
-    ownedStrings.resize(optionCount);
-    for (int i = 0; i < optionCount; i++) {
-      ownedStrings[i] = I18N.get(optionIds[i]);
-    }
-    onSelectCallback = std::move(onSelect);
-    popupNote = note;
-    prepareStandardShow();
-    activate(currentIndex);
+    std::vector<std::string> options;
+    for (int i = 0; i < optionCount; i++) options.emplace_back(I18N.get(optionIds[i]));
+    show(I18N.get(titleId), options, currentIndex, std::move(onSelect), note);
   }
 
   void show(const char* titleStr, const char* const* options, int optionCount, int currentIndex,
             std::function<void(int)> onSelect, Note note = Note()) {
-    title = titleStr;
-    ownedStrings.resize(optionCount);
-    for (int i = 0; i < optionCount; i++) {
-      ownedStrings[i] = options[i];
-    }
-    onSelectCallback = std::move(onSelect);
-    popupNote = note;
-    prepareStandardShow();
-    activate(currentIndex);
+    show(titleStr, std::vector<std::string>(options, options + optionCount), currentIndex, std::move(onSelect), note);
   }
 
   void show(StrId titleId, const std::vector<std::string>& options, int currentIndex, std::function<void(int)> onSelect,
             Note note = Note()) {
-    title = I18N.get(titleId);
-    ownedStrings = options;
-    onSelectCallback = std::move(onSelect);
-    popupNote = note;
-    prepareStandardShow();
-    activate(currentIndex);
-  }
-
-  void showConfirmed(StrId titleId, const std::vector<std::string>& options, int currentIndex,
-                     std::function<void(int)> onActivate, std::function<void()> onSave,
-                     std::function<void()> onCancel) {
-    title = I18N.get(titleId);
-    ownedStrings = options;
-    onSelectCallback = std::move(onActivate);
-    onSaveCallback = std::move(onSave);
-    onCancelCallback = std::move(onCancel);
-    primaryOptionIndex = -1;
-    popupNote = Note();
-    confirmationMode = true;
-    dividerAfterOption = -1;
-    actionMenu = false;
-    icons.clear();
-    switches.clear();
-    activate(currentIndex);
+    show(I18N.get(titleId), options, currentIndex, std::move(onSelect), note);
   }
 
   void setCancelCallback(std::function<void()> onCancel) { onCancelCallback = std::move(onCancel); }
@@ -90,35 +56,37 @@ class OptionPopup {
     if (disabledOptions.size() != ownedStrings.size()) disabledOptions.assign(ownedStrings.size(), false);
     selectedIndex = firstEnabledIndex(selectedIndex, 1);
     firstOptionIndex = -1;
-    layoutValid = false;
+    invalidateLayout();
   }
 
   // Confirmation-style option lists can mark one option as the primary action
   // without changing the appearance of ordinary option selectors.
   void setPrimaryOptionIndex(const int index) {
     primaryOptionIndex = index;
-    layoutValid = false;
+    invalidateLayout();
   }
 
   void setDividerAfterOption(const int index) { dividerAfterOption = index; }
 
   void show(const char* titleStr, const std::vector<std::string>& options, int currentIndex,
             std::function<void(int)> onSelect, Note note = Note()) {
+    waitForFrame();
     title = titleStr;
     ownedStrings = options;
     onSelectCallback = std::move(onSelect);
     popupNote = note;
-    prepareStandardShow();
+    onCancelCallback = nullptr;
+    primaryOptionIndex = -1;
+    dividerAfterOption = -1;
+    actionMenu = false;
+    icons.clear();
+    switches.clear();
     activate(currentIndex);
   }
 
   // Dismiss on the press edge and suppress its matching release, so an
   // activity revealed beneath a popup cannot receive the same tap.
   void setDismissOnOutsideTouchDown(bool enabled) { dismissOnOutsideTouchDown = enabled; }
-
-  // Actions that repaint synchronously can suppress the redundant update queued
-  // after their selection callback returns.
-  void skipPostSelectionUpdate() { skipPostSelectionUpdate_ = true; }
 
   bool handleInput(MappedInputManager& input, const std::function<void()>& requestUpdate) {
     if (!active) return false;
@@ -132,54 +100,31 @@ class OptionPopup {
     int ty = 0;
     if (input.wasScreenTouchDown(tx, ty)) {
       touchDownOptionIndex = -1;
-      touchDownTarget = TouchTarget::None;
-      const auto& hitLayout = getLayout(input.getRenderer());
+      if (!layoutShown()) return true;
+      const auto& hitLayout = layout;
       for (int i = 0; i < static_cast<int>(hitLayout.rows.size()); i++) {
         if (contains(hitLayout.rows[i], tx, ty)) {
           const int optionIndex = hitLayout.first + i;
           if (isDisabled(optionIndex)) break;
           touchDownOptionIndex = optionIndex;
-          touchDownTarget = TouchTarget::Option;
           break;
         }
       }
-      if (confirmationMode && contains(hitLayout.cancel, tx, ty)) {
-        touchDownTarget = TouchTarget::Cancel;
-        return true;
-      }
-      if (confirmationMode && contains(hitLayout.save, tx, ty)) {
-        touchDownTarget = TouchTarget::Save;
-        return true;
-      }
       if (dismissOnOutsideTouchDown && !contains(hitLayout.sheet, tx, ty)) {
         input.suppressCurrentTouchContact();
-        cancel(input, requestUpdate, false);
+        cancel(requestUpdate);
         return true;
-      }
-      if (confirmationMode && !contains(hitLayout.sheet, tx, ty)) {
-        touchDownTarget = TouchTarget::Outside;
       }
       return true;
     }
 
     if (input.wasScreenTapped(tx, ty)) {
-      const auto& hitLayout = getLayout(input.getRenderer());
-      if (touchDownTarget == TouchTarget::Cancel && contains(hitLayout.cancel, tx, ty)) {
-        cancel(input, requestUpdate, false);
-        return true;
-      }
-      if (touchDownTarget == TouchTarget::Save && contains(hitLayout.save, tx, ty)) {
-        confirm(input, requestUpdate, false);
-        return true;
-      }
-      if (touchDownTarget == TouchTarget::Outside && !contains(hitLayout.sheet, tx, ty)) {
-        cancel(input, requestUpdate, false);
-        return true;
-      }
-      if (touchDownTarget == TouchTarget::Option && touchDownOptionIndex >= 0) {
+      if (!layoutShown()) return true;
+      const auto& hitLayout = layout;
+      if (touchDownOptionIndex >= 0) {
         selectedIndex = touchDownOptionIndex;
         touchDownOptionIndex = -1;
-        selectTouchOption(input, requestUpdate);
+        select(input, requestUpdate, false);
         return true;
       }
       for (int i = 0; i < static_cast<int>(hitLayout.rows.size()); i++) {
@@ -187,65 +132,49 @@ class OptionPopup {
           const int optionIndex = hitLayout.first + i;
           if (!isDisabled(optionIndex)) {
             selectedIndex = optionIndex;
-            selectTouchOption(input, requestUpdate);
+            select(input, requestUpdate, false);
           }
           return true;
         }
       }
       // Taps on the dialog chrome (title, padding) keep the popup open; taps outside dismiss it
       if (contains(hitLayout.sheet, tx, ty)) return true;
-      cancel(input, requestUpdate, false);
+      cancel(requestUpdate);
       return true;
     }
 
     const auto swipe = input.wasSwipe();
     if (swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Down) {
-      const auto& hitLayout = getLayout(input.getRenderer());
-      const int visibleCount = static_cast<int>(hitLayout.rows.size());
-      if (visibleCount < count) {
+      const int visibleCount = shownRows;
+      if (visibleCount > 0 && visibleCount < count) {
         const int delta = swipe == MappedInputManager::SwipeDir::Up ? visibleCount : -visibleCount;
-        const int next = std::clamp(hitLayout.first + delta, 0, count - visibleCount);
-        if (next != firstOptionIndex) {
+        const int top = firstOptionIndex < 0 ? shownFirst.load() : firstOptionIndex.load();
+        const int next = std::clamp(top + delta, 0, count - visibleCount);
+        if (next != top) {
           firstOptionIndex = next;
-          layoutValid = false;
+          invalidateLayout();
           requestUpdate();
         }
       }
       touchDownOptionIndex = -1;
-      touchDownTarget = TouchTarget::None;
       return true;
     }
 
-    const auto& buttonLayout = getLayout(input.getRenderer());
-    const int visibleCount = static_cast<int>(buttonLayout.rows.size());
+    const int visibleCount = std::max(1, shownRows.load());
     const auto movePrevious = [&](const bool page) {
-      if (confirmationMode && footerFocused) {
-        footerFocused = false;
-        selectedIndex = count - 1;
-      } else if (confirmationMode && selectedIndex == 0) {
-        footerFocused = true;
-      } else {
-        const int next = page ? ButtonNavigator::previousPageIndex(selectedIndex, count, visibleCount)
-                              : ButtonNavigator::previousIndex(selectedIndex, count);
-        selectedIndex = firstEnabledIndex(next, -1);
-      }
-      followSelection(visibleCount, count);
-      layoutValid = false;
+      const int next = page ? ButtonNavigator::previousPageIndex(selectedIndex, count, visibleCount)
+                            : ButtonNavigator::previousIndex(selectedIndex, count);
+      selectedIndex = firstEnabledIndex(next, -1);
+      followSelection(count);
+      invalidateLayout();
       requestUpdate();
     };
     const auto moveNext = [&](const bool page) {
-      if (confirmationMode && footerFocused) {
-        footerFocused = false;
-        selectedIndex = 0;
-      } else if (confirmationMode && selectedIndex == count - 1) {
-        footerFocused = true;
-      } else {
-        const int next = page ? ButtonNavigator::nextPageIndex(selectedIndex, count, visibleCount)
-                              : ButtonNavigator::nextIndex(selectedIndex, count);
-        selectedIndex = firstEnabledIndex(next, 1);
-      }
-      followSelection(visibleCount, count);
-      layoutValid = false;
+      const int next = page ? ButtonNavigator::nextPageIndex(selectedIndex, count, visibleCount)
+                            : ButtonNavigator::nextIndex(selectedIndex, count);
+      selectedIndex = firstEnabledIndex(next, 1);
+      followSelection(count);
+      invalidateLayout();
       requestUpdate();
     };
     buttonNavigator.onPreviousRelease([&movePrevious] { movePrevious(false); });
@@ -254,51 +183,54 @@ class OptionPopup {
     buttonNavigator.onNextContinuous([&moveNext] { moveNext(true); });
 
     if (input.wasPressed(MappedInputManager::Button::Confirm)) {
-      if (confirmationMode && !footerFocused) {
-        activateSelection(input, requestUpdate, true);
-      } else if (confirmationMode) {
-        confirm(input, requestUpdate, true);
-      } else {
-        save(input, requestUpdate, true);
-      }
+      select(input, requestUpdate, true);
       return true;
     } else if (input.wasReleased(MappedInputManager::Button::Back)) {
       // Consume the release that closes the popup so a reader does not also
       // treat it as its Back-to-Home action on the following frame.
-      cancel(input, requestUpdate, false);
+      cancel(requestUpdate);
       return true;
     }
     return true;
   }
 
   bool processRender(GfxRenderer& renderer, const MappedInputManager& input) const {
-    if (!active) return false;
+    drawing = true;
+    if (!active) {
+      drawing = false;
+      return false;
+    }
     const auto popupLabels = input.mapLabels(
-        confirmationMode ? MappedInputManager::Label(tr(STR_CANCEL)) : input.withBackArrow(tr(STR_BACK)),
-        confirmationMode && footerFocused ? tr(STR_SAVE) : tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
+        input.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
     GUI.drawButtonHints(renderer, popupLabels.btn1, popupLabels.btn2, popupLabels.btn3, popupLabels.btn4, true);
     render(renderer);
     renderer.displayBuffer();
     return true;
   }
 
+  // Render task, or a caller that holds the render lock.
   void render(const GfxRenderer& renderer) const {
-    if (!active) return;
+    drawing = true;
+    if (active) drawSheet(renderer);
+    drawing = false;
+  }
+
+ private:
+  void drawSheet(const GfxRenderer& renderer) const {
     const auto& sheet = getLayout(renderer);
     OptionSheetState state;
     // The grey row is only for buttons; a finger needs no cursor.
     state.focused = freeink::ui::focusRowsVisible() ? selectedIndex : -1;
-    state.current = actionMenu || confirmationMode || primaryOptionIndex >= 0 ? -1 : currentOption;
+    state.current = actionMenu || primaryOptionIndex >= 0 ? -1 : currentOption;
     state.primary = primaryOptionIndex;
     state.dividerAfter = dividerAfterOption;
-    state.saveFocused = footerFocused;
     state.disabled = &disabledOptions;
     state.icons = &icons;
     state.switches = &switches;
-    state.cancelLabel = tr(STR_CANCEL);
-    state.saveLabel = tr(STR_SAVE);
     GUI.drawOptionPopup(renderer, sheet, ownedStrings, state);
   }
+
+ public:
 
   // Rows that turn something on or off show a switch: -1 none, 0 off, 1 on.
   void setSwitches(std::vector<int8_t> rowSwitches) { switches = std::move(rowSwitches); }
@@ -307,22 +239,22 @@ class OptionPopup {
   void setActions(std::vector<const freeink::Icon*> rowIcons = {}) {
     actionMenu = true;
     icons = std::move(rowIcons);
-    layoutValid = false;
+    invalidateLayout();
   }
 
   bool isActive() const { return active; }
 
   void dismiss(MappedInputManager& input, const std::function<void()>& requestUpdate) {
-    if (active) cancel(input, requestUpdate, false);
+    if (active) cancel(requestUpdate);
   }
 
  private:
-  enum class TouchTarget : uint8_t { None, Option, Cancel, Save, Outside };
-
-  // Text measurement is expensive and wasScreenTouchDown() is level-triggered, so the
-  // layout is computed once per show() and cached rather than rebuilt every loop().
+  // Only render() computes the layout; handleInput() reads it once it is on screen. loop() runs while the
+  // render task draws, so recomputing it there freed the lines being drawn.
   const OptionSheet& getLayout(const GfxRenderer& renderer) const {
-    if (layoutValid) return layout;
+    if (!layoutStale) return layout;
+    layoutReady = false;
+    layoutStale = false;
 
     const auto& metrics = UITheme::getInstance().getMetrics();
     const int pageWidth = renderer.getScreenWidth();
@@ -331,8 +263,6 @@ class OptionPopup {
     const bool touch = gpio.hasTouch();
     const int optionCount = static_cast<int>(ownedStrings.size());
     constexpr int side = 24;
-    constexpr int footerHeight = 56;
-    const int footerSpace = confirmationMode ? footerHeight : 0;
 
     layout = OptionSheet();
     layout.bigButtons = touch && primaryOptionIndex >= 0 && optionCount == 2;
@@ -357,20 +287,22 @@ class OptionPopup {
     const int gap = layout.bigButtons ? TouchActionButtons::kDefaultGap : 0;
     const int edge = layout.bigButtons ? 16 : 0;  // air above and below the buttons
     // Leave a strip of the screen behind, so the sheet still reads as one.
-    const int listRoom = std::max(rowHeight, bottom - 60 - headHeight - footerSpace - edge * 2);
+    const int listRoom = std::max(rowHeight, bottom - 60 - headHeight - edge * 2);
     // A list of values never grows over the whole screen; the bar at its side says there is more.
     constexpr int maxValueRows = 7;
     const int fitting = (listRoom + gap) / (rowHeight + gap);
-    const int room = actionMenu || confirmationMode ? fitting : std::min(fitting, maxValueRows);
+    const int room = actionMenu ? fitting : std::min(fitting, maxValueRows);
     const int visible = std::max(1, std::min(optionCount, room));
     const int selected = std::clamp(selectedIndex, 0, std::max(0, optionCount - 1));
     const int centered = std::clamp(selected - visible / 2, 0, optionCount - visible);
-    const int first = firstOptionIndex < 0 ? centered : std::clamp(firstOptionIndex, 0, optionCount - visible);
+    const int wanted = firstOptionIndex;
+    const int first = wanted < 0 ? centered : std::clamp(wanted, 0, optionCount - visible);
     const int listHeight = rowHeight * visible + gap * (visible - 1) + edge * 2;
-    const int sheetHeight = headHeight + listHeight + footerSpace;
+    const int sheetHeight = headHeight + listHeight;
     layout.sheet = Rect{0, bottom - sheetHeight, pageWidth, sheetHeight};
     layout.first = first;
-    firstOptionIndex = first;
+    shownFirst = first;
+    shownRows = visible;
 
     const int firstRowY = layout.sheet.y + headHeight + edge;
     const int rowX = layout.bigButtons ? side : 0;
@@ -380,36 +312,37 @@ class OptionPopup {
     // The main button goes on top; Cancel stays at the bottom, away from a double tap.
     if (layout.bigButtons && visible == 2 && primaryOptionIndex == 1) std::swap(layout.rows[0], layout.rows[1]);
 
-    if (confirmationMode) {
-      const int footerY = bottom - footerHeight;
-      layout.cancel = touch ? Rect{0, footerY, pageWidth / 2, footerHeight} : Rect();
-      layout.save = touch ? Rect{pageWidth / 2, footerY, pageWidth - pageWidth / 2, footerHeight}
-                          : Rect{0, footerY, pageWidth, footerHeight};
-    }
-    layoutValid = true;
+    layoutReady = true;
     return layout;
+  }
+
+  bool layoutShown() const { return layoutReady && !layoutStale; }
+  void invalidateLayout() { layoutStale = true; }
+
+  // A frame in progress may still draw the previous pop-up's texts.
+  void waitForFrame() {
+    active = false;
+    if (drawing) RenderLock frame;
   }
 
   static bool contains(const Rect& rect, const int x, const int y) {
     return x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
   }
 
-  bool active = false;
+  std::atomic<bool> active{false};
+  mutable std::atomic<bool> drawing{false};
   bool dismissOnOutsideTouchDown = false;
-  bool confirmationMode = false;
-  bool footerFocused = false;
   std::string title;
   std::vector<std::string> ownedStrings;
   std::vector<bool> disabledOptions;
   int selectedIndex = 0;
-  mutable int firstOptionIndex = -1;
+  std::atomic<int> firstOptionIndex{-1};  // -1: around the selection
+  mutable std::atomic<int> shownFirst{0};
+  mutable std::atomic<int> shownRows{0};  // 0: not drawn yet
   int touchDownOptionIndex = -1;
-  TouchTarget touchDownTarget = TouchTarget::None;
   std::function<void(int)> onSelectCallback;
-  std::function<void()> onSaveCallback;
   std::function<void()> onCancelCallback;
   Note popupNote;
-  bool skipPostSelectionUpdate_ = false;
   int primaryOptionIndex = -1;
   int dividerAfterOption = -1;
   ButtonNavigator buttonNavigator;
@@ -418,16 +351,15 @@ class OptionPopup {
   std::vector<int8_t> switches;
   int currentOption = -1;
   mutable OptionSheet layout;
-  mutable bool layoutValid = false;
+  mutable std::atomic<bool> layoutReady{false};
+  mutable std::atomic<bool> layoutStale{true};
 
   void activate(int currentIndex) {
-    layoutValid = false;
+    invalidateLayout();
     firstOptionIndex = -1;
+    shownRows = 0;
     touchDownOptionIndex = -1;
-    touchDownTarget = TouchTarget::None;
     disabledOptions.assign(ownedStrings.size(), false);
-    footerFocused = false;
-    skipPostSelectionUpdate_ = false;
     if (ownedStrings.empty()) {
       active = false;
       onSelectCallback = nullptr;
@@ -447,49 +379,13 @@ class OptionPopup {
     active = true;
   }
 
-  void prepareStandardShow() {
-    confirmationMode = false;
-    footerFocused = false;
-    onSaveCallback = nullptr;
-    onCancelCallback = nullptr;
-    primaryOptionIndex = -1;
-    dividerAfterOption = -1;
-    actionMenu = false;
-    icons.clear();
-    switches.clear();
-  }
-
-  void activateSelection(MappedInputManager& input, const std::function<void()>& requestUpdate,
-                         const bool suppressRelease) {
-    active = false;
-    suppressSelectionRelease(input, suppressRelease);
-    if (onSelectCallback) onSelectCallback(selectedIndex);
-    requestUpdate();
-  }
-
-  void confirm(MappedInputManager& input, const std::function<void()>& requestUpdate, const bool suppressRelease) {
-    active = false;
-    suppressSelectionRelease(input, suppressRelease);
-    if (onSaveCallback) onSaveCallback();
-    requestUpdate();
-  }
-
-  void save(MappedInputManager& input, const std::function<void()>& requestUpdate, const bool suppressRelease) {
+  void select(MappedInputManager& input, const std::function<void()>& requestUpdate, const bool suppressRelease) {
     if (isDisabled(selectedIndex)) return;
     active = false;
     suppressSelectionRelease(input, suppressRelease);
-    if (onSelectCallback) onSelectCallback(selectedIndex);
-    const bool skipUpdate = skipPostSelectionUpdate_;
-    skipPostSelectionUpdate_ = false;
-    if (!skipUpdate) requestUpdate();
-  }
-
-  void selectTouchOption(MappedInputManager& input, const std::function<void()>& requestUpdate) {
-    if (confirmationMode) {
-      activateSelection(input, requestUpdate, false);
-    } else {
-      save(input, requestUpdate, false);
-    }
+    // Taken out first: the callback may show() the next pop-up, which replaces the stored one.
+    if (const auto onSelect = std::exchange(onSelectCallback, nullptr)) onSelect(selectedIndex);
+    requestUpdate();
   }
 
   static void suppressSelectionRelease(MappedInputManager& input, const bool suppressRelease) {
@@ -504,10 +400,9 @@ class OptionPopup {
     }
   }
 
-  void cancel(MappedInputManager& input, const std::function<void()>& requestUpdate, const bool suppressRelease) {
+  void cancel(const std::function<void()>& requestUpdate) {
     active = false;
-    if (suppressRelease) input.suppressNextBackRelease();
-    if (onCancelCallback) onCancelCallback();
+    if (const auto onCancel = std::exchange(onCancelCallback, nullptr)) onCancel();
     requestUpdate();
   }
 
@@ -526,9 +421,11 @@ class OptionPopup {
     return std::clamp(start, 0, count - 1);
   }
 
-  void followSelection(const int visibleCount, const int count) {
+  void followSelection(const int count) {
+    const int visibleCount = shownRows;
+    if (visibleCount == 0) return;
     const int maxTop = std::max(0, count - visibleCount);
-    int top = std::clamp(firstOptionIndex, 0, maxTop);
+    int top = std::clamp(firstOptionIndex < 0 ? shownFirst.load() : firstOptionIndex.load(), 0, maxTop);
     if (selectedIndex < top) {
       top = selectedIndex;
     } else if (selectedIndex >= top + visibleCount) {

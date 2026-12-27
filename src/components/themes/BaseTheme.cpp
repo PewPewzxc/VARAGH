@@ -1174,7 +1174,7 @@ void BaseTheme::drawOptionPopup(const GfxRenderer& renderer, const OptionSheet& 
       if (sheet.first + i == state.primary) primaryButton = i;
     }
     TouchActionButtons::draw(renderer, buttons, labels, primaryButton,
-                             state.saveFocused ? -1 : state.focused - sheet.first, optionFontId);
+                             state.focused - sheet.first, optionFontId);
   } else
 #endif
   {
@@ -1183,7 +1183,7 @@ void BaseTheme::drawOptionPopup(const GfxRenderer& renderer, const OptionSheet& 
     for (int i = 0; i < visible; i++) {
       const int index = sheet.first + i;
       const Rect& row = sheet.rows[i];
-      const bool focused = !state.saveFocused && index == state.focused;
+      const bool focused = index == state.focused;
       const bool disabled = state.disabled && index < static_cast<int>(state.disabled->size()) && (*state.disabled)[index];
       // Dark selection flips the text; a grey one keeps it black.
       const bool dark = focused && !disabled && !metrics.optionPopupSelectionLight;
@@ -1230,7 +1230,7 @@ void BaseTheme::drawOptionPopup(const GfxRenderer& renderer, const OptionSheet& 
         renderer.drawLine(right - 22, cy, right - 15, cy + 7, 3, !dark);
         renderer.drawLine(right - 15, cy + 7, right - 1, cy - 8, 3, !dark);
       }
-      const bool line = i + 1 < visible && !focused && !(state.focused == index + 1 && !state.saveFocused);
+      const bool line = i + 1 < visible && !focused && state.focused != index + 1;
       const bool divider = index == state.dividerAfter;
       if (line || divider) {
         const int inset = divider ? side : sheet.textX - box.x;
@@ -1246,23 +1246,5 @@ void BaseTheme::drawOptionPopup(const GfxRenderer& renderer, const OptionSheet& 
     const int x = box.x + box.width - 8;
     renderer.drawLine(x, top, x, top + height, true);
     renderer.fillRect(x - 3, top + (height - thumb) * sheet.first / std::max(1, count - visible), 4, thumb, true);
-  }
-
-  if (sheet.save.width > 0) {
-    const int footerY = sheet.save.y;
-    const char* rightLabel = state.saveLabel ? state.saveLabel : "";
-    const int labelY = footerY + (sheet.save.height - renderer.getLineHeight(UI_12_FONT_ID)) / 2;
-    renderer.drawLine(box.x, footerY, box.x + box.width, footerY, true);
-    if (sheet.cancel.width > 0) {
-      const char* leftLabel = state.cancelLabel ? state.cancelLabel : "";
-      renderer.drawLine(sheet.save.x, footerY, sheet.save.x, footerY + sheet.save.height, true);
-      renderer.drawText(UI_12_FONT_ID,
-                        sheet.cancel.x + (sheet.cancel.width - renderer.getTextWidth(UI_12_FONT_ID, leftLabel)) / 2,
-                        labelY, leftLabel, true);
-    }
-    if (state.saveFocused) renderer.fillRect(sheet.save.x, footerY + 1, sheet.save.width, sheet.save.height - 1, true);
-    renderer.drawText(UI_12_FONT_ID,
-                      sheet.save.x + (sheet.save.width - renderer.getTextWidth(UI_12_FONT_ID, rightLabel, EpdFontFamily::BOLD)) / 2,
-                      labelY, rightLabel, !state.saveFocused, EpdFontFamily::BOLD);
   }
 }

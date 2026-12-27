@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <functional>
+#include <memory>
 
 #include "components/OptionPopup.h"
 
@@ -59,6 +60,43 @@ TEST(OptionPopup, ConsecutiveTouchSelectionsDoNotLoseSecondRelease) {
   EXPECT_EQ(firstSelections, 1);
   EXPECT_EQ(secondSelections, 1);
   EXPECT_FALSE(popup.isActive());
+}
+
+TEST(OptionPopup, CallbackStaysAliveWhenItShowsTheNextPopup) {
+  GfxRenderer renderer;
+  HalGPIO gpio;
+  MappedInputManager input(gpio, renderer);
+  OptionPopup popup;
+  const char* options[] = {"One"};
+  const auto token = std::make_shared<int>(7);
+  long owners = 0;
+  popup.show("First", options, 1, 0, [&, token](const int) {
+    popup.show("Second", options, 1, 0, [](const int) {});
+    owners = token.use_count();
+  });
+  input.injectPowerConfirmPress();
+  EXPECT_TRUE(popup.handleInput(input, [] {}));
+  EXPECT_EQ(owners, 2);
+}
+
+TEST(OptionPopup, ButtonsKeepTheSelectionInViewBetweenFrames) {
+  GfxRenderer renderer;
+  HalGPIO gpio;
+  MappedInputManager input(gpio, renderer);
+  OptionPopup popup;
+  std::vector<std::string> options;
+  for (int i = 0; i < 25; ++i) options.push_back(std::to_string(i));
+  popup.show("Long popup", options, 0, [](const int) {});
+  popup.render(renderer);
+  const int page = static_cast<int>(GUI.getLastSheet().rows.size());
+  // Several presses while one frame is still being drawn.
+  for (int i = 0; i < page + 1; ++i) {
+    ButtonNavigator::injectNextRelease();
+    EXPECT_TRUE(popup.handleInput(input, [] {}));
+  }
+  popup.render(renderer);
+  EXPECT_EQ(GUI.getLastSelectedIndex(), page + 1);
+  EXPECT_EQ(GUI.getLastFirstOptionIndex(), 2);
 }
 
 TEST(OptionPopup, MenuAndSortDecorationsDoNotLeakToNextPopup) {
@@ -153,6 +191,12 @@ TEST(OptionPopup, OutsideTouchDismissesWhenEnabled) {
   popup.show("Image actions", options, 1, 0, [](const int) {});
   popup.setDismissOnOutsideTouchDown(true);
 
+  // The finger that opened the sheet may still be down before it is drawn.
+  input.injectTouchDown(0, 0);
+  EXPECT_TRUE(popup.handleInput(input, [] {}));
+  EXPECT_TRUE(popup.isActive());
+  popup.render(renderer);
+
   input.injectTouchDown(0, 0);
   EXPECT_TRUE(popup.handleInput(input, [] {}));
   EXPECT_FALSE(popup.isActive());
@@ -203,6 +247,7 @@ TEST(OptionPopup, SwipeMovesByAVisiblePage) {
   EXPECT_EQ(selectedIndex, page);
 
   popup.show("Long popup", options, 24, [&](const int index) { selectedIndex = index; });
+  popup.render(renderer);
   input.injectSwipe(MappedInputManager::SwipeDir::Down);
   EXPECT_TRUE(popup.handleInput(input, [] {}));
   popup.render(renderer);
