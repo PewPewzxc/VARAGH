@@ -20,6 +20,7 @@
 #include "SectionPageIndexSerialization.h"
 #include "hyphenation/Hyphenator.h"
 #include "parsers/ChapterHtmlSlimParser.h"
+#include "parsers/XhtmlRepairStream.h"
 
 namespace {
 // CrossPoint issue #2994: a reading order may list an image file. Parsing its bytes as XHTML fails, so
@@ -57,11 +58,12 @@ constexpr uint32_t SECTION_CACHE_MAGIC = 0x535843FF;  // bytes: 0xFF, "CXS"
 // 188: built-in Persian letters + first-strong-letter paragraph direction.
 // 190: Persian Focus Reading bolds every word start (joined across the cut) and keeps half-space words whole.
 // 191: no line break between a dash and closing punctuation or inside a number; text-transform.
-constexpr uint8_t SECTION_FILE_VERSION = 191;
+// 192: titles stay with their text and are not hyphenated, link targets on the right page, inherited block styles.
+constexpr uint8_t SECTION_FILE_VERSION = 192;
 // Suspended incremental build: valid pages plus LUTs and a parse-watermark trailer.
 // Change this with layout or payload changes so stale partial pages cannot resume
 // under a different layout contract.
-constexpr uint8_t SECTION_FILE_PARTIAL_VERSION = 0xE2;  // must differ from 182 (0xB6)
+constexpr uint8_t SECTION_FILE_PARTIAL_VERSION = 0xE3;  // must differ from 182 (0xB6)
 constexpr uint32_t HEADER_SIZE =
     sizeof(SECTION_CACHE_MAGIC) + sizeof(uint8_t) + sizeof(int) + sizeof(float) + sizeof(bool) + sizeof(bool) +
     sizeof(uint8_t) + sizeof(uint16_t) + sizeof(uint16_t) + sizeof(bool) + sizeof(bool) + sizeof(uint8_t) +
@@ -159,6 +161,67 @@ Section::Section(Epub& epub, const int spineIndex, GfxRenderer& renderer, const 
                ".bin") {
   recoverSectionCacheBackup(filePath);
 }
+
+namespace {
+// Unzips a chapter to the card, repaired on the way so that a careless book does not end in the middle.
+bool unzipHtml(const Epub& epub, GfxRenderer& renderer, const int fontId, const std::string& href,
+               const std::string& path, const bool isPreview) {
+  // The card sometimes needs a moment, so try again.
+  for (int attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) {
+      LOG_DBG("SCT", "Retrying stream (attempt %d)...", attempt + 1);
+      delay(50);
+    }
+    if (Storage.exists(path.c_str())) Storage.remove(path.c_str());
+
+    HalFile html;
+    if (!Storage.openFileForWrite("SCT", path, html)) continue;
+    const size_t chunkSize = sectionHtmlStreamChunkSize(isPreview);
+    prepareSectionZipInflate(renderer, fontId);
+    auto repair = makeUniqueNoThrow<XhtmlRepairStream>(html);
+    if (!repair) {
+      LOG_ERR("SCT", "OOM: XhtmlRepairStream");
+      return false;
+    }
+    const bool streamed = [&] {
+      const SpeedProfile::Scope profile(SpeedProfile::Unzip);
+      return epub.readItemContentsToStream(href, *repair, chunkSize) && repair->finish();
+    }();
+    // Explicit close() before Storage.remove()
+    html.close();
+    if (streamed) return true;
+    Storage.remove(path.c_str());
+  }
+  LOG_ERR("SCT", "Failed to stream item contents to temp file after retries");
+  return false;
+}
+
+CssParser* loadSectionCss(Epub& epub) {
+  CssParser* const cssParser = epub.getCssParser();
+  if (!cssParser) return nullptr;
+  const SpeedProfile::Scope profile(SpeedProfile::Css);
+  const auto before = MemoryBudget::snapshot();
+  const bool loaded = cssParser->loadFromCache();
+  const auto after = MemoryBudget::snapshot();
+  LOG_DBG("SCT", "CSS cache load: ok=%u partial=%u rules=%u free=%u->%u maxAlloc=%u->%u", loaded ? 1U : 0U,
+          cssParser->isCachePartial() ? 1U : 0U, static_cast<unsigned>(cssParser->ruleCount()), before.freeHeap,
+          after.freeHeap, before.maxAllocHeap, after.maxAllocHeap);
+  if (!loaded) LOG_ERR("SCT", "Failed to load CSS from cache");
+  return cssParser;
+}
+
+// Chapters that start inside this file; the parser gives each a fresh page.
+std::vector<std::string> collectTocAnchors(Epub& epub, const int spineIndex) {
+  std::vector<std::string> anchors;
+  const int first = epub.getTocIndexForSpineIndex(spineIndex);
+  for (int i = first; i >= 0 && i < epub.getTocItemsCount(); i++) {
+    auto entry = epub.getTocItem(i);
+    if (entry.spineIndex != spineIndex) break;
+    if (!entry.anchor.empty()) anchors.push_back(std::move(entry.anchor));
+  }
+  return anchors;
+}
+}  // namespace
 
 // Suspend any in-progress build so every section.reset() / navigation / sleep path
 // persists the pages already laid out as a partial .bin instead of discarding them
@@ -502,7 +565,7 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
   const EpubRenderMode renderMode = spec.renderMode;
   const auto localPath = epub->getSpineItem(spineIndex).href;
   const auto htmlDir = epub->getCachePath() + "/html";
-  const auto htmlPath = htmlDir + "/" + std::to_string(spineIndex) + ".html";
+  const auto htmlPath = htmlDir + "/" + std::to_string(spineIndex) + ".xhtml";
   const auto tmpHtmlPath = htmlDir + "/.tmp_" + std::to_string(spineIndex) + ".html";
   const auto tmpSectionPath = filePath + ".tmp";
   activeBuildTmpSectionPath_ = tmpSectionPath;
@@ -562,46 +625,10 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
   }
   if (!reusedHtml) {
     Storage.mkdir(htmlDir.c_str());
+    // Chapters unzipped by versions without the repair
+    Storage.remove((htmlDir + "/" + std::to_string(spineIndex) + ".html").c_str());
 
-    // Retry logic for SD card timing issues
-    bool streamed = false;
-    uint32_t fileSize = 0;
-    for (int attempt = 0; attempt < 3 && !streamed; attempt++) {
-      if (attempt > 0) {
-        LOG_DBG("SCT", "Retrying stream (attempt %d)...", attempt + 1);
-        delay(50);  // Brief delay before retry
-      }
-
-      // Remove any incomplete file from previous attempt before retrying
-      if (Storage.exists(tmpHtmlPath.c_str())) {
-        Storage.remove(tmpHtmlPath.c_str());
-      }
-
-      HalFile tmpHtml;
-      if (!Storage.openFileForWrite("SCT", tmpHtmlPath, tmpHtml)) {
-        continue;
-      }
-      const size_t htmlStreamChunkSize = sectionHtmlStreamChunkSize(buildOptions.isPreview());
-      prepareSectionZipInflate(renderer, fontId);
-      streamed = [&] {
-        const SpeedProfile::Scope profile(SpeedProfile::Unzip);
-        return epub->readItemContentsToStream(localPath, tmpHtml, htmlStreamChunkSize);
-      }();
-      fileSize = tmpHtml.size();
-      // Explicitly close() file before calling Storage.remove()
-      tmpHtml.close();
-
-      // If streaming failed, remove the incomplete file immediately
-      if (!streamed && Storage.exists(tmpHtmlPath.c_str())) {
-        Storage.remove(tmpHtmlPath.c_str());
-        LOG_DBG("SCT", "Removed incomplete temp file after failed attempt");
-      }
-    }
-
-    if (!streamed) {
-      LOG_ERR("SCT", "Failed to stream item contents to temp file after retries");
-      return false;
-    }
+    if (!unzipHtml(*epub, renderer, fontId, localPath, tmpHtmlPath, buildOptions.isPreview())) return false;
 
     // Promote to the persistent HTML cache immediately -- the inflate is complete and the bytes are
     // valid regardless of whether the layout build finishes, so reopening (even a window-only spine
@@ -654,40 +681,8 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
   std::string contentBase = (lastSlash != std::string::npos) ? localPath.substr(0, lastSlash + 1) : "";
   std::string imageBasePath = epub->getCachePath() + "/img_" + std::to_string(spineIndex) + "_";
 
-  CssParser* cssParser = nullptr;
-  if (embeddedStyle) {
-    cssParser = epub->getCssParser();
-    if (cssParser) {
-      const auto cssHeapBefore = MemoryBudget::snapshot();
-      const bool cssLoaded = [&] {
-        const SpeedProfile::Scope profile(SpeedProfile::Css);
-        return cssParser->loadFromCache();
-      }();
-      const auto cssHeapAfter = MemoryBudget::snapshot();
-      LOG_DBG("SCT", "CSS cache load: ok=%u partial=%u rules=%u free=%u->%u delta=%d maxAlloc=%u->%u delta=%d",
-              cssLoaded ? 1U : 0U, cssParser->isCachePartial() ? 1U : 0U, static_cast<unsigned>(cssParser->ruleCount()),
-              cssHeapBefore.freeHeap, cssHeapAfter.freeHeap,
-              static_cast<int32_t>(cssHeapAfter.freeHeap) - static_cast<int32_t>(cssHeapBefore.freeHeap),
-              cssHeapBefore.maxAllocHeap, cssHeapAfter.maxAllocHeap,
-              static_cast<int32_t>(cssHeapAfter.maxAllocHeap) - static_cast<int32_t>(cssHeapBefore.maxAllocHeap));
-      if (!cssLoaded) {
-        LOG_ERR("SCT", "Failed to load CSS from cache");
-      }
-    }
-  }
-
-  // Collect TOC anchors for this spine so the parser can insert page breaks at chapter boundaries
-  std::vector<std::string> tocAnchors;
-  const int startTocIndex = buildOptions.isPreview() ? -1 : epub->getTocIndexForSpineIndex(spineIndex);
-  if (startTocIndex >= 0) {
-    for (int i = startTocIndex; i < epub->getTocItemsCount(); i++) {
-      auto entry = epub->getTocItem(i);
-      if (entry.spineIndex != spineIndex) break;
-      if (!entry.anchor.empty()) {
-        tocAnchors.push_back(std::move(entry.anchor));
-      }
-    }
-  }
+  CssParser* const cssParser = embeddedStyle ? loadSectionCss(*epub) : nullptr;
+  auto tocAnchors = buildOptions.isPreview() ? std::vector<std::string>{} : collectTocAnchors(*epub, spineIndex);
 
   ChapterHtmlSlimParser visitor(
       *epub, parsePath, renderer, fontId, lineCompression, extraParagraphSpacing, forceParagraphIndents,
@@ -898,7 +893,7 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
 
   const auto localPath = epub->getSpineItem(spineIndex).href;
   const auto htmlDir = epub->getCachePath() + "/html";
-  const auto htmlPath = htmlDir + "/" + std::to_string(spineIndex) + ".html";
+  const auto htmlPath = htmlDir + "/" + std::to_string(spineIndex) + ".xhtml";
   const auto tmpHtmlPath = htmlDir + "/.tmp_" + std::to_string(spineIndex) + ".html";
   const auto tmpSectionPath = binTmpPath();
   builtPageCount_ = 0;
@@ -936,39 +931,10 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
   };
   if (!reusedHtml) {
     Storage.mkdir(htmlDir.c_str());
+    // Chapters unzipped by versions without the repair
+    Storage.remove((htmlDir + "/" + std::to_string(spineIndex) + ".html").c_str());
 
-    bool streamed = false;
-    uint32_t fileSize = 0;
-    for (int attempt = 0; attempt < 3 && !streamed; attempt++) {
-      if (attempt > 0) {
-        LOG_DBG("SCT", "Retrying stream (attempt %d)...", attempt + 1);
-        delay(50);
-      }
-      if (Storage.exists(tmpHtmlPath.c_str())) {
-        Storage.remove(tmpHtmlPath.c_str());
-      }
-
-      HalFile tmpHtml;
-      if (!Storage.openFileForWrite("SCT", tmpHtmlPath, tmpHtml)) {
-        continue;
-      }
-      const size_t htmlStreamChunkSize = sectionHtmlStreamChunkSize(buildOptions.isPreview());
-      prepareSectionZipInflate(renderer, fontId);
-      streamed = [&] {
-        const SpeedProfile::Scope profile(SpeedProfile::Unzip);
-        return epub->readItemContentsToStream(localPath, tmpHtml, htmlStreamChunkSize);
-      }();
-      fileSize = tmpHtml.size();
-      tmpHtml.close();
-      if (!streamed && Storage.exists(tmpHtmlPath.c_str())) {
-        Storage.remove(tmpHtmlPath.c_str());
-      }
-    }
-
-    if (!streamed) {
-      LOG_ERR("SCT", "Failed to stream item contents to temp file after retries");
-      return false;
-    }
+    if (!unzipHtml(*epub, renderer, fontId, localPath, tmpHtmlPath, buildOptions.isPreview())) return false;
     if (Storage.rename(tmpHtmlPath.c_str(), htmlPath.c_str())) {
       htmlCached = true;
     } else {
@@ -1009,38 +975,8 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
   ctx->contentBase = (lastSlash != std::string::npos) ? localPath.substr(0, lastSlash + 1) : "";
   ctx->imageBasePath = epub->getCachePath() + "/img_" + std::to_string(spineIndex) + "_";
 
-  if (embeddedStyle) {
-    ctx->cssParser = epub->getCssParser();
-    if (ctx->cssParser) {
-      const auto cssHeapBefore = MemoryBudget::snapshot();
-      const bool cssLoaded = [&] {
-        const SpeedProfile::Scope profile(SpeedProfile::Css);
-        return ctx->cssParser->loadFromCache();
-      }();
-      const auto cssHeapAfter = MemoryBudget::snapshot();
-      LOG_DBG("SCT", "CSS cache load: ok=%u partial=%u rules=%u free=%u->%u delta=%d maxAlloc=%u->%u delta=%d",
-              cssLoaded ? 1U : 0U, ctx->cssParser->isCachePartial() ? 1U : 0U,
-              static_cast<unsigned>(ctx->cssParser->ruleCount()), cssHeapBefore.freeHeap, cssHeapAfter.freeHeap,
-              static_cast<int32_t>(cssHeapAfter.freeHeap) - static_cast<int32_t>(cssHeapBefore.freeHeap),
-              cssHeapBefore.maxAllocHeap, cssHeapAfter.maxAllocHeap,
-              static_cast<int32_t>(cssHeapAfter.maxAllocHeap) - static_cast<int32_t>(cssHeapBefore.maxAllocHeap));
-      if (!cssLoaded) {
-        LOG_ERR("SCT", "Failed to load CSS from cache");
-      }
-    }
-  }
-
-  std::vector<std::string> tocAnchors;
-  const int startTocIndex = buildOptions.isPreview() ? -1 : epub->getTocIndexForSpineIndex(spineIndex);
-  if (startTocIndex >= 0) {
-    for (int i = startTocIndex; i < epub->getTocItemsCount(); i++) {
-      auto entry = epub->getTocItem(i);
-      if (entry.spineIndex != spineIndex) break;
-      if (!entry.anchor.empty()) {
-        tocAnchors.push_back(std::move(entry.anchor));
-      }
-    }
-  }
+  if (embeddedStyle) ctx->cssParser = loadSectionCss(*epub);
+  auto tocAnchors = buildOptions.isPreview() ? std::vector<std::string>{} : collectTocAnchors(*epub, spineIndex);
 
   BuildContext* ctxPtr = ctx.get();
   ctx->parser = makeUniqueNoThrow<ChapterHtmlSlimParser>(
@@ -1147,7 +1083,7 @@ bool Section::buildSomeMore(const int maxPages) {
 }
 
 bool Section::hasHtmlCache() const {
-  const std::string htmlPath = epub->getCachePath() + "/html/" + std::to_string(spineIndex) + ".html";
+  const std::string htmlPath = epub->getCachePath() + "/html/" + std::to_string(spineIndex) + ".xhtml";
   return Storage.exists(htmlPath.c_str());
 }
 

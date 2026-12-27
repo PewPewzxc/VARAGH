@@ -109,6 +109,8 @@ class ParsedText {
                             ArenaVector<uint16_t>& wordWidths, bool allowFallbackBreaks);
   bool splitTokenAtCodepointBoundary(size_t wordIndex, int availableWidth, const GfxRenderer& renderer, int fontId,
                                      ArenaVector<uint16_t>& wordWidths);
+  bool splitWordAt(size_t wordIndex, size_t offset, bool needsHyphen, bool characterBreak, int prefixWidth,
+                   const GfxRenderer& renderer, int fontId, ArenaVector<uint16_t>& wordWidths);
   uint32_t visibleOffsetBaseAt(size_t wordIndex) const;
   uint32_t visibleOffsetAt(size_t wordIndex) const;
   void pushVisibleOffset(uint32_t offset);
@@ -156,7 +158,7 @@ class ParsedText {
     return index < wordStyles.size() ? wordStyles[index] : EpdFontFamily::REGULAR;
   }
   std::string getRubyTextAt(size_t index) const { return index < rubyTexts.size() ? rubyTexts[index] : std::string(); }
-  void ensureRubyCapacity();
+  void setHyphenationEnabled(const bool enabled) { hyphenationEnabled = enabled; }
   void setBlockStyle(const BlockStyle& blockStyle) { this->blockStyle = blockStyle; }
   BlockStyle& getBlockStyle() { return blockStyle; }
   size_t size() const { return words.size(); }

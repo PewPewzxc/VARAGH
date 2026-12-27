@@ -42,12 +42,19 @@ struct BlockStyle {
   bool fontScaleDefined = false;
   int32_t fontId = 0;  // laid-out size variant of the reader font; 0 = the section's reader font
 
+  // Margins of a damaged stylesheet must not wrap around.
+  static int16_t addPixels(const int a, const int b) {
+    return static_cast<int16_t>(std::clamp<int>(a + b, INT16_MIN, INT16_MAX));
+  }
+
   // Combined insets (margin + padding)
   [[nodiscard]] int16_t leftInset() const { return marginLeft + paddingLeft; }
   [[nodiscard]] int16_t rightInset() const { return marginRight + paddingRight; }
   [[nodiscard]] int16_t totalHorizontalInset() const { return leftInset() + rightInset(); }
-  [[nodiscard]] int16_t topInset() const { return marginTop + paddingTop; }
-  [[nodiscard]] int16_t bottomInset() const { return marginBottom + paddingBottom; }
+  [[nodiscard]] int16_t topInset() const { return addPixels(std::max<int>(marginTop, 0), std::max<int>(paddingTop, 0)); }
+  [[nodiscard]] int16_t bottomInset() const {
+    return addPixels(std::max<int>(marginBottom, 0), std::max<int>(paddingBottom, 0));
+  }
 
   // Return a copy with bottom margins/padding zeroed out.
   [[nodiscard]] BlockStyle withoutBottom() const {
@@ -70,7 +77,7 @@ struct BlockStyle {
   [[nodiscard]] BlockStyle addBottom(const BlockStyle& source) const {
     BlockStyle result = *this;
     result.marginBottom = std::max(marginBottom, source.marginBottom);
-    result.paddingBottom = static_cast<int16_t>(paddingBottom + source.paddingBottom);
+    result.paddingBottom = addPixels(paddingBottom, source.paddingBottom);
     return result;
   }
 
@@ -85,10 +92,10 @@ struct BlockStyle {
     BlockStyle result = child;
 
     if (axis == CombineAxis::Horizontal) {
-      result.marginLeft = static_cast<int16_t>(child.marginLeft + marginLeft);
-      result.marginRight = static_cast<int16_t>(child.marginRight + marginRight);
-      result.paddingLeft = static_cast<int16_t>(child.paddingLeft + paddingLeft);
-      result.paddingRight = static_cast<int16_t>(child.paddingRight + paddingRight);
+      result.marginLeft = addPixels(child.marginLeft, marginLeft);
+      result.marginRight = addPixels(child.marginRight, marginRight);
+      result.paddingLeft = addPixels(child.paddingLeft, paddingLeft);
+      result.paddingRight = addPixels(child.paddingRight, paddingRight);
       if (!child.textIndentDefined && textIndentDefined) {
         result.textIndent = textIndent;
         result.textIndentDefined = true;
@@ -100,8 +107,8 @@ struct BlockStyle {
     } else {
       result.marginTop = std::max(child.marginTop, marginTop);
       result.marginBottom = std::max(child.marginBottom, marginBottom);
-      result.paddingTop = static_cast<int16_t>(child.paddingTop + paddingTop);
-      result.paddingBottom = static_cast<int16_t>(child.paddingBottom + paddingBottom);
+      result.paddingTop = addPixels(child.paddingTop, paddingTop);
+      result.paddingBottom = addPixels(child.paddingBottom, paddingBottom);
     }
     // fromBrElement is consumed by startNewTextBlock and should not leak through ancestor style merging.
     result.fromBrElement = false;

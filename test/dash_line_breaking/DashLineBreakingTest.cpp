@@ -73,3 +73,21 @@ TEST(PersianLine, OpeningBracketAtLineStartStaysRightToLeft) {
     }
   }
 }
+
+// » opens a quotation in German: the space before it stretches like the others.
+TEST(JustifiedLine, SpaceBeforeOpeningGermanQuoteStretches) {
+  GfxRenderer renderer;
+  BlockStyle style;
+  style.alignment = CssTextAlign::Justify;
+  ParsedText text(false, false, false, false, false, 0, style);
+  for (const char* word : {"aa", "»bb", "cc", "dddddddddd"}) text.addWord(word, EpdFontFamily::REGULAR);
+  std::shared_ptr<TextBlock> first;
+  ASSERT_TRUE(text.layoutAndExtractLines(renderer, 0, 100, [&](std::shared_ptr<TextBlock> block, uint32_t, uint32_t) {
+    if (!first) first = std::move(block);
+  }));
+  ASSERT_EQ(first->wordCount(), 3u);
+  const int gapBeforeQuote = first->wordXpos(1) - first->wordXpos(0) - 2 * 8;
+  const int gapAfterQuote = first->wordXpos(2) - first->wordXpos(1) - 3 * 8;
+  EXPECT_GT(gapBeforeQuote, 4);
+  EXPECT_NEAR(gapBeforeQuote, gapAfterQuote, 1);
+}

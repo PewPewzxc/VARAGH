@@ -7,6 +7,7 @@
 
 #include <array>
 #include <climits>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <string>
@@ -37,7 +38,9 @@ class ChapterHtmlSlimParser {
   static constexpr uint8_t TABLE_CELL_PADDING = 6;
   static constexpr size_t MAX_INLINE_STYLE_DEPTH = 64;
   static constexpr size_t MAX_PENDING_INLINE_IMAGES = 16;
-  static constexpr size_t MAX_BLOCK_STYLE_DEPTH = 16;
+  static constexpr size_t MAX_BLOCK_STYLE_DEPTH = 24;
+  static constexpr size_t MAX_CSS_ANCESTORS = 64;
+  static constexpr size_t MAX_CARRIED_LINES = 6;  // a longer "heading" is text
 
   Epub* epub;
   const std::string& filepath;
@@ -47,12 +50,15 @@ class ChapterHtmlSlimParser {
   int depth = 0;
   int skipUntilDepth = INT_MAX;
   int skipEndElementStateUntilDepth = INT_MAX;
-  int boldUntilDepth = INT_MAX;
-  int italicUntilDepth = INT_MAX;
-  int underlineUntilDepth = INT_MAX;
-  int strikethroughUntilDepth = INT_MAX;
+  int preDepth = INT_MAX;  // depth of the outermost open <pre>
   int headingDepth = -1;
   bool headingOpenerActive = false;
+  bool currentBlockIsHeading = false;
+  bool textAfterClosedBlock = false;  // the current text block's element has ended
+  uint16_t blockLinesOnPage = 0;      // lines of the current block on this page
+  uint16_t keepWithNextLines = 0;     // heading lines at the bottom of this page
+  uint32_t headingVisibleOffset = 0;  // source offsets of the first of them
+  uint32_t headingReferenceOffset = 0;
   // buffer for building up words from characters, will auto break if longer than this
   // leave one char at end for null pointer
   char partWordBuffer[MAX_WORD_SIZE + 1] = {};
@@ -186,7 +192,7 @@ class ChapterHtmlSlimParser {
   std::array<BoxScope, MAX_BOX_SCOPES> boxScopes_{};
   size_t boxScopeCount_ = 0;
   size_t blockStyleCount_ = 0;
-  CssStyle currentCssStyle;
+  std::array<int, MAX_BLOCK_STYLE_DEPTH> blockStyleDepths_{};  // element depth of each entry
   bool effectiveBold = false;
   bool effectiveItalic = false;
   bool effectiveUnderline = false;
@@ -221,9 +227,8 @@ class ChapterHtmlSlimParser {
     uint16_t maxCols = 0;
     uint16_t totalCells = 0;
     bool unsupported = false;
-    // When the whole-table reservation is unavailable, retain only the current
-    // source row plus the render-ready rows that fit on the active page.
-    bool streaming = false;
+    // Only the current source row plus the render-ready rows that fit on the
+    // active page are kept.
     bool streamingFlattened = false;
     bool streamingTopSpacingApplied = false;
     uint8_t streamingColumnCount = 0;
@@ -263,9 +268,11 @@ class ChapterHtmlSlimParser {
 
   // Anchor-to-page mapping: tracks which page each HTML id attribute lands on
   int completedPageCount = 0;
-  std::vector<std::pair<std::string, uint16_t>> anchorData;
-  std::string pendingAnchorId;  // deferred until after previous text block is flushed
-  bool pendingAnchorFromInlineA = false;
+  // Deques: a long chapter never needs one large free block.
+  std::deque<std::pair<std::string, uint16_t>> anchorData;
+  // Ids whose page is not known yet, with the offset of the next visible character after them.
+  std::deque<std::pair<std::string, uint32_t>> pendingAnchors;
+  bool tocPageBreakPending = false;
   std::vector<std::string> tocAnchors;  // the list of anchors that are TOC chapter boundaries
   uint16_t xpathParagraphIndex = 0;
   uint16_t xpathListItemIndex = 0;
@@ -294,6 +301,9 @@ class ChapterHtmlSlimParser {
   void skipDescendantsOfCurrentElement();
   bool shouldAbortForLowMemory(const char* stage);
   bool startNewPage(const char* reason);
+  size_t headingLinesToCarry(int nextHeight) const;
+  bool breakPage(const char* reason, int nextHeight = UINT16_MAX);
+  void addVerticalSpace(int pixels);
   void openBoxScope(BlockStyle& ownStyle, const CssStyle& cssStyle);
   void closeBoxScope();
   void emitBoxSegment(const BoxScope& box, bool closing);
@@ -307,7 +317,12 @@ class ChapterHtmlSlimParser {
   int prepareBlockFont();
   int lineHeightFor(int layoutFontId) const;
   void startNewTextBlock(const BlockStyle& blockStyle);
-  void flushPendingAnchor();
+  void startLineBreak();
+  void separateTextAfterClosedBlock();
+  void queueAnchor(const char* id, const char* tagName);
+  void stampPendingAnchors(uint32_t offset);
+  void flushPendingAnchors(int page);
+  void applyTocPageBreak();
   void addPendingPublisherPageMarker(const char* label);
   void attachPendingPublisherPageMarkers(int yPos);
   void flushPartWordBuffer();
@@ -320,7 +335,7 @@ class ChapterHtmlSlimParser {
   void markCurrentPageFromCurrentElement();
   void setCurrentPageVisibleOffset(uint32_t offset, uint32_t referenceOffset = UINT32_MAX);
   void completeCurrentPage();
-  void makePages();
+  void makePages(bool endsParagraph = true);
   int effectiveLineHeight() const;
   bool isPreviewBuild() const { return !previewAnchor.empty() && previewMaxPages > 0; }
   bool isScanningForPreviewAnchor() const { return isPreviewBuild() && !previewAnchorFound; }
@@ -333,13 +348,12 @@ class ChapterHtmlSlimParser {
   bool isLightMode() const { return renderMode == EpubRenderMode::Light; }
   bool honorsPublisherDecorations() const { return renderMode != EpubRenderMode::Light; }
   void pushCssAncestor(int depth, const char* tag, std::string_view classAttr);
-  static void applyDirectionToEntry(StyleStackEntry& entry, const CssStyle& css);
-  static void applyCaseToEntry(StyleStackEntry& entry, const CssStyle& css);
-  static void applyVerticalAlignToEntry(StyleStackEntry& entry, const CssStyle& css);
+  static bool setsTextStyle(const CssStyle& css);
+  void pushTextStyle(StyleStackEntry entry, const CssStyle& css);
+  BlockStyle pushBlockStyle(BlockStyle ownStyle, const CssStyle& cssStyle, const char* tagName);
+  void markTableUnsupported();
   void emitHorizontalRule(const BlockStyle& blockStyle);
   void finalizeCurrentTableCell();
-  void emitBufferedTableAsParagraphs(BufferedTable& table);
-  void emitBufferedTableAsFragments(BufferedTable& table);
   bool streamCurrentTableRow();
   bool flushStreamingTableFragment(BufferedTable& table);
   void emitStreamingTableRowsAsParagraphs(BufferedTable& table);
@@ -350,8 +364,6 @@ class ChapterHtmlSlimParser {
                            uint8_t fragmentColumnCount, bool flatten);
   void finishCompactTable();
   void fallbackStreamingTableToParagraphs(const char* reason);
-  void emitCurrentTableBuffer();
-  void fallbackCurrentTableBufferToParagraphs(const char* reason);
   void flushMalformedPartialContent();
   bool appendMalformedMarkupWarningPage();
   void prewarmSectionAdvanceTable(FsFile& file) const;
@@ -411,7 +423,7 @@ class ChapterHtmlSlimParser {
   void releaseInputFile();
 
   void addLineToPage(std::shared_ptr<TextBlock> line, uint32_t visibleOffset, uint32_t referenceOffset);
-  const std::vector<std::pair<std::string, uint16_t>>& getAnchors() const { return anchorData; }
+  const std::deque<std::pair<std::string, uint16_t>>& getAnchors() const { return anchorData; }
   bool wasLowMemoryFallbackTriggered() const { return lowMemoryImageFallback; }
   bool wasLowMemoryAbortTriggered() const { return lowMemoryAbort; }
 

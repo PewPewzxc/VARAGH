@@ -36,8 +36,8 @@ extern bool hyphenationTableMissing;  // SectionPersistenceLinkStubs.cpp
 
 namespace {
 // VARAGH 1.5.0. Previous = CrossInk 1.6.1 (v80), older = VARAGH 1.1.0 (v78).
-constexpr uint8_t kFullVersion = 191;
-constexpr uint8_t kPartialVersion = 0xE2;
+constexpr uint8_t kFullVersion = 192;
+constexpr uint8_t kPartialVersion = 0xE3;
 constexpr uint8_t kPreviousFullVersion = 80;
 constexpr uint8_t kPreviousPartialVersion = 0xC1;
 constexpr uint8_t kOlderFullVersion = 78;
@@ -62,7 +62,7 @@ struct SectionHarness {
   Section section{epub, 0, renderer};
   ReaderRenderSpec spec = renderSpec();
 
-  void begin(const std::vector<std::pair<std::string, uint16_t>>& anchors = {}) {
+  void begin(const std::deque<std::pair<std::string, uint16_t>>& anchors = {}) {
     auto context = makeUniqueNoThrow<Section::BuildContext>();
     ASSERT_NE(context, nullptr);
     context->tmpSectionPath = section.binTmpPath();

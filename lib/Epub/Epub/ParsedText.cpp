@@ -119,8 +119,6 @@ bool isNoBreakBeforeCjkPunctuation(const uint32_t cp) {
   }
 }
 
-bool isClosingPunctuationForJustify(const uint32_t cp) { return isNoBreakBeforeCjkPunctuation(cp); }
-
 bool isNoBreakAfterCjkPunctuation(const uint32_t cp) {
   switch (cp) {
     case '(':
@@ -467,9 +465,8 @@ int guideDotNaturalGap(const GfxRenderer& renderer, const int fontId, const std:
          renderer.getSpaceAdvance(fontId, GUIDE_DOT_CODEPOINT, firstCodepoint(rightWord), EpdFontFamily::REGULAR);
 }
 
-size_t guideDotGapSlots(const std::string& rightWord) {
-  return 1 + (isClosingPunctuationForJustify(firstCodepoint(rightWord)) ? 0 : 1);
-}
+// One word space becomes two equal gaps around the guide dot.
+constexpr size_t GUIDE_DOT_GAP_SLOTS = 2;
 
 int wordSpacingExtraFromGap(const int gap, const uint8_t wordSpacing) {
   if (gap <= 0) {
@@ -523,17 +520,18 @@ size_t gapSlotsBeforeToken(const std::string& leftWord, const std::string& right
                                        parseInlineImageToken(rightWord.c_str(), imageId, imageWidth, imageHeight)))
     return 0;
   if (guideDotBefore) {
-    return guideDotGapSlots(rightWord);
+    return GUIDE_DOT_GAP_SLOTS;
   }
   if (noSpaceBefore) {
     // Justification never opens a gap after a hyphen/dash break opportunity.
     if (endsWithBreakableHyphen(leftWord)) return 0;
-    return isClosingPunctuationForJustify(firstCodepoint(rightWord)) ? 0 : 1;
+    return isNoBreakBeforeCjkPunctuation(firstCodepoint(rightWord)) ? 0 : 1;
   }
   if (continues) {
     return rightWord == " " ? 1 : 0;
   }
-  return isClosingPunctuationForJustify(firstCodepoint(rightWord)) ? 0 : 1;
+  // A real word space always stretches: » and › open a quotation in German.
+  return 1;
 }
 
 int guideDotSecondGap(const GfxRenderer& renderer, const int fontId, const std::string& rightWord) {
@@ -957,11 +955,6 @@ void ParsedText::setRubyGroupAt(size_t startIndex, size_t count, const std::stri
     wordContinues[idx] = true;       // Prevent the page breaker from splitting group ruby.
     wordNoSpaceBefore[idx] = false;  // Keep allowsBreak() disabled for the continuation.
   }
-}
-
-void ParsedText::ensureRubyCapacity() {
-  // No-op: rubyTexts is a std::deque (chunked growth, no capacity to pre-reserve
-  // and no large contiguous reallocation to avoid). Kept for call-site stability.
 }
 
 int ParsedText::resolveFirstLineIndent(const bool isFirstLine, const GfxRenderer& /*renderer*/,
@@ -1578,80 +1571,8 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
     return false;
   }
 
-  // Split the word at the selected breakpoint and append a hyphen if required.
-  std::string remainder = word.substr(chosenOffset);
-  uint32_t remainderOffset = visibleOffsetAt(wordIndex);
-  uint32_t remainderReferenceOffset =
-      trackReferenceOffsets && wordIndex < wordReferenceOffsets.size() ? wordReferenceOffsets[wordIndex] : 0;
-  const auto* offsetPtr = reinterpret_cast<const unsigned char*>(word.data());
-  const auto* const splitPtr = offsetPtr + chosenOffset;
-  while (offsetPtr < splitPtr) {
-    utf8NextCodepoint(&offsetPtr);
-    remainderOffset++;
-    remainderReferenceOffset++;
-  }
-  words[wordIndex].resize(chosenOffset);
-  if (chosenNeedsHyphen) {
-    words[wordIndex].push_back('-');
-    wordBackgroundBlack[wordIndex] |= TextBlock::WORD_FLAG_INSERTED_HYPHEN;
-  }
-  const FocusTokenMetadata prefixFocus = computeFocusMetadata(words[wordIndex], style, focusReadingEnabled);
-  wordStyles[wordIndex] = prefixFocus.style;
-  wordFocusBoundary[wordIndex] = prefixFocus.boundary;
-
-  // Insert the remainder word (with matching style and continuation flag) directly after the prefix.
-  const FocusTokenMetadata remainderFocus = computeFocusMetadata(remainder, style, focusReadingEnabled);
-  shiftInlinePaddingsAfter(wordIndex);
-  words.insert(words.begin() + wordIndex + 1, remainder);
-  insertVisibleOffset(wordIndex + 1, remainderOffset);
-  if (trackReferenceOffsets) {
-    wordReferenceOffsets.insert(wordReferenceOffsets.begin() + wordIndex + 1, remainderReferenceOffset);
-  }
-  wordStyles.insert(wordStyles.begin() + wordIndex + 1, remainderFocus.style);
-  wordBackgroundBlack.insert(wordBackgroundBlack.begin() + wordIndex + 1, wordBackgroundBlack[wordIndex]);
-  // The hyphen remainder starts fresh on the next line and does not inherit a virtual guide dot.
-  wordFocusBoundary.insert(wordFocusBoundary.begin() + wordIndex + 1, remainderFocus.boundary);
-  wordGuideDotBefore.insert(wordGuideDotBefore.begin() + wordIndex + 1, false);
-  wordBackgroundBlack[wordIndex + 1] &= static_cast<uint8_t>(~TextBlock::WORD_FLAG_INSERTED_HYPHEN);
-  if (wordIndex + 1 <= rubyTexts.size()) {
-    rubyTexts.insert(rubyTexts.begin() + wordIndex + 1, "");
-  }
-
-  // Continuation flag handling after splitting a word into prefix + remainder.
-  //
-  // The prefix keeps the original word's continuation flag so that no-break-space groups
-  // stay linked. The remainder always gets continues=false because it starts on the next
-  // line and is not attached to the prefix.
-  //
-  // Example: "200&#xA0;Quadratkilometer" produces tokens:
-  //   [0] "200"               continues=false
-  //   [1] " "                 continues=true
-  //   [2] "Quadratkilometer"  continues=true   <-- the word being split
-  //
-  // After splitting "Quadratkilometer" at "Quadrat-" / "kilometer":
-  //   [0] "200"         continues=false
-  //   [1] " "           continues=true
-  //   [2] "Quadrat-"    continues=true   (KEPT — still attached to the no-break group)
-  //   [3] "kilometer"   continues=false  (NEW — starts fresh on the next line)
-  //
-  // This lets the backtracking loop keep the entire prefix group ("200 Quadrat-") on one
-  // line, while "kilometer" moves to the next line.
-  // wordContinues[wordIndex] is intentionally left unchanged — the prefix keeps its original attachment.
-  wordContinues.insert(wordContinues.begin() + wordIndex + 1, false);
-  wordNoSpaceBefore.insert(wordNoSpaceBefore.begin() + wordIndex + 1, false);
-  if (!rubyTexts.empty()) {
-    rubyTexts.insert(rubyTexts.begin() + wordIndex + 1, "");
-  }
-
-  // Update cached widths to reflect the new prefix/remainder pairing.
-  wordWidths[wordIndex] = static_cast<uint16_t>(chosenWidth);
-  const uint16_t remainderWidth =
-      measureTokenWidth(renderer, fontId, remainder, remainderFocus.style, remainderFocus.boundary);
-  if (!wordWidths.insert(wordIndex + 1, remainderWidth)) {
-    LOG_ERR("PTX", "OOM inserting hyphenated word width");
-    return false;
-  }
-  return true;
+  return splitWordAt(wordIndex, chosenOffset, chosenNeedsHyphen, /*characterBreak=*/false, chosenWidth, renderer, fontId,
+                     wordWidths);
 }
 
 bool ParsedText::splitTokenAtCodepointBoundary(const size_t wordIndex, const int availableWidth,
@@ -1708,44 +1629,63 @@ bool ParsedText::splitTokenAtCodepointBoundary(const size_t wordIndex, const int
     return false;
   }
 
-  std::string remainder = word.substr(chosenOffset);
+  return splitWordAt(wordIndex, chosenOffset, /*needsHyphen=*/false, /*characterBreak=*/true, chosenWidth, renderer,
+                     fontId, wordWidths);
+}
+
+// Splits a word into the part that ends the line and the part that starts the next one.
+bool ParsedText::splitWordAt(const size_t wordIndex, const size_t offset, const bool needsHyphen,
+                             const bool characterBreak, const int prefixWidth, const GfxRenderer& renderer,
+                             const int fontId, ArenaVector<uint16_t>& wordWidths) {
+  const auto style = wordStyles[wordIndex];
+  const std::string remainder = words[wordIndex].substr(offset);
   uint32_t remainderOffset = visibleOffsetAt(wordIndex);
   uint32_t remainderReferenceOffset =
       trackReferenceOffsets && wordIndex < wordReferenceOffsets.size() ? wordReferenceOffsets[wordIndex] : 0;
-  const auto* offsetPtr = reinterpret_cast<const unsigned char*>(word.data());
-  const auto* const splitPtr = offsetPtr + chosenOffset;
+  const auto* offsetPtr = reinterpret_cast<const unsigned char*>(words[wordIndex].data());
+  const auto* const splitPtr = offsetPtr + offset;
   while (offsetPtr < splitPtr) {
     utf8NextCodepoint(&offsetPtr);
     remainderOffset++;
     remainderReferenceOffset++;
   }
-  words[wordIndex].resize(chosenOffset);
+  words[wordIndex].resize(offset);
+  if (needsHyphen) {
+    words[wordIndex].push_back('-');
+    wordBackgroundBlack[wordIndex] |= TextBlock::WORD_FLAG_INSERTED_HYPHEN;
+  }
   const FocusTokenMetadata prefixFocus = computeFocusMetadata(words[wordIndex], style, focusReadingEnabled);
   wordStyles[wordIndex] = prefixFocus.style;
   wordFocusBoundary[wordIndex] = prefixFocus.boundary;
   const FocusTokenMetadata remainderFocus = computeFocusMetadata(remainder, style, focusReadingEnabled);
   reserveTokenCapacity(1);
   shiftInlinePaddingsAfter(wordIndex);
-  words.insert(words.begin() + wordIndex + 1, remainder);
-  insertVisibleOffset(wordIndex + 1, remainderOffset);
-  if (trackReferenceOffsets) {
-    wordReferenceOffsets.insert(wordReferenceOffsets.begin() + wordIndex + 1, remainderReferenceOffset);
-  }
-  wordStyles.insert(wordStyles.begin() + wordIndex + 1, remainderFocus.style);
-  wordBackgroundBlack.insert(wordBackgroundBlack.begin() + wordIndex + 1, wordBackgroundBlack[wordIndex]);
-  wordFocusBoundary.insert(wordFocusBoundary.begin() + wordIndex + 1, remainderFocus.boundary);
-  wordGuideDotBefore.insert(wordGuideDotBefore.begin() + wordIndex + 1, false);
-  wordBackgroundBlack[wordIndex + 1] &= static_cast<uint8_t>(~TextBlock::WORD_FLAG_INSERTED_HYPHEN);
-  wordContinues.insert(wordContinues.begin() + wordIndex + 1, false);
-  wordNoSpaceBefore.insert(wordNoSpaceBefore.begin() + wordIndex + 1, true);
 
-  wordWidths[wordIndex] = static_cast<uint16_t>(chosenWidth);
+  const size_t next = wordIndex + 1;
+  words.insert(words.begin() + next, remainder);
+  insertVisibleOffset(next, remainderOffset);
+  if (trackReferenceOffsets) {
+    wordReferenceOffsets.insert(wordReferenceOffsets.begin() + next, remainderReferenceOffset);
+  }
+  wordStyles.insert(wordStyles.begin() + next, remainderFocus.style);
+  wordBackgroundBlack.insert(
+      wordBackgroundBlack.begin() + next,
+      static_cast<uint8_t>(wordBackgroundBlack[wordIndex] & ~TextBlock::WORD_FLAG_INSERTED_HYPHEN));
+  wordFocusBoundary.insert(wordFocusBoundary.begin() + next, remainderFocus.boundary);
+  wordGuideDotBefore.insert(wordGuideDotBefore.begin() + next, false);
+  // The prefix keeps its continuation flag, so "200&nbsp;Quadrat-" stays one group; the remainder
+  // starts the next line and is attached to nothing.
+  wordContinues.insert(wordContinues.begin() + next, false);
+  wordNoSpaceBefore.insert(wordNoSpaceBefore.begin() + next, characterBreak);
+  if (next <= rubyTexts.size()) rubyTexts.insert(rubyTexts.begin() + next, "");
+
+  wordWidths[wordIndex] = static_cast<uint16_t>(prefixWidth);
   const uint16_t remainderWidth =
-      remainder.size() >= PATHOLOGICAL_TOKEN_MIN_BYTES
+      characterBreak && remainder.size() >= PATHOLOGICAL_TOKEN_MIN_BYTES
           ? std::numeric_limits<uint16_t>::max()
           : measureTokenWidth(renderer, fontId, remainder, remainderFocus.style, remainderFocus.boundary);
-  if (!wordWidths.insert(wordIndex + 1, remainderWidth)) {
-    LOG_ERR("PTX", "OOM inserting split token width");
+  if (!wordWidths.insert(next, remainderWidth)) {
+    LOG_ERR("PTX", "OOM inserting split word width");
     return false;
   }
   return true;
@@ -2120,7 +2060,7 @@ bool ParsedText::extractLine(Arena& scratchArena, const size_t breakIndex, const
             2;
         const int secondGap =
             guideDotSecondGap(renderer, fontId, outWords.back()) +
-            (isClosingPunctuationForJustify(firstCodepoint(outWords.back())) ? 0 : activeJustifyExtra) +
+            activeJustifyExtra +
             wordSpacingSecondHalf;
         const int dotX = static_cast<int>(lineXPos[i]) - secondGap -
                          renderer.getTextAdvanceX(fontId, GUIDE_DOT_UTF8, EpdFontFamily::REGULAR);

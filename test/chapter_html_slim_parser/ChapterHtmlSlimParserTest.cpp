@@ -318,7 +318,7 @@ TEST_F(ChapterHtmlSlimParserTest, HiddenIdsDoNotBecomeAnchorsOrTocPageBreaks) {
     ChapterHtmlSlimParser::startElement(&parser, "h1", attributes);
     ChapterHtmlSlimParser::characterData(&parser, "Hidden", 6);
     ChapterHtmlSlimParser::endElement(&parser, "h1");
-    EXPECT_TRUE(parser.pendingAnchorId.empty());
+    EXPECT_TRUE(parser.pendingAnchors.empty());
     ChapterHtmlSlimParser::startElement(&parser, "p", nullptr);
     EXPECT_TRUE(parser.anchorData.empty());
     EXPECT_EQ(parser.completedPageCount, 0);
@@ -432,31 +432,186 @@ TEST_F(ChapterHtmlSlimParserTest, TextTransformInheritsAndKeepsWordsWhole) {
   EXPECT_EQ(parser.currentTextBlock->words, (std::deque<std::string>{"Plain", "Text"}));
 }
 
+class ChapterPagesTest : public ChapterHtmlSlimParserTest {
+ protected:
+  std::vector<std::unique_ptr<Page>> pages;
+
+  void SetUp() override {
+    ChapterHtmlSlimParserTest::SetUp();
+    parser.completePageFn = [this](std::unique_ptr<Page> page, uint16_t, uint16_t, uint32_t, uint32_t) {
+      pages.push_back(std::move(page));
+    };
+  }
+  void open(const char* name, const char* attribute = nullptr, const char* value = nullptr) {
+    const XML_Char* attributes[] = {attribute, value, nullptr};
+    ChapterHtmlSlimParser::startElement(&parser, name, attributes);
+  }
+  void text(const std::string& value) {
+    ChapterHtmlSlimParser::characterData(&parser, value.c_str(), static_cast<int>(value.size()));
+  }
+  void close(const char* name) { ChapterHtmlSlimParser::endElement(&parser, name); }
+  void element(const char* name, const char* content, const char* id = nullptr) {
+    open(name, id ? "id" : nullptr, id);
+    text(content);
+    close(name);
+  }
+  int pageOf(const std::string& id) {
+    for (const auto& [key, page] : parser.getAnchors()) {
+      if (key == id) return page;
+    }
+    return -1;
+  }
+};
+
+TEST_F(ChapterPagesTest, HeadingMovesToTheNextPageWithItsText) {
+  // 50 lines of 16 pixels fit on a page.
+  for (int i = 0; i < 49; ++i) element("p", "Line", i == 48 ? "before" : nullptr);
+  element("h2", "Title", "title");
+  element("p", "Text", "after");
+  ASSERT_TRUE(parser.finishParse());
+
+  ASSERT_EQ(pages.size(), 2u);
+  EXPECT_EQ(pages[0]->elements.size(), 49u);
+  ASSERT_EQ(pages[1]->elements.size(), 2u);
+  EXPECT_EQ(pages[1]->elements[0]->yPos, 0);
+  EXPECT_EQ(pages[1]->elements[1]->yPos, 16);
+  EXPECT_EQ(pageOf("before"), 0);
+  EXPECT_EQ(pageOf("title"), 1);
+  EXPECT_EQ(pageOf("after"), 1);
+}
+
+TEST_F(ChapterPagesTest, HeadingAloneOnAPageStaysThere) {
+  parser.viewportHeight = 24;
+  element("h2", "Title");
+  element("p", "Text");
+  ASSERT_TRUE(parser.finishParse());
+  EXPECT_EQ(pages.size(), 2u);
+}
+
+TEST_F(ChapterPagesTest, AnchorsPointToThePageWhereTheirTextStarts) {
+  for (int i = 0; i < 50; ++i) element("p", "Line", i == 0 ? "first" : nullptr);
+  element("p", "Note", "note");
+  open("p");
+  open("a", "name", "old-style");
+  close("a");
+  text("Next");
+  close("p");
+  open("p", "id", "empty-at-the-end");
+  close("p");
+  ASSERT_TRUE(parser.finishParse());
+  EXPECT_EQ(pageOf("first"), 0);
+  EXPECT_EQ(pageOf("note"), 1);
+  EXPECT_EQ(pageOf("old-style"), 1);
+  EXPECT_EQ(pageOf("empty-at-the-end"), 1);
+}
+
+TEST_F(ChapterPagesTest, ChapterFromTheContentsListStartsOnAFreshPage) {
+  parser.tocAnchors = {"c1", "c2"};
+  element("h1", "One", "c1");
+  element("p", "Text");
+  open("p");
+  open("a", "id", "c2");
+  close("a");
+  text("Two");
+  close("p");
+  ASSERT_TRUE(parser.finishParse());
+  ASSERT_EQ(pages.size(), 2u);
+  EXPECT_EQ(pageOf("c1"), 0);
+  EXPECT_EQ(pageOf("c2"), 1);
+}
+
+TEST_F(ChapterPagesTest, BlocksPassTheirTextStyleOn) {
+  open("blockquote", "style", "font-style: italic");
+  open("p");
+  text("quoted ");
+  EXPECT_NE(parser.currentTextBlock->getWordStyleAt(0) & EpdFontFamily::ITALIC, 0);
+  close("p");
+  open("p", "style", "font-style: normal");
+  text("plain ");
+  EXPECT_EQ(parser.currentTextBlock->getWordStyleAt(0) & EpdFontFamily::ITALIC, 0);
+  close("p");
+  close("blockquote");
+  open("p");
+  text("after ");
+  EXPECT_EQ(parser.currentTextBlock->getWordStyleAt(0) & EpdFontFamily::ITALIC, 0);
+  EXPECT_EQ(parser.inlineStyleCount_, 0u);
+}
+
+TEST_F(ChapterPagesTest, ClosingBlocksInsideATableKeepsTheStyleAround) {
+  open("div", "style", "margin-left: 10px");
+  open("table");
+  open("tr");
+  open("td");
+  element("p", "a");
+  element("p", "b");
+  open("table");
+  open("tr");
+  element("td", "inner");
+  element("td", "cell");
+  close("tr");
+  close("table");
+  EXPECT_EQ(parser.currentTextBlock->words, (std::deque<std::string>{"a", "b", "inner", "cell"}));
+  close("td");
+  close("tr");
+  close("table");
+  open("p");
+  EXPECT_EQ(parser.currentTextBlock->getBlockStyle().leftInset(), 10);
+  close("p");
+  close("div");
+  EXPECT_EQ(parser.blockStyleCount_, 1u);
+  EXPECT_EQ(parser.depth, 0);
+}
+
+TEST_F(ChapterPagesTest, VeryDeepNestingKeepsTheStacksBalanced) {
+  for (int i = 0; i < 300; ++i) open("div", "style", "font-weight: bold; padding-top: 30000px");
+  text("deep");
+  for (int i = 0; i < 300; ++i) close("div");
+  EXPECT_EQ(parser.blockStyleCount_, 1u);
+  EXPECT_EQ(parser.inlineStyleCount_, 0u);
+  ASSERT_TRUE(parser.finishParse());
+  ASSERT_EQ(pages.size(), 1u);
+  EXPECT_EQ(pages[0]->elements[0]->yPos, 0);
+}
+
+TEST_F(ChapterPagesTest, PrintedPageMarksOnBookTextKeepTheText) {
+  open("span", "epub:type", "pagebreak");
+  text("12 ");
+  close("span");
+  EXPECT_TRUE(parser.currentTextBlock->isEmpty());
+  open("p", "epub:type", "pagebreak");
+  text("Text ");
+  EXPECT_EQ(parser.currentTextBlock->size(), 1u);
+}
+
+TEST_F(ChapterPagesTest, TextAfterAClosedHeadingIsItsOwnParagraph) {
+  parser.hyphenationEnabled = true;
+  open("h1");
+  text("Title");
+  EXPECT_FALSE(parser.currentTextBlock->hyphenationEnabled);
+  close("h1");
+  text("\n");
+  EXPECT_EQ(parser.currentTextBlock->words[0], "Title");
+  text("text ");
+  ASSERT_EQ(parser.currentTextBlock->size(), 1u);
+  EXPECT_EQ(parser.currentTextBlock->words[0], "text");
+  EXPECT_TRUE(parser.currentTextBlock->hyphenationEnabled);
+}
+
+TEST_F(ChapterPagesTest, PreformattedTextKeepsItsLines) {
+  element("pre", "\none\ntwo\n\nthree");
+  ASSERT_TRUE(parser.finishParse());
+  ASSERT_EQ(pages.size(), 1u);
+  ASSERT_EQ(pages[0]->elements.size(), 3u);
+  EXPECT_EQ(pages[0]->elements[0]->yPos, 0);
+  EXPECT_EQ(pages[0]->elements[1]->yPos, 16);
+  EXPECT_EQ(pages[0]->elements[2]->yPos, 48);
+}
+
+TEST_F(ChapterPagesTest, InvisibleMarksInTextKeepThePositionCount) {
+  text("a\xEF\xBB\xBF" "b\xC2\xA0" "c d ");
+  EXPECT_EQ(parser.currentTextBlock->words, (std::deque<std::string>{"ab", " ", "c", "d"}));
+  EXPECT_EQ(parser.currentTextBlock->visibleOffsetAt(2), 4u);
+  EXPECT_EQ(parser.currentTextBlock->visibleOffsetAt(3), 6u);
+}
+
 }  // namespace
-
-size_t insertDoctypeIfMissing(char* buf, size_t len, size_t cap);
-
-namespace {
-XML_Status parseWithFallbackDoctype(std::string text) {
-  text.resize(text.size() + 64);
-  const size_t len = insertDoctypeIfMissing(text.data(), text.size() - 64, text.size());
-  XML_Parser xml = XML_ParserCreate(nullptr);
-  XML_SetDefaultHandlerExpand(xml, [](void*, const XML_Char*, int) {});
-  const XML_Status status = XML_Parse(xml, text.data(), static_cast<int>(len), XML_TRUE);
-  XML_ParserFree(xml);
-  return status;
-}
-}  // namespace
-
-TEST(FallbackDoctypeTest, HtmlEntityWithoutDoctypeParses) {
-  EXPECT_EQ(parseWithFallbackDoctype("<?xml version=\"1.0\"?>\n<html><p>a&nbsp;b</p></html>"), XML_STATUS_OK);
-  EXPECT_EQ(parseWithFallbackDoctype("\xEF\xBB\xBF<html><p>a&mdash;b</p></html>"), XML_STATUS_OK);
-  EXPECT_EQ(parseWithFallbackDoctype("<!DOCTYPE html>\n<html><p>a</p></html>"), XML_STATUS_OK);
-}
-
-TEST(FallbackDoctypeTest, LeavesExistingDoctypeAndNonUtf8Alone) {
-  char withDoctype[64] = "<!doctype html><html/>";
-  EXPECT_EQ(insertDoctypeIfMissing(withDoctype, strlen(withDoctype), sizeof(withDoctype)), strlen(withDoctype));
-  char utf16[64] = "\xFF\xFE<\0h\0";
-  EXPECT_EQ(insertDoctypeIfMissing(utf16, 6, sizeof(utf16)), 6u);
-}

@@ -41,9 +41,10 @@ void XMLCALL PreviewBlockLocator::handleStartElement(void* userData, const XML_C
 
   const char* id = nullptr;
   for (int i = 0; atts && atts[i]; i += 2) {
-    if (strcmp(atts[i], "id") == 0) {
+    // Old books name a target with <a name="...">.
+    if (strcmp(atts[i], "id") == 0 || (!id && strcmp(name, "a") == 0 && strcmp(atts[i], "name") == 0)) {
       id = atts[i + 1];
-      break;
+      if (strcmp(id, self->anchorId_) == 0) break;
     }
   }
 
