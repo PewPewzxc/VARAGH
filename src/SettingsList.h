@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <functional>
 #include <iterator>
 #include <string>
 #include <utility>
@@ -583,21 +584,48 @@ inline SettingInfo buildSideButtonActionSetting(const StrId nameId, uint8_t Cros
 // Shared settings list used by both the device settings UI and the web settings API.
 // Each entry has a key (for JSON API) and category (for grouping).
 // ACTION-type entries and entries without a key are device-only.
-//
-// The static list is constructed exactly once (master's optimization, #1086 +
-// #1636) so the per-entry SettingInfo cost is paid once. Read-only consumers
-// can use it directly; mutable device UI lists use getSettingsList(), which
-// returns an owned copy and can add SD-card font and dictionary options.
 // Four edge gesture entries are compiled only for touch devices.
 inline constexpr size_t BASE_SETTINGS_CAPACITY = 105 + (CROSSINK_APP_CAP_TOUCH ? 4 : 0);
 
-inline std::vector<SettingInfo> buildBaseSettingsList() {
+// Hands the settings over one at a time: the whole catalog takes 34 KB, which X3/X4 cannot keep in memory
+// just to save or load the settings.
+inline void forEachBaseSetting(const std::function<void(SettingInfo&)>& visit) {
   {  // this block only keeps the indentation CrossInk has, for easy merges
-    std::vector<SettingInfo> v;
-    // Reserve the maximum final size. Growing this process-lifetime vector
-    // would otherwise leave it holding roughly twice the memory it needs.
-    v.reserve(BASE_SETTINGS_CAPACITY);
-    auto add = [&v](SettingInfo setting) { v.push_back(std::move(setting)); };
+    // Only show tilt page turn settings when the active device has a supported IMU.
+    const bool hasTilt = QuickActions::supportsTiltPageTurn();
+    const auto add = [&visit, hasTilt](SettingInfo setting) {
+      const bool isShortPower = settingKeyIs(setting, "shortPwrBtn");
+      if (!hasTilt) {
+        if (isShortPower || settingKeyIs(setting, "longPwrBtn")) {
+          removeEnumRawValue(setting, static_cast<uint8_t>(CrossPointSettings::TOGGLE_TILT_PAGE_TURN));
+        } else if (setting.nameId == StrId::STR_LONG_PRESS_MENU_ACTION ||
+                   setting.nameId == StrId::STR_LONG_PRESS_BACK_ACTION) {
+          removeEnumRawValue(setting, static_cast<uint8_t>(CrossPointSettings::LONG_MENU_TOGGLE_TILT_PAGE_TURN));
+        }
+      }
+      if (setting.nameId == StrId::STR_SLEEP_SCREEN && !gpio.deviceIsX3()) {
+        removeEnumRawValue(setting, static_cast<uint8_t>(CrossPointSettings::MINIMAL_STATS_SLEEP));
+      }
+      visit(setting);
+      if (isShortPower && hasTilt) {
+        SettingInfo tilt = SettingInfo::Toggle(StrId::STR_TILT_PAGE_TURN, &CrossPointSettings::tiltPageTurn,
+                                               "tiltPageTurn", StrId::STR_CAT_CONTROLS);
+        visit(tilt);
+        SettingInfo direction =
+            SettingInfo::Enum(StrId::STR_TILT_PAGE_TURN_DIRECTION, &CrossPointSettings::tiltPageTurnDirection,
+#if CROSSINK_APP_DEVICE_X4CLASSIC || defined(SIMULATOR_DEVICE_X4_CLASSIC)
+                              // X4 Classic's X-axis has the opposite sign from the original X3 calibration.
+                              // Keep the stored direction, but name its physical motion accurately.
+                              {StrId::STR_TILT_DIRECTION_LEFT_RIGHT_INVERTED, StrId::STR_TILT_DIRECTION_LEFT_RIGHT,
+                               StrId::STR_TILT_DIRECTION_FORWARD_BACK, StrId::STR_TILT_DIRECTION_FORWARD_BACK_INVERTED},
+#else
+                              {StrId::STR_TILT_DIRECTION_LEFT_RIGHT, StrId::STR_TILT_DIRECTION_LEFT_RIGHT_INVERTED,
+                               StrId::STR_TILT_DIRECTION_FORWARD_BACK, StrId::STR_TILT_DIRECTION_FORWARD_BACK_INVERTED},
+#endif
+                              "tiltPageTurnDirection", StrId::STR_CAT_CONTROLS);
+        visit(direction);
+      }
+    };
 
     // --- Display ---
     add(buildSleepScreenSetting());
@@ -1071,53 +1099,14 @@ inline std::vector<SettingInfo> buildBaseSettingsList() {
     // on next WiFi connect, which is useful when crossing time zones.
     add(SettingInfo::Toggle(StrId::STR_CLOCK_SYNCED, &CrossPointSettings::clockHasBeenSynced, "clockHasBeenSynced",
                             StrId::STR_CAT_SYSTEM));
-    // Only show tilt page turn settings when the active device has a supported IMU.
-    if (QuickActions::supportsTiltPageTurn()) {
-      auto shortPowerButtonIt = std::find_if(
-          v.begin(), v.end(), [](const SettingInfo& setting) { return settingKeyIs(setting, "shortPwrBtn"); });
-      if (shortPowerButtonIt != v.end()) {
-        auto insertPos = v.insert(shortPowerButtonIt + 1,
-                                  SettingInfo::Toggle(StrId::STR_TILT_PAGE_TURN, &CrossPointSettings::tiltPageTurn,
-                                                      "tiltPageTurn", StrId::STR_CAT_CONTROLS));
-        v.insert(
-            insertPos + 1,
-            SettingInfo::Enum(StrId::STR_TILT_PAGE_TURN_DIRECTION, &CrossPointSettings::tiltPageTurnDirection,
-#if CROSSINK_APP_DEVICE_X4CLASSIC || defined(SIMULATOR_DEVICE_X4_CLASSIC)
-                              // X4 Classic's X-axis has the opposite sign from the original X3 calibration.
-                              // Keep the stored direction, but name its physical motion accurately.
-                              {StrId::STR_TILT_DIRECTION_LEFT_RIGHT_INVERTED, StrId::STR_TILT_DIRECTION_LEFT_RIGHT,
-                               StrId::STR_TILT_DIRECTION_FORWARD_BACK, StrId::STR_TILT_DIRECTION_FORWARD_BACK_INVERTED},
-#else
-                              {StrId::STR_TILT_DIRECTION_LEFT_RIGHT, StrId::STR_TILT_DIRECTION_LEFT_RIGHT_INVERTED,
-                               StrId::STR_TILT_DIRECTION_FORWARD_BACK, StrId::STR_TILT_DIRECTION_FORWARD_BACK_INVERTED},
-#endif
-                              "tiltPageTurnDirection", StrId::STR_CAT_CONTROLS));
-      }
-    } else {
-      for (auto& setting : v) {
-        if (settingKeyIs(setting, "shortPwrBtn") || settingKeyIs(setting, "longPwrBtn")) {
-          removeEnumRawValue(setting, static_cast<uint8_t>(CrossPointSettings::TOGGLE_TILT_PAGE_TURN));
-        } else if (setting.nameId == StrId::STR_LONG_PRESS_MENU_ACTION ||
-                   setting.nameId == StrId::STR_LONG_PRESS_BACK_ACTION) {
-          removeEnumRawValue(setting, static_cast<uint8_t>(CrossPointSettings::LONG_MENU_TOGGLE_TILT_PAGE_TURN));
-        }
-      }
-    }
-
-    if (!gpio.deviceIsX3()) {
-      auto sleepScreenIt =
-          std::find_if(v.begin(), v.end(), [](const SettingInfo& s) { return s.nameId == StrId::STR_SLEEP_SCREEN; });
-      if (sleepScreenIt != v.end()) {
-        removeEnumRawValue(*sleepScreenIt, static_cast<uint8_t>(CrossPointSettings::MINIMAL_STATS_SLEEP));
-      }
-    }
-    return v;
   }
 }
 
-inline const std::vector<SettingInfo>& getBaseSettingsList() {
-  static const std::vector<SettingInfo> baseList = buildBaseSettingsList();
-  return baseList;
+inline std::vector<SettingInfo> getBaseSettingsList() {
+  std::vector<SettingInfo> list;
+  list.reserve(BASE_SETTINGS_CAPACITY);
+  forEachBaseSetting([&list](SettingInfo& setting) { list.push_back(std::move(setting)); });
+  return list;
 }
 
 inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* registry = nullptr,

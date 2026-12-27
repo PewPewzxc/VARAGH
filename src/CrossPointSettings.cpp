@@ -448,10 +448,8 @@ uint16_t CrossPointSettings::getReadingIdleTimeThresholdSeconds() const {
 
 void CrossPointSettings::toJson(JsonDocument& doc) const {
   std::lock_guard<std::mutex> lock(_mutex);
-  std::vector<SettingInfo> temporary;
-  if (freeCatalogAfterUse) temporary = buildBaseSettingsList();
-  for (const auto& info : freeCatalogAfterUse ? temporary : getBaseSettingsList()) {
-    if (!info.key || (!info.valuePtr && !info.value16Ptr && !info.stringOffset)) continue;
+  forEachBaseSetting([&doc, this](const SettingInfo& info) {
+    if (!info.key || (!info.valuePtr && !info.value16Ptr && !info.stringOffset)) return;
     if (info.stringOffset) {
       const char* value = reinterpret_cast<const char*>(this) + info.stringOffset;
       if (info.obfuscated) {
@@ -468,7 +466,7 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
       if (isSleepScreenSetting(info)) value = sleepScreenModeToStorage(value);
       doc[info.key] = value;
     }
-  }
+  });
 
   JsonObject bars = doc["readerStatusBars"].to<JsonObject>();
   bars["version"] = 1;
@@ -532,17 +530,15 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
   if (doc["statusBarChapterPageCount"].isNull()) applyLegacyStatusBarSettings(*this);
   screenInverted = clamp(doc["screenInverted"] | screenInverted, 2, screenInverted);
 
-  std::vector<SettingInfo> temporary;
-  if (freeCatalogAfterUse) temporary = buildBaseSettingsList();
-  for (const auto& info : freeCatalogAfterUse ? temporary : getBaseSettingsList()) {
-    if (!info.key || (!info.valuePtr && !info.value16Ptr && !info.stringOffset)) continue;
+  forEachBaseSetting([&](const SettingInfo& info) {
+    if (!info.key || (!info.valuePtr && !info.value16Ptr && !info.stringOffset)) return;
     if (info.stringOffset) {
       char* destination = reinterpret_cast<char*>(this) + info.stringOffset;
       if (info.stringMaxLen == 0) {
         LOG_ERR("CPS", "Misconfigured SettingInfo: stringMaxLen is 0 for key '%s'", info.key);
         destination[0] = '\0';
         needsResave = true;
-        continue;
+        return;
       }
       const std::string fieldDefault = destination;
       std::string value;
@@ -577,7 +573,7 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
         destination[0] = '\0';
         needsResave = true;
       }
-      continue;
+      return;
     }
 
     if (info.value16Ptr) {
@@ -587,7 +583,7 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
         value = std::clamp(value, info.valueRange.min, info.valueRange.max);
       }
       this->*(info.value16Ptr) = value;
-      continue;
+      return;
     }
 
     const uint8_t fieldDefault = this->*(info.valuePtr);
@@ -602,7 +598,7 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
       value = sleepScreenStorageToMode(storedValue);
       if (sleepScreenModeToStorage(value) != storedValue) needsResave = true;
       this->*(info.valuePtr) = value;
-      continue;
+      return;
     }
     if (strcmp(info.key, "fontSize") == 0 && !doc["fontSize"].isNull() && value < MIN_READER_FONT_POINT_SIZE) {
       if (doc["sdFontFamilyName"].is<const char*>() && doc["sdFontFamilyName"].as<const char*>()[0] != '\0') {
@@ -623,7 +619,7 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
       value = std::clamp(value, static_cast<uint8_t>(info.valueRange.min), static_cast<uint8_t>(info.valueRange.max));
     }
     this->*(info.valuePtr) = value;
-  }
+  });
 
   // Old settings assigned one layout and one long-press mode to both side
   // buttons. Populate only missing new keys so partially upgraded settings
