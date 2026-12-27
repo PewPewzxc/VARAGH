@@ -375,6 +375,34 @@ class CoverImageRefScanner final : public Print {
   }
 };
 
+// Finds DRM in META-INF/encryption.xml. Embedded fonts are often only obfuscated (other algorithm
+// names), and those books read fine.
+class DrmScanner final : public Print {
+ public:
+  bool found = false;
+
+  size_t write(const uint8_t data) override { return write(&data, 1); }
+
+  size_t write(const uint8_t* buffer, const size_t size) override {
+    for (size_t i = 0; i < size; ++i) {
+      for (size_t p = 0; p < std::size(kPatterns); ++p) {
+        const char c = static_cast<char>(buffer[i]);
+        matched[p] = c == kPatterns[p][matched[p]] ? matched[p] + 1 : c == kPatterns[p][0] ? 1 : 0;
+        if (kPatterns[p][matched[p]] == '\0') {
+          found = true;
+          matched[p] = 0;
+        }
+      }
+    }
+    return size;
+  }
+
+ private:
+  // Adobe, Barnes & Noble, Kobo and LCP use an XML Encryption AES method; Apple has its own.
+  static constexpr const char* kPatterns[] = {"#aes", "itunes.apple.com/dataenc"};
+  size_t matched[std::size(kPatterns)] = {};
+};
+
 class ContentsDocumentScanner final : public Print {
  public:
   bool isContentsDocument() const { return contentsDocument; }
@@ -1028,6 +1056,15 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, const XLoc
   } sharedZipScope{sharedZip};
   if (openZip.open()) sharedZip = &openZip;
 
+  DrmScanner drm;
+  size_t encryptionBytes = 0;
+  if (getItemSize("META-INF/encryption.xml", &encryptionBytes) &&
+      readItemContentsToStream("META-INF/encryption.xml", drm, 512) && drm.found) {
+    LOG_ERR("EBP", "Book is copy protected (DRM)");
+    lastLoadFailure = OpenFailure::CopyProtected;
+    return false;
+  }
+
   // OPF Pass
   uint32_t phaseStartedMs = millis();
   BookMetadataCache::BookMetadata bookMetadata;
@@ -1058,19 +1095,15 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, const XLoc
     return false;
   }
 
-  bool tocParsed = false;
-
-  // Try EPUB 3 nav document first (preferred)
+  // Try EPUB 3 nav document first (preferred), then the NCX when it gave no entries
   if (!tocNavItem.empty()) {
-    tocParsed = parseTocNavFile();
+    parseTocNavFile();
+  }
+  if (bookMetadataCache->getTocCount() == 0 && !tocNcxItem.empty()) {
+    parseTocNcxFile();
   }
 
-  // Fall back to NCX if nav parsing failed or wasn't available
-  if (!tocParsed && !tocNcxItem.empty()) {
-    tocParsed = parseTocNcxFile();
-  }
-
-  if (!tocParsed) {
+  if (bookMetadataCache->getTocCount() == 0) {
     LOG_ERR("EBP", "Warning: Could not parse any TOC format");
     // Continue anyway - book will work without TOC
   }
@@ -2355,18 +2388,15 @@ int Epub::resolveHrefToSpineIndex(const std::string& href) const {
   // Same-file reference (anchor-only)
   if (target.empty()) return -1;
 
-  // Extract just the filename for comparison
-  size_t targetSlash = target.find_last_of('/');
-  std::string targetFilename = (targetSlash != std::string::npos) ? target.substr(targetSlash + 1) : target;
-
+  // The target may lack the leading folders: accept a match of its whole path at the end of a
+  // chapter's path at once, and remember the first one that shares only the file name.
+  const std::string pathEnd = "/" + target;
+  const std::string nameEnd = pathEnd.substr(pathEnd.find_last_of('/'));
+  int sameName = -1;
   for (int i = 0; i < getSpineItemsCount(); i++) {
-    const auto& spineHref = getSpineItem(i).href;
-    // Try exact match first
-    if (spineHref == target) return i;
-    // Then filename-only match
-    size_t spineSlash = spineHref.find_last_of('/');
-    std::string spineFilename = (spineSlash != std::string::npos) ? spineHref.substr(spineSlash + 1) : spineHref;
-    if (spineFilename == targetFilename) return i;
+    const std::string spinePath = "/" + getSpineItem(i).href;
+    if (spinePath.ends_with(pathEnd)) return i;
+    if (sameName < 0 && spinePath.ends_with(nameEnd)) sameName = i;
   }
-  return -1;
+  return sameName;
 }

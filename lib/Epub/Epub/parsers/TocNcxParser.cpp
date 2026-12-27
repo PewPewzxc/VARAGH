@@ -114,7 +114,7 @@ void XMLCALL TocNcxParser::startElement(void* userData, const XML_Char* name, co
 
 void XMLCALL TocNcxParser::characterData(void* userData, const XML_Char* s, const int len) {
   auto* self = static_cast<TocNcxParser*>(userData);
-  if (self->state == IN_NAV_LABEL_TEXT) {
+  if (self->state == IN_NAV_LABEL_TEXT && self->currentLabel.size() < 512) {
     self->currentLabel.append(s, len);
   }
 }

@@ -53,6 +53,7 @@ class Epub {
     None,
     OutOfMemory,
     InvalidOrUnreadable,
+    CopyProtected,
   };
 
   struct SourceChildRange {

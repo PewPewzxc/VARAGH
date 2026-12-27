@@ -114,7 +114,7 @@ void XMLCALL TocNavParser::characterData(void* userData, const XML_Char* s, cons
   auto* self = static_cast<TocNavParser*>(userData);
 
   // Only collect text when inside an anchor within the TOC nav
-  if (self->state == IN_ANCHOR) {
+  if (self->state == IN_ANCHOR && self->currentLabel.size() < 512) {
     self->currentLabel.append(s, len);
   }
 }
