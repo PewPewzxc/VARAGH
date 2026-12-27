@@ -132,9 +132,9 @@ Vazirmatn Bold so it stands out on e-ink, with or without NotoVazir, on all thre
 readers.
 
 ### Persian menus and keyboard (1.3.0)
-- **Persian is a menu language**, written right to left. From 1.3.1 it is a
-  small download in **Settings → Language & Dictionaries → Language**, like the other 26
-  download languages; English and Deutsch are built in.
+- **Persian is a menu language**, written right to left. English, German and
+  Persian are built in from 1.6.0; 26 more languages are small downloads in
+  **Settings → Language & Dictionaries → Language**.
 - **Persian keyboard**: standard letter rows with پ چ ژ گ ک ی and a half-space
   key, in **Keyboard layouts**.
 - **Caps Lock** on every keyboard: tap Shift twice or hold it; the key shows a
@@ -570,10 +570,10 @@ something is slow.
 
 <p align="center">
   <img src="docs/images/varagh/v1.3.1/summer-time.png" width="300" alt="Summer Time setting with Off, EU (Germany) and US"><br>
-  <sub>Settings → Device → <b>Summer Time</b>, beside Live Clock and Automatic Time Zone.</sub>
+  <sub>Settings → Date &amp; Time → <b>Summer Time</b>, beside Live Clock and Automatic Time Zone.</sub>
 </p>
 
-**Settings → Date & Time → Summer Time** (up to 1.3.0: Settings → General): Off, EU (Germany) or US. On
+**Settings → Date & Time → Summer Time** (up to 1.3.0: Settings → System → Device): Off, EU (Germany) or US. On
 readers with a clock, the time then changes automatically on the right dates.
 It applies to the clock, reading statistics, the dates saved with highlights,
 and file dates on the SD card.

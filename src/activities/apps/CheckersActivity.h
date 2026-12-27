@@ -30,14 +30,10 @@ class CheckersActivity final : public Activity {
 
  private:
   enum class Panel : uint8_t { Board, NewGame };
-  enum Opponent : uint8_t { Computer = 0, TwoPlayers = 1 };
+  using enum gameui::Opponent;
   enum Tool { Undo = 0, Hint = 1, kToolCount = 2 };
 
-  struct Settings {
-    uint8_t opponent = Computer;
-    uint8_t level = 1;  // 0 easy, 1 medium, 2 hard
-    uint8_t human = checkers::Dark;
-  };
+  using Settings = gameui::Match;
 
   struct Job {
     checkers::Position root;
@@ -67,7 +63,6 @@ class CheckersActivity final : public Activity {
   void drawBoard() const;
   void drawPiece(const gameui::Box& box, uint8_t content) const;
   void drawStrip(int y, checkers::Side side) const;
-  void drawNewGamePanel() const;
 
   std::unique_ptr<checkers::Game> game;
   std::unique_ptr<Job> job;
@@ -88,12 +83,7 @@ class CheckersActivity final : public Activity {
   gameui::Box board;
   gameui::Box tools[kToolCount];
   gameui::Box newGameBox;
-  gameui::Box panelBox;
-  gameui::Box opponentBoxes[2];
-  gameui::Box levelBoxes[3];
-  gameui::Box sideBoxes[2];
-  gameui::Box cancelBox;
-  gameui::Box startBox;
+  gameui::NewGamePanel newGame;
   int topStripY = 0;
   int bottomStripY = 0;
   int statusY = 0;

@@ -23,13 +23,11 @@ class TicTacToeActivity final : public Activity {
 
  private:
   enum class Panel : uint8_t { Board, NewGame };
-  enum Opponent : uint8_t { Computer = 0, TwoPlayers = 1 };
+  using enum gameui::Opponent;
 
-  struct Settings {
+  struct Settings : gameui::Match {
+    Settings() : gameui::Match{Computer, 1, tictactoe::X} {}
     uint8_t kind = 0;  // tictactoe::Kind
-    uint8_t opponent = Computer;
-    uint8_t level = 1;  // 0 easy, 1 medium, 2 hard
-    uint8_t human = tictactoe::X;
   };
 
   // Rounds won by the first side (you, or X between two players), by the
@@ -54,7 +52,6 @@ class TicTacToeActivity final : public Activity {
   void drawBoard() const;
   void drawStrip(int y, tictactoe::Mark mark) const;
   void drawTally() const;
-  void drawNewGamePanel() const;
 
   tictactoe::Game game;
   Settings settings;
@@ -65,13 +62,7 @@ class TicTacToeActivity final : public Activity {
 
   gameui::HoldButton newHold;
   gameui::Box board;
-  gameui::Box panelBox;
-  gameui::Box kindBoxes[2];
-  gameui::Box opponentBoxes[2];
-  gameui::Box levelBoxes[3];
-  gameui::Box sideBoxes[2];
-  gameui::Box cancelBox;
-  gameui::Box startBox;
+  gameui::NewGamePanel newGame;
   int topStripY = 0;
   int bottomStripY = 0;
   int statusY = 0;

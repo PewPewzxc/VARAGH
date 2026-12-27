@@ -29,13 +29,11 @@ class GoActivity final : public Activity {
 
  private:
   enum class Panel : uint8_t { Board, NewGame };
-  enum Opponent : uint8_t { Computer = 0, TwoPlayers = 1 };
+  using enum gameui::Opponent;
   enum Tool { Undo = 0, Pass = 1, Hint = 2, kToolCount = 3 };
 
-  struct Settings {
-    uint8_t opponent = Computer;
-    uint8_t level = 0;  // 0 easy, 1 medium
-    uint8_t human = go::Black;
+  struct Settings : gameui::Match {
+    Settings() : gameui::Match{Computer, 0, go::Black} {}  // two levels: 0 easy, 1 medium
     uint8_t size = 9;
   };
 
@@ -72,7 +70,6 @@ class GoActivity final : public Activity {
   void drawBoard() const;
   void drawStone(int cx, int cy, int radius, go::Stone stone, bool faint) const;
   void drawStrip(int y, go::Stone side) const;
-  void drawNewGamePanel() const;
 
   std::unique_ptr<go::Game> game;
   std::unique_ptr<Job> job;
@@ -89,13 +86,7 @@ class GoActivity final : public Activity {
   gameui::Box board;
   gameui::Box tools[kToolCount];
   gameui::Box newGameBox;
-  gameui::Box panelBox;
-  gameui::Box opponentBoxes[2];
-  gameui::Box levelBoxes[2];
-  gameui::Box sizeBoxes[3];
-  gameui::Box sideBoxes[2];
-  gameui::Box cancelBox;
-  gameui::Box startBox;
+  gameui::NewGamePanel newGame;
   int topStripY = 0;
   int bottomStripY = 0;
   int statusY = 0;

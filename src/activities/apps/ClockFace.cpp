@@ -120,7 +120,7 @@ void drawAnalog(const GfxRenderer& renderer, const int top, const calmath::DateT
 
 void persianDateText(const calmath::Date& date, char* out, const size_t size) {
   const calmath::Date persian = calmath::toPersian(date);
-  snprintf(out, size, "%d %s %d", static_cast<int>(persian.day), calmath::persianMonthName(persian.month),
+  snprintf(out, size, "%d %s %d", static_cast<int>(persian.day), persianMonthName(persian.month),
            static_cast<int>(persian.year));
 }
 
@@ -220,6 +220,13 @@ const char* weekdayName(const int weekday) {
   return weekday >= 0 && weekday <= 6 ? I18N.get(kWeekdayNames[weekday]) : "";
 }
 
+const char* persianMonthName(const int month) {
+  static constexpr const char* kNames[12] = {"فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد",  "شهریور",
+                                             "مهر",     "آبان",     "آذر",   "دی",  "بهمن", "اسفند"};
+  if (I18N.getLanguage() != Language::FA) return calmath::persianMonthName(month);
+  return month >= 1 && month <= 12 ? kNames[month - 1] : "";
+}
+
 int drawBigTime(const GfxRenderer& renderer, const int top, const calmath::DateTime& time) {
   drawTime(renderer, Digital, top, time);
   return 8 + kLargeDigits.rows;
@@ -292,7 +299,7 @@ void drawApp(const GfxRenderer& renderer, const Options& options, const int top,
   char line[96];
   snprintf(line, sizeof(line), tr(STR_CLOCK_DATE_FORMAT), weekdayName(calmath::weekday(time.date)),
            static_cast<int>(first.day),
-           options.gregorianDate ? monthName(first.month) : calmath::persianMonthName(first.month),
+           options.gregorianDate ? monthName(first.month) : persianMonthName(first.month),
            static_cast<int>(first.year));
   gameui::fittedText(renderer, {12, layout.dateY, width - 24, 34}, line);
   if (options.persianDate && options.gregorianDate) {
@@ -319,10 +326,10 @@ void drawApp(const GfxRenderer& renderer, const Options& options, const int top,
     const calmath::Date to = calmath::toPersian(last);
     char persian[64];
     if (from.month == to.month) {
-      snprintf(persian, sizeof(persian), "%s %d", calmath::persianMonthName(from.month), static_cast<int>(to.year));
+      snprintf(persian, sizeof(persian), "%s %d", persianMonthName(from.month), static_cast<int>(to.year));
     } else {
-      snprintf(persian, sizeof(persian), "%s - %s %d", calmath::persianMonthName(from.month),
-               calmath::persianMonthName(to.month), static_cast<int>(to.year));
+      snprintf(persian, sizeof(persian), "%s - %s %d", persianMonthName(from.month),
+               persianMonthName(to.month), static_cast<int>(to.year));
     }
     const int fontId = renderer.getTextWidth(UI_10_FONT_ID, persian) <= row.w / 2 + 20 ? UI_10_FONT_ID : SMALL_FONT_ID;
     renderer.drawText(fontId, row.x + row.w - renderer.getTextWidth(fontId, persian),

@@ -31,13 +31,10 @@ class ChessActivity final : public Activity {
 
  private:
   enum class Panel : uint8_t { Board, NewGame, Promotion };
-  enum Opponent : uint8_t { Computer = 0, TwoPlayers = 1 };
+  using enum gameui::Opponent;
   enum Tool { Undo = 0, Hint = 1, Flip = 2, kToolCount = 3 };
 
-  struct Settings {
-    uint8_t opponent = Computer;
-    uint8_t level = 1;  // 0 easy, 1 medium, 2 hard
-    uint8_t human = chess::White;
+  struct Settings : gameui::Match {
     uint8_t flipped = 0;  // black at the bottom
   };
 
@@ -69,7 +66,6 @@ class ChessActivity final : public Activity {
   const char* statusText() const;
   void drawBoard() const;
   void drawStrip(int y, chess::Colour side) const;
-  void drawNewGamePanel() const;
   void drawPromotionPanel() const;
 
   std::unique_ptr<chess::Game> game;
@@ -97,12 +93,7 @@ class ChessActivity final : public Activity {
   gameui::Box board;
   gameui::Box tools[kToolCount];
   gameui::Box newGameBox;  // shown in place of the tools once a game is over
-  gameui::Box panelBox;
-  gameui::Box opponentBoxes[2];
-  gameui::Box levelBoxes[3];
-  gameui::Box colourBoxes[2];
-  gameui::Box cancelBox;
-  gameui::Box startBox;
+  gameui::NewGamePanel newGame;
   gameui::Box promotionBoxes[4];
   int topStripY = 0;
   int bottomStripY = 0;

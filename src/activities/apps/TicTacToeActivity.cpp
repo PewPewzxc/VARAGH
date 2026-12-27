@@ -18,7 +18,6 @@ using tictactoe::Mark;
 using tictactoe::State;
 
 constexpr int kCell = 154;
-constexpr int kStripHeight = 30;
 constexpr int kTallyHeight = 70;
 constexpr uint8_t kFileMagic[4] = {'V', 'T', 'T', '1'};
 constexpr uint16_t kTallyMax = 999;
@@ -26,10 +25,6 @@ constexpr uint16_t kTallyMax = 999;
 constexpr unsigned long kComputerPauseMs = 450;
 // A second tap of a quick double tap must not start the next round unseen.
 constexpr unsigned long kNextRoundGuardMs = 700;
-
-const char* levelName(const int level) {
-  return level == 0 ? tr(STR_SUDOKU_EASY) : (level == 1 ? tr(STR_SUDOKU_MEDIUM) : tr(STR_SUDOKU_HARD));
-}
 
 const char* markName(const Mark mark) { return mark == tictactoe::X ? "X" : "O"; }
 
@@ -105,32 +100,16 @@ void TicTacToeActivity::layout() {
   const int width = renderer.getScreenWidth();
   const int size = kCell * 3;
   topStripY = gameui::contentTop(renderer, mappedInput);
-  board = {(width - size) / 2, topStripY + kStripHeight + gameui::kHeaderGap, size, size};
+  board = {(width - size) / 2, topStripY + gameui::kStripHeight + gameui::kHeaderGap, size, size};
   bottomStripY = board.y + size + gameui::kHeaderGap;
-  statusY = bottomStripY + kStripHeight + 4;
+  statusY = bottomStripY + gameui::kStripHeight + 4;
   tallyY = gameui::contentBottom(renderer) - kTallyHeight;
   newHold.box = gameui::headerCornerBox(renderer, mappedInput, tr(STR_GAME_NEW_SHORT));
 
-  constexpr int pad = 18;
-  constexpr int titleHeight = 40;
-  constexpr int rowHeight = 56;
-  constexpr int gap = 12;
-  panelBox = {board.x + 6, board.y + 28, size - 12, pad + titleHeight + 5 * rowHeight + 4 * gap + pad};
-  const int innerX = panelBox.x + pad;
-  const int innerWidth = panelBox.w - 2 * pad;
-  const int half = (innerWidth - gap) / 2;
-  const int third = (innerWidth - 2 * gap) / 3;
-  int y = panelBox.y + pad + titleHeight;
-  for (int i = 0; i < 2; ++i) kindBoxes[i] = {innerX + i * (half + gap), y, half, rowHeight};
-  y += rowHeight + gap;
-  for (int i = 0; i < 2; ++i) opponentBoxes[i] = {innerX + i * (half + gap), y, half, rowHeight};
-  y += rowHeight + gap;
-  for (int i = 0; i < 3; ++i) levelBoxes[i] = {innerX + i * (third + gap), y, third, rowHeight};
-  y += rowHeight + gap;
-  for (int i = 0; i < 2; ++i) sideBoxes[i] = {innerX + i * (half + gap), y, half, rowHeight};
-  y += rowHeight + gap;
-  cancelBox = {innerX, y, half, rowHeight};
-  startBox = {innerX + half + gap, y, half, rowHeight};
+  newGame.firstSide = tictactoe::X;
+  newGame.extraCount = 2;
+  newGame.extrasOnTop = true;
+  newGame.layout(board, 28);
 }
 
 bool TicTacToeActivity::computerToMove() const {
@@ -188,25 +167,16 @@ void TicTacToeActivity::loop() {
   int tx = 0;
   int ty = 0;
   bool moved = false;
-  bool hit;
-  {
-    RenderLock lock(*this);
-    hit = pointer.tapped(mappedInput, tx, ty, moved);
-  }
+  const bool hit = pointer.tapped(mappedInput, tx, ty, moved);
   if (moved) requestUpdate();
   if (!hit) return;
 
   if (panel == Panel::NewGame) {
-    const bool computer = draft.opponent == Computer;
+    const auto tap = newGame.tap(draft, tx, ty);
     for (int i = 0; i < 2; ++i) {
-      if (kindBoxes[i].contains(tx, ty)) draft.kind = static_cast<uint8_t>(i);
-      if (opponentBoxes[i].contains(tx, ty)) draft.opponent = static_cast<uint8_t>(i);
-      if (computer && sideBoxes[i].contains(tx, ty)) draft.human = i == 0 ? tictactoe::X : tictactoe::O;
+      if (newGame.extras[i].contains(tx, ty)) draft.kind = static_cast<uint8_t>(i);
     }
-    for (int i = 0; i < 3; ++i) {
-      if (computer && levelBoxes[i].contains(tx, ty)) draft.level = static_cast<uint8_t>(i);
-    }
-    if (startBox.contains(tx, ty)) {
+    if (tap == gameui::NewGamePanel::Tap::Start) {
       // The tally belongs to one kind of game against one opponent.
       const bool sameMatch = draft.kind == settings.kind && draft.opponent == settings.opponent &&
                              (draft.opponent != Computer || draft.level == settings.level);
@@ -215,7 +185,7 @@ void TicTacToeActivity::loop() {
       startRound();
       return;
     }
-    if (game.started() && cancelBox.contains(tx, ty)) panel = Panel::Board;
+    if (game.started() && tap == gameui::NewGamePanel::Tap::Cancel) panel = Panel::Board;
     requestUpdate();
     return;
   }
@@ -306,14 +276,10 @@ void TicTacToeActivity::drawStrip(const int y, const Mark mark) const {
   if (settings.opponent == Computer) {
     const bool human = mark == settings.human;
     name = human ? tr(STR_GAME_YOU) : tr(STR_GAME_COMPUTER);
-    detail = human ? "" : levelName(settings.level);
+    detail = human ? "" : gameui::levelName(settings.level);
     letter = markName(mark);
   }
-  const gameui::Box line{board.x, y, board.w, kStripHeight};
-  const int textY = gameui::centredTextY(renderer, UI_10_FONT_ID, line);
-  renderer.drawText(UI_10_FONT_ID, board.x, textY, name, true, EpdFontFamily::BOLD);
-  renderer.drawText(UI_10_FONT_ID, board.x + renderer.getTextWidth(UI_10_FONT_ID, name, EpdFontFamily::BOLD) + 10,
-                    textY, detail);
+  const int textY = gameui::nameStrip(renderer, board, y, name, detail);
   renderer.drawText(UI_10_FONT_ID,
                     board.x + board.w - renderer.getTextWidth(UI_10_FONT_ID, letter, EpdFontFamily::BOLD), textY,
                     letter, true, EpdFontFamily::BOLD);
@@ -340,22 +306,6 @@ void TicTacToeActivity::drawTally() const {
   }
 }
 
-void TicTacToeActivity::drawNewGamePanel() const {
-  gameui::panelFrame(renderer, panelBox);
-  gameui::centredText(renderer, UI_12_FONT_ID, {panelBox.x, panelBox.y + 14, panelBox.w, 36}, tr(STR_GAME_NEW), true,
-                      EpdFontFamily::BOLD);
-  const bool computer = draft.opponent == Computer;
-  gameui::choice(renderer, kindBoxes[0], tr(STR_TTT_CLASSIC), draft.kind == 0);
-  gameui::choice(renderer, kindBoxes[1], tr(STR_TTT_INFINITE), draft.kind == 1);
-  gameui::choice(renderer, opponentBoxes[0], tr(STR_GAME_COMPUTER), computer);
-  gameui::choice(renderer, opponentBoxes[1], tr(STR_GAME_TWO_PLAYERS), !computer);
-  for (int i = 0; i < 3; ++i) gameui::choice(renderer, levelBoxes[i], levelName(i), draft.level == i, computer);
-  gameui::choice(renderer, sideBoxes[0], tr(STR_TTT_X_FIRST), draft.human == tictactoe::X, computer);
-  gameui::choice(renderer, sideBoxes[1], "O", draft.human == tictactoe::O, computer);
-  if (game.started()) gameui::button(renderer, cancelBox, tr(STR_CANCEL), false);
-  gameui::button(renderer, startBox, tr(STR_GAME_START), true);
-}
-
 void TicTacToeActivity::render(RenderLock&&) {
   layout();
   renderer.clearScreen();
@@ -371,20 +321,16 @@ void TicTacToeActivity::render(RenderLock&&) {
                       renderer.truncatedText(SMALL_FONT_ID, noteText(), width).c_str());
   drawTally();
 
-  if (panel == Panel::NewGame) drawNewGamePanel();
+  if (panel == Panel::NewGame) {
+    newGame.draw(renderer, draft, tr(STR_TTT_X_FIRST), "O", game.started());
+    gameui::choice(renderer, newGame.extras[0], tr(STR_TTT_CLASSIC), draft.kind == 0);
+    gameui::choice(renderer, newGame.extras[1], tr(STR_TTT_INFINITE), draft.kind == 1);
+  }
   // Last, like Wordle: the hint's white box must cover the board and strips, not sit under them.
   if (panel == Panel::Board && game.started()) newHold.draw(renderer, tr(STR_GAME_NEW_SHORT), tr(STR_HOLD_FOR_NEW_GAME));
   pointer.clear();
   if (panel == Panel::NewGame) {
-    const bool computer = draft.opponent == Computer;
-    for (const auto& b : kindBoxes) pointer.add(b);
-    for (const auto& b : opponentBoxes) pointer.add(b);
-    if (computer) {
-      for (const auto& b : levelBoxes) pointer.add(b);
-      for (const auto& b : sideBoxes) pointer.add(b);
-    }
-    if (game.started()) pointer.add(cancelBox);
-    pointer.add(startBox);
+    newGame.addTo(pointer, draft, game.started());
   } else {
     for (int cell = 0; cell < 9; ++cell) pointer.add({board.x + (cell % 3) * kCell, board.y + (cell / 3) * kCell, kCell, kCell});
     if (game.started()) pointer.add(newHold.box);

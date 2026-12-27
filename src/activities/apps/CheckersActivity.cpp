@@ -16,14 +16,8 @@
 namespace {
 
 constexpr int kSquare = 58;
-constexpr int kStripHeight = 30;
 constexpr int kToolHeight = 100;
-constexpr int kToolGap = 8;
 constexpr uint8_t kFileMagic[4] = {'V', 'K', 'A', '1'};
-
-const char* levelName(const int level) {
-  return level == 0 ? tr(STR_SUDOKU_EASY) : (level == 1 ? tr(STR_SUDOKU_MEDIUM) : tr(STR_SUDOKU_HARD));
-}
 
 const char* sideName(const checkers::Side side) {
   return side == checkers::Dark ? tr(STR_CHECKERS_DARK) : tr(STR_CHECKERS_LIGHT);
@@ -109,35 +103,15 @@ void CheckersActivity::layout() {
   const int width = renderer.getScreenWidth();
   const int size = kSquare * 8;
   topStripY = gameui::contentTop(renderer, mappedInput);
-  board = {(width - size) / 2, topStripY + kStripHeight + gameui::kHeaderGap, size, size};
+  board = {(width - size) / 2, topStripY + gameui::kStripHeight + gameui::kHeaderGap, size, size};
   bottomStripY = board.y + size + gameui::kHeaderGap;
-  statusY = bottomStripY + kStripHeight + 4;
+  statusY = bottomStripY + gameui::kStripHeight + 4;
   const int toolsY = std::max(statusY + 34 + gameui::kSectionGap, gameui::contentBottom(renderer) - kToolHeight);
-  const int toolWidth = (size - (kToolCount - 1) * kToolGap) / kToolCount;
-  for (int i = 0; i < kToolCount; ++i) {
-    tools[i] = {board.x + i * (toolWidth + kToolGap), toolsY, toolWidth, kToolHeight};
-  }
+  gameui::splitRow(tools, kToolCount, {board.x, toolsY, size, kToolHeight}, gameui::kToolGap);
   newGameBox = {board.x + (size - 260) / 2, toolsY + 18, 260, 64};
   newHold.box = gameui::headerCornerBox(renderer, mappedInput, tr(STR_GAME_NEW_SHORT));
 
-  constexpr int pad = 18;
-  constexpr int titleHeight = 40;
-  constexpr int rowHeight = 56;
-  constexpr int gap = 12;
-  panelBox = {board.x + 6, board.y + 40, size - 12, pad + titleHeight + 4 * rowHeight + 3 * gap + pad};
-  const int innerX = panelBox.x + pad;
-  const int innerWidth = panelBox.w - 2 * pad;
-  const int half = (innerWidth - gap) / 2;
-  const int third = (innerWidth - 2 * gap) / 3;
-  int y = panelBox.y + pad + titleHeight;
-  for (int i = 0; i < 2; ++i) opponentBoxes[i] = {innerX + i * (half + gap), y, half, rowHeight};
-  y += rowHeight + gap;
-  for (int i = 0; i < 3; ++i) levelBoxes[i] = {innerX + i * (third + gap), y, third, rowHeight};
-  y += rowHeight + gap;
-  for (int i = 0; i < 2; ++i) sideBoxes[i] = {innerX + i * (half + gap), y, half, rowHeight};
-  y += rowHeight + gap;
-  cancelBox = {innerX, y, half, rowHeight};
-  startBox = {innerX + half + gap, y, half, rowHeight};
+  newGame.layout(board, 40);
 }
 
 // Light starts at the bottom of the stored board; a player with the dark
@@ -332,28 +306,18 @@ void CheckersActivity::loop() {
   int tx = 0;
   int ty = 0;
   bool moved = false;
-  bool hit;
-  {
-    RenderLock lock(*this);
-    hit = pointer.tapped(mappedInput, tx, ty, moved);
-  }
+  const bool hit = pointer.tapped(mappedInput, tx, ty, moved);
   if (moved) requestUpdate();
   if (!hit) return;
 
   if (panel == Panel::NewGame) {
-    for (int i = 0; i < 2; ++i) {
-      if (opponentBoxes[i].contains(tx, ty)) draft.opponent = static_cast<uint8_t>(i);
-      if (draft.opponent == Computer && sideBoxes[i].contains(tx, ty)) draft.human = static_cast<uint8_t>(i);
-    }
-    for (int i = 0; i < 3; ++i) {
-      if (draft.opponent == Computer && levelBoxes[i].contains(tx, ty)) draft.level = static_cast<uint8_t>(i);
-    }
-    if (startBox.contains(tx, ty)) {
+    const auto tap = newGame.tap(draft, tx, ty);
+    if (tap == gameui::NewGamePanel::Tap::Start) {
       settings = draft;
       startGame();
       return;
     }
-    if (game->started() && cancelBox.contains(tx, ty)) panel = Panel::Board;
+    if (game->started() && tap == gameui::NewGamePanel::Tap::Cancel) panel = Panel::Board;
     requestUpdate();
     return;
   }
@@ -459,36 +423,11 @@ void CheckersActivity::drawBoard() const {
 }
 
 void CheckersActivity::drawStrip(const int y, const checkers::Side side) const {
-  const char* name = sideName(side);
-  const char* detail = "";
-  if (settings.opponent == Computer) {
-    const bool human = side == settings.human;
-    name = human ? tr(STR_GAME_YOU) : tr(STR_GAME_COMPUTER);
-    detail = human ? sideName(side) : levelName(settings.level);
-  }
-  const gameui::Box line{board.x, y, board.w, kStripHeight};
-  const int textY = gameui::centredTextY(renderer, UI_10_FONT_ID, line);
-  renderer.drawText(UI_10_FONT_ID, board.x, textY, name, true, EpdFontFamily::BOLD);
-  renderer.drawText(UI_10_FONT_ID, board.x + renderer.getTextWidth(UI_10_FONT_ID, name, EpdFontFamily::BOLD) + 10,
-                    textY, detail);
+  const int textY = gameui::sideStrip(renderer, board, y, settings, side, sideName(side));
   if (!game->started()) return;
   char pieces[32];
   snprintf(pieces, sizeof(pieces), tr(STR_CHECKERS_PIECES), game->position().count(side));
   renderer.drawText(UI_10_FONT_ID, board.x + board.w - renderer.getTextWidth(UI_10_FONT_ID, pieces), textY, pieces);
-}
-
-void CheckersActivity::drawNewGamePanel() const {
-  gameui::panelFrame(renderer, panelBox);
-  gameui::centredText(renderer, UI_12_FONT_ID, {panelBox.x, panelBox.y + 14, panelBox.w, 36}, tr(STR_GAME_NEW), true,
-                      EpdFontFamily::BOLD);
-  const bool computer = draft.opponent == Computer;
-  gameui::choice(renderer, opponentBoxes[0], tr(STR_GAME_COMPUTER), computer);
-  gameui::choice(renderer, opponentBoxes[1], tr(STR_GAME_TWO_PLAYERS), !computer);
-  for (int i = 0; i < 3; ++i) gameui::choice(renderer, levelBoxes[i], levelName(i), draft.level == i, computer);
-  gameui::choice(renderer, sideBoxes[0], tr(STR_CHECKERS_DARK_FIRST), draft.human == checkers::Dark, computer);
-  gameui::choice(renderer, sideBoxes[1], tr(STR_CHECKERS_LIGHT), draft.human == checkers::Light, computer);
-  if (game->started()) gameui::button(renderer, cancelBox, tr(STR_CANCEL), false);
-  gameui::button(renderer, startBox, tr(STR_GAME_START), true);
 }
 
 void CheckersActivity::render(RenderLock&&) {
@@ -509,18 +448,12 @@ void CheckersActivity::render(RenderLock&&) {
     gameui::iconButton(renderer, tools[Hint], appart::kIconHint, tr(STR_SUDOKU_HINT), false);
   }
 
-  if (panel == Panel::NewGame) drawNewGamePanel();
+  if (panel == Panel::NewGame) newGame.draw(renderer, draft, tr(STR_CHECKERS_DARK_FIRST), tr(STR_CHECKERS_LIGHT), game->started());
   // Last, like Wordle: the hint's white box must cover the board and strips, not sit under them.
   if (panel == Panel::Board && game->started()) newHold.draw(renderer, tr(STR_GAME_NEW_SHORT), tr(STR_HOLD_FOR_NEW_GAME));
   pointer.clear();
   if (panel == Panel::NewGame) {
-    for (const auto& b : opponentBoxes) pointer.add(b);
-    if (draft.opponent == Computer) {
-      for (const auto& b : sideBoxes) pointer.add(b);
-      for (const auto& b : levelBoxes) pointer.add(b);
-    }
-    if (game->started()) pointer.add(cancelBox);
-    pointer.add(startBox);
+    newGame.addTo(pointer, draft, game->started());
   } else {
     for (int square = 0; square < 64; ++square) {
       if (checkers::playable(square)) pointer.add(squareBox(square));

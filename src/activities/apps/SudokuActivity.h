@@ -25,6 +25,8 @@ class SudokuActivity final : public Activity {
   void onExit() override;
   void loop() override;
   void render(RenderLock&&) override;
+  // Full processor speed while a puzzle is drawn up.
+  bool preventAutoSleep() override { return panel == Panel::Making; }
 
   static constexpr char kSavePath[] = "/.crosspoint/games/sudoku.bin";
   static constexpr char kOptionsPath[] = "/.crosspoint/games/sudoku-options.bin";

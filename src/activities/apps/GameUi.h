@@ -2,6 +2,7 @@
 
 #include <GfxRenderer.h>
 #include <HalStorage.h>
+#include <I18n.h>
 
 #include <algorithm>
 #include <cmath>
@@ -12,9 +13,11 @@
 #include "AppArt.h"
 #include "GameGlyphs.h"
 #include "MappedInputManager.h"
+#include "activities/RenderLock.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/AtomicFile.h"
 
 // Drawing, touch and storage helpers shared by the built-in apps. The panel is
 // one bit deep, so "grey" here is always a pixel pattern.
@@ -383,6 +386,7 @@ struct ButtonPointer {
   // buttons move the frame (sets repaint); Confirm reports a tap at its centre.
   bool tapped(MappedInputManager& input, int& x, int& y, bool& repaint) {
     if (!enabled) return input.wasScreenTapped(x, y);
+    RenderLock lock;  // the target list is rebuilt while drawing
     using B = MappedInputManager::Button;
     if (input.wasPressed(B::Confirm)) confirmDownMs = millis();
     int dx = 0;
@@ -520,6 +524,126 @@ struct HoldButton {
   }
 };
 
+// --- the board games: chess, checkers, Go, tic-tac-toe -----------------------------------------
+constexpr int kStripHeight = 30;
+constexpr int kToolGap = 8;
+
+enum Opponent : uint8_t { Computer = 0, TwoPlayers = 1 };
+
+// The choices every board game has; saved with each game.
+struct Match {
+  uint8_t opponent = Computer;
+  uint8_t level = 1;  // 0 easy, 1 medium, 2 hard
+  uint8_t human = 0;  // the player's side, numbered as in the game itself
+};
+
+inline const char* levelName(const int level) {
+  return level == 0 ? tr(STR_SUDOKU_EASY) : (level == 1 ? tr(STR_SUDOKU_MEDIUM) : tr(STR_SUDOKU_HARD));
+}
+
+// `count` equal boxes side by side in `row`.
+inline void splitRow(Box* boxes, const int count, const Box& row, const int gap) {
+  const int width = (row.w - (count - 1) * gap) / count;
+  for (int i = 0; i < count; ++i) boxes[i] = {row.x + i * (width + gap), row.y, width, row.h};
+}
+
+// The line above or below a board: a name in bold, then a detail. Returns the
+// text's y, for what a game adds at the right end.
+inline int nameStrip(const GfxRenderer& renderer, const Box& board, const int y, const char* name,
+                     const char* detail) {
+  const int textY = centredTextY(renderer, UI_10_FONT_ID, {board.x, y, board.w, kStripHeight});
+  renderer.drawText(UI_10_FONT_ID, board.x, textY, name, true, EpdFontFamily::BOLD);
+  renderer.drawText(UI_10_FONT_ID, board.x + renderer.getTextWidth(UI_10_FONT_ID, name, EpdFontFamily::BOLD) + 10,
+                    textY, detail);
+  return textY;
+}
+
+inline int sideStrip(const GfxRenderer& renderer, const Box& board, const int y, const Match& match, const uint8_t side,
+                     const char* sideName) {
+  if (match.opponent != Computer) return nameStrip(renderer, board, y, sideName, "");
+  if (side == match.human) return nameStrip(renderer, board, y, tr(STR_GAME_YOU), sideName);
+  return nameStrip(renderer, board, y, tr(STR_GAME_COMPUTER), levelName(match.level));
+}
+
+// The New game panel over the board: opponent, level and side, then Cancel and
+// Start. A game may have one row of its own (extras), which it draws and reads itself.
+struct NewGamePanel {
+  enum class Tap : uint8_t { Choice, Cancel, Start };
+
+  uint8_t firstSide = 0;  // the number of the side in the left box
+  int levelCount = 3;
+  int extraCount = 0;
+  bool extrasOnTop = false;  // above the opponents rather than below them
+
+  Box frame;
+  Box opponents[2];
+  Box extras[3];
+  Box levels[3];
+  Box sides[2];
+  Box foot[2];  // Cancel, Start
+
+  void layout(const Box& board, const int top) {
+    constexpr int pad = 18;
+    constexpr int titleHeight = 40;
+    constexpr int rowHeight = 56;
+    constexpr int gap = 12;
+    const int rowCount = extraCount > 0 ? 5 : 4;
+    frame = {board.x + 6, board.y + top, board.w - 12,
+             pad + titleHeight + rowCount * rowHeight + (rowCount - 1) * gap + pad};
+    Box row{frame.x + pad, frame.y + pad + titleHeight, frame.w - 2 * pad, rowHeight};
+    const auto place = [&](Box* boxes, const int count) {
+      if (count == 0) return;
+      splitRow(boxes, count, row, gap);
+      row.y += rowHeight + gap;
+    };
+    if (extrasOnTop) place(extras, extraCount);
+    place(opponents, 2);
+    if (!extrasOnTop) place(extras, extraCount);
+    place(levels, levelCount);
+    place(sides, 2);
+    place(foot, 2);
+  }
+
+  Tap tap(Match& draft, const int x, const int y) const {
+    const bool computer = draft.opponent == Computer;
+    for (int i = 0; i < 2; ++i) {
+      if (opponents[i].contains(x, y)) draft.opponent = static_cast<uint8_t>(i);
+      if (computer && sides[i].contains(x, y)) draft.human = static_cast<uint8_t>(firstSide + i);
+    }
+    for (int i = 0; i < levelCount; ++i) {
+      if (computer && levels[i].contains(x, y)) draft.level = static_cast<uint8_t>(i);
+    }
+    if (foot[1].contains(x, y)) return Tap::Start;
+    return foot[0].contains(x, y) ? Tap::Cancel : Tap::Choice;
+  }
+
+  void draw(const GfxRenderer& renderer, const Match& draft, const char* leftSide, const char* rightSide,
+            const bool canCancel) const {
+    panelFrame(renderer, frame);
+    centredText(renderer, UI_12_FONT_ID, {frame.x, frame.y + 14, frame.w, 36}, tr(STR_GAME_NEW), true,
+                EpdFontFamily::BOLD);
+    const bool computer = draft.opponent == Computer;
+    choice(renderer, opponents[0], tr(STR_GAME_COMPUTER), computer);
+    choice(renderer, opponents[1], tr(STR_GAME_TWO_PLAYERS), !computer);
+    for (int i = 0; i < levelCount; ++i) choice(renderer, levels[i], levelName(i), draft.level == i, computer);
+    choice(renderer, sides[0], leftSide, draft.human == firstSide, computer);
+    choice(renderer, sides[1], rightSide, draft.human != firstSide, computer);
+    if (canCancel) button(renderer, foot[0], tr(STR_CANCEL), false);
+    button(renderer, foot[1], tr(STR_GAME_START), true);
+  }
+
+  void addTo(ButtonPointer& pointer, const Match& draft, const bool canCancel) const {
+    for (const auto& b : opponents) pointer.add(b);
+    for (const auto& b : extras) pointer.add(b);
+    if (draft.opponent == Computer) {
+      for (const auto& b : levels) pointer.add(b);
+      for (const auto& b : sides) pointer.add(b);
+    }
+    if (canCancel) pointer.add(foot[0]);
+    pointer.add(foot[1]);
+  }
+};
+
 // The clock digits (AppArt.h): '0'..'9' and ':'.
 struct DigitSet {
   const appart::Glyph* glyphs;
@@ -551,6 +675,7 @@ inline void digitText(const GfxRenderer& renderer, const DigitSet& set, const ch
 }
 
 inline bool readSave(const char* path, uint8_t* out, const size_t size) {
+  recoverAtomicFile(path);
   if (!Storage.exists(path)) return false;
   HalFile file;
   if (!Storage.openFileForRead("GAME", path, file)) return false;
@@ -561,11 +686,7 @@ inline bool readSave(const char* path, uint8_t* out, const size_t size) {
 
 inline bool writeSave(const char* path, const uint8_t* data, const size_t size) {
   Storage.mkdir(kSaveDir);
-  HalFile file;
-  if (!Storage.openFileForWrite("GAME", path, file)) return false;
-  const bool ok = file.write(data, size) == size;
-  file.close();
-  return ok;
+  return writeFileAtomic("GAME", path, data, size);
 }
 
 }  // namespace gameui

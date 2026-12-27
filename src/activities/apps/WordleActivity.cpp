@@ -197,11 +197,7 @@ void WordleActivity::loop() {
   int tx = 0;
   int ty = 0;
   bool moved = false;
-  bool hit;
-  {
-    RenderLock lock(*this);
-    hit = pointer.tapped(mappedInput, tx, ty, moved);
-  }
+  const bool hit = pointer.tapped(mappedInput, tx, ty, moved);
   if (moved) requestUpdate();
   if (!hit) return;
 

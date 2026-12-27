@@ -17,12 +17,11 @@
 namespace {
 
 constexpr int kBoardMargin = 10;
-constexpr int kStripHeight = 30;
 constexpr int kToolHeight = 90;
-constexpr int kToolGap = 8;
 constexpr uint8_t kFileMagic[4] = {'V', 'G', 'O', '1'};
+constexpr uint8_t kSizes[3] = {9, 13, 19};
+constexpr int kPassHint = -2;  // no faint stone: the hint is to pass
 
-const char* levelName(const int level) { return level == 0 ? tr(STR_SUDOKU_EASY) : tr(STR_SUDOKU_MEDIUM); }
 const char* colourName(const go::Stone stone) { return stone == go::Black ? tr(STR_GO_BLACK) : tr(STR_GO_WHITE); }
 
 // Star points (hoshi) for the three board sizes.
@@ -123,37 +122,18 @@ void GoActivity::layout() {
   const int sp = (width - 2 * kBoardMargin) / size;
   const int boardPx = sp * size;
   topStripY = gameui::contentTop(renderer, mappedInput);
-  board = {(width - boardPx) / 2, topStripY + kStripHeight + gameui::kHeaderGap, boardPx, boardPx};
+  board = {(width - boardPx) / 2, topStripY + gameui::kStripHeight + gameui::kHeaderGap, boardPx, boardPx};
   bottomStripY = board.y + boardPx + gameui::kHeaderGap;
-  statusY = bottomStripY + kStripHeight + 4;
+  statusY = bottomStripY + gameui::kStripHeight + 4;
   const int toolsY = std::max(statusY + 34 + gameui::kSectionGap, gameui::contentBottom(renderer) - kToolHeight);
-  const int toolWidth = (boardPx - (kToolCount - 1) * kToolGap) / kToolCount;
-  for (int i = 0; i < kToolCount; ++i) {
-    tools[i] = {board.x + i * (toolWidth + kToolGap), toolsY, toolWidth, kToolHeight};
-  }
+  gameui::splitRow(tools, kToolCount, {board.x, toolsY, boardPx, kToolHeight}, gameui::kToolGap);
   newGameBox = {board.x + (boardPx - 260) / 2, toolsY + 14, 260, 64};
   newHold.box = gameui::headerCornerBox(renderer, mappedInput, tr(STR_GAME_NEW_SHORT));
 
-  constexpr int pad = 18;
-  constexpr int titleHeight = 40;
-  constexpr int rowHeight = 56;
-  constexpr int gap = 12;
-  panelBox = {board.x + 6, board.y + 20, boardPx - 12, pad + titleHeight + 5 * rowHeight + 4 * gap + pad};
-  const int innerX = panelBox.x + pad;
-  const int innerWidth = panelBox.w - 2 * pad;
-  const int half = (innerWidth - gap) / 2;
-  const int third = (innerWidth - 2 * gap) / 3;
-  int y = panelBox.y + pad + titleHeight;
-  for (int i = 0; i < 2; ++i) opponentBoxes[i] = {innerX + i * (half + gap), y, half, rowHeight};
-  y += rowHeight + gap;
-  for (int i = 0; i < 3; ++i) sizeBoxes[i] = {innerX + i * (third + gap), y, third, rowHeight};
-  y += rowHeight + gap;
-  for (int i = 0; i < 2; ++i) levelBoxes[i] = {innerX + i * (half + gap), y, half, rowHeight};
-  y += rowHeight + gap;
-  for (int i = 0; i < 2; ++i) sideBoxes[i] = {innerX + i * (half + gap), y, half, rowHeight};
-  y += rowHeight + gap;
-  cancelBox = {innerX, y, half, rowHeight};
-  startBox = {innerX + half + gap, y, half, rowHeight};
+  newGame.firstSide = go::Black;
+  newGame.levelCount = 2;
+  newGame.extraCount = 3;
+  newGame.layout(board, 20);
 }
 
 bool GoActivity::humanToMove() const {
@@ -243,7 +223,7 @@ void GoActivity::finishThinking() {
     return;
   }
   if (wasHint) {
-    ghost = job->move;  // a second tap (or Confirm) plays it
+    ghost = job->move == go::kPass ? kPassHint : job->move;  // a second tap (or Confirm) plays it
     requestUpdate();
     return;
   }
@@ -316,32 +296,21 @@ void GoActivity::loop() {
   int tx = 0;
   int ty = 0;
   bool moved = false;
-  bool hit;
-  {
-    RenderLock lock(*this);
-    hit = pointer.tapped(mappedInput, tx, ty, moved);
-  }
+  const bool hit = pointer.tapped(mappedInput, tx, ty, moved);
   if (moved) requestUpdate();
   if (!hit) return;
 
   if (panel == Panel::NewGame) {
-    for (int i = 0; i < 2; ++i) {
-      if (opponentBoxes[i].contains(tx, ty)) draft.opponent = static_cast<uint8_t>(i);
-      if (draft.opponent == Computer && levelBoxes[i].contains(tx, ty)) draft.level = static_cast<uint8_t>(i);
-      if (draft.opponent == Computer && sideBoxes[i].contains(tx, ty)) {
-        draft.human = i == 0 ? go::Black : go::White;
-      }
-    }
-    static constexpr uint8_t kSizes[3] = {9, 13, 19};
+    const auto tap = newGame.tap(draft, tx, ty);
     for (int i = 0; i < 3; ++i) {
-      if (sizeBoxes[i].contains(tx, ty)) draft.size = kSizes[i];
+      if (newGame.extras[i].contains(tx, ty)) draft.size = kSizes[i];
     }
-    if (startBox.contains(tx, ty)) {
+    if (tap == gameui::NewGamePanel::Tap::Start) {
       settings = draft;
       startGame();
       return;
     }
-    if (game->started() && cancelBox.contains(tx, ty)) panel = Panel::Board;
+    if (game->started() && tap == gameui::NewGamePanel::Tap::Cancel) panel = Panel::Board;
     requestUpdate();
     return;
   }
@@ -396,6 +365,7 @@ const char* GoActivity::statusText() const {
     case State::Playing:
       if ((thinking && !hinting) || !humanToMove()) return tr(STR_GAME_THINKING);
       if (ghost >= 0) return tr(STR_GO_TAP_AGAIN);
+      if (ghost == kPassHint) return tr(STR_GO_PASS);
       if (game->lastWasPass()) {
         snprintf(line, sizeof(line), tr(STR_GO_PASSED), colourName(go::other(game->toMove())));
         return line;
@@ -477,39 +447,11 @@ void GoActivity::drawBoard() const {
 }
 
 void GoActivity::drawStrip(const int y, const go::Stone side) const {
-  const char* name = colourName(side);
-  const char* detail = "";
-  if (settings.opponent == Computer) {
-    const bool human = side == settings.human;
-    name = human ? tr(STR_GAME_YOU) : tr(STR_GAME_COMPUTER);
-    detail = human ? colourName(side) : levelName(settings.level);
-  }
-  const gameui::Box line{board.x, y, board.w, kStripHeight};
-  const int textY = gameui::centredTextY(renderer, UI_10_FONT_ID, line);
-  renderer.drawText(UI_10_FONT_ID, board.x, textY, name, true, EpdFontFamily::BOLD);
-  renderer.drawText(UI_10_FONT_ID, board.x + renderer.getTextWidth(UI_10_FONT_ID, name, EpdFontFamily::BOLD) + 10,
-                    textY, detail);
+  const int textY = gameui::sideStrip(renderer, board, y, settings, side, colourName(side));
   if (!game->started()) return;
   char taken[32];
   snprintf(taken, sizeof(taken), tr(STR_GO_CAPTURES), game->board().captured[side]);
   renderer.drawText(UI_10_FONT_ID, board.x + board.w - renderer.getTextWidth(UI_10_FONT_ID, taken), textY, taken);
-}
-
-void GoActivity::drawNewGamePanel() const {
-  gameui::panelFrame(renderer, panelBox);
-  gameui::centredText(renderer, UI_12_FONT_ID, {panelBox.x, panelBox.y + 14, panelBox.w, 36}, tr(STR_GAME_NEW), true,
-                      EpdFontFamily::BOLD);
-  const bool computer = draft.opponent == Computer;
-  gameui::choice(renderer, opponentBoxes[0], tr(STR_GAME_COMPUTER), computer);
-  gameui::choice(renderer, opponentBoxes[1], tr(STR_GAME_TWO_PLAYERS), !computer);
-  static constexpr const char* kSizeNames[3] = {"9 x 9", "13 x 13", "19 x 19"};
-  static constexpr uint8_t kSizes[3] = {9, 13, 19};
-  for (int i = 0; i < 3; ++i) gameui::choice(renderer, sizeBoxes[i], kSizeNames[i], draft.size == kSizes[i]);
-  for (int i = 0; i < 2; ++i) gameui::choice(renderer, levelBoxes[i], levelName(i), draft.level == i, computer);
-  gameui::choice(renderer, sideBoxes[0], tr(STR_GO_BLACK_FIRST), draft.human == go::Black, computer);
-  gameui::choice(renderer, sideBoxes[1], tr(STR_GO_WHITE), draft.human == go::White, computer);
-  if (game->started()) gameui::button(renderer, cancelBox, tr(STR_CANCEL), false);
-  gameui::button(renderer, startBox, tr(STR_GAME_START), true);
 }
 
 void GoActivity::render(RenderLock&&) {
@@ -535,19 +477,16 @@ void GoActivity::render(RenderLock&&) {
     gameui::iconButton(renderer, tools[Hint], appart::kIconHint, tr(STR_SUDOKU_HINT), false);
   }
 
-  if (panel == Panel::NewGame) drawNewGamePanel();
+  if (panel == Panel::NewGame) {
+    newGame.draw(renderer, draft, tr(STR_GO_BLACK_FIRST), tr(STR_GO_WHITE), game->started());
+    static constexpr const char* kSizeNames[3] = {"9 x 9", "13 x 13", "19 x 19"};
+    for (int i = 0; i < 3; ++i) gameui::choice(renderer, newGame.extras[i], kSizeNames[i], draft.size == kSizes[i]);
+  }
   // Last, like Wordle: the hint's white box must cover the board and strips, not sit under them.
   if (panel == Panel::Board && game->started()) newHold.draw(renderer, tr(STR_GAME_NEW_SHORT), tr(STR_HOLD_FOR_NEW_GAME));
   pointer.clear();
   if (panel == Panel::NewGame) {
-    for (const auto& b : opponentBoxes) pointer.add(b);
-    if (draft.opponent == Computer) {
-      for (const auto& b : levelBoxes) pointer.add(b);
-      for (const auto& b : sideBoxes) pointer.add(b);
-    }
-    for (const auto& b : sizeBoxes) pointer.add(b);
-    if (game->started()) pointer.add(cancelBox);
-    pointer.add(startBox);
+    newGame.addTo(pointer, draft, game->started());
   } else {
     const int sp = spacing();
     for (int point = 0; point < game->size() * game->size(); ++point) {

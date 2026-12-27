@@ -239,10 +239,7 @@ void SudokuActivity::layout() {
   // The tools sit low, near the foot of the screen, where a thumb rests.
   const int toolsY =
       std::max(padY + kDigitKeyHeight + gameui::kSectionGap, gameui::contentBottom(renderer) - kToolHeight);
-  const int toolWidth = (gridSize - (kToolCount - 1) * kToolGap) / kToolCount;
-  for (int i = 0; i < kToolCount; ++i) {
-    tools[i] = {grid.x + i * (toolWidth + kToolGap), toolsY, toolWidth, kToolHeight};
-  }
+  gameui::splitRow(tools, kToolCount, {grid.x, toolsY, gridSize, kToolHeight}, kToolGap);
   newHold.box = gameui::headerCornerBox(renderer, mappedInput, tr(STR_GAME_NEW_SHORT));
 
   panelBox = {grid.x, padY, gridSize, toolsY + kToolHeight - padY};
@@ -266,11 +263,8 @@ void SudokuActivity::layout() {
     restartBox = {};
   }
   solvedNewBox = {grid.x + (gridSize - 220) / 2, panelBox.y + panelBox.h - 58, 220, 56};
-  for (int i = 0; i < kCheckButtonCount; ++i) {
-    checkBoxes[i] = {grid.x + i * (thirdWidth + kToolGap), panelBox.y + 60, thirdWidth, 80};
-  }
-  const int halfWidth = (gridSize - kToolGap) / 2;
-  for (int i = 0; i < 2; ++i) pairBoxes[i] = {grid.x + i * (halfWidth + kToolGap), footY, halfWidth, kPanelButtonHeight};
+  gameui::splitRow(checkBoxes, kCheckButtonCount, {grid.x, panelBox.y + 60, gridSize, 80}, kToolGap);
+  gameui::splitRow(pairBoxes, 2, {grid.x, footY, gridSize, kPanelButtonHeight}, kToolGap);
 }
 
 void SudokuActivity::enter(const int cell, const uint8_t digit, const bool asNote) {
@@ -390,11 +384,7 @@ void SudokuActivity::loop() {
     }
   }
   bool moved = false;
-  bool hit;
-  {
-    RenderLock lock(*this);
-    hit = pointer.tapped(mappedInput, tx, ty, moved);
-  }
+  const bool hit = pointer.tapped(mappedInput, tx, ty, moved);
   if (moved) requestUpdate();
   if (!hit) return;
 

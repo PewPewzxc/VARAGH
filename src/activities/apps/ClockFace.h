@@ -39,6 +39,7 @@ int compactTimeHeight();
 void drawCompactTime(const GfxRenderer& renderer, int top, const calmath::DateTime& time);
 const char* monthName(int month);      // 1..12
 const char* weekdayName(int weekday);  // 0 = Monday
+const char* persianMonthName(int month);  // 1..12, in Persian letters when the menus are Persian
 
 struct Layout {
   int dateY = 0;

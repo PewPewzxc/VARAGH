@@ -17,9 +17,7 @@ namespace {
 
 constexpr int kSquare = 58;
 constexpr int kPieceInset = 1;  // the piece bitmaps are 56 pixels
-constexpr int kStripHeight = 30;
 constexpr int kToolHeight = 100;
-constexpr int kToolGap = 8;
 constexpr int kSmallStep = 20;
 constexpr uint8_t kFileMagic[4] = {'V', 'C', 'A', '1'};
 // Room for the computer to remember this many positions, from the reader's
@@ -29,10 +27,6 @@ constexpr size_t kSearchTableBytes = 16384 * chess::kTableEntryBytes;
 
 // The artwork lists the kinds as king, queen, rook, bishop, knight, pawn.
 int artIndex(const chess::Piece piece) { return 6 - piece; }
-
-const char* levelName(const int level) {
-  return level == 0 ? tr(STR_SUDOKU_EASY) : (level == 1 ? tr(STR_SUDOKU_MEDIUM) : tr(STR_SUDOKU_HARD));
-}
 
 const char* colourName(const chess::Colour colour) {
   return colour == chess::White ? tr(STR_CHESS_WHITE) : tr(STR_CHESS_BLACK);
@@ -112,36 +106,15 @@ void ChessActivity::layout() {
   const int width = renderer.getScreenWidth();
   const int size = kSquare * 8;
   topStripY = gameui::contentTop(renderer, mappedInput);
-  board = {(width - size) / 2, topStripY + kStripHeight + gameui::kHeaderGap, size, size};
+  board = {(width - size) / 2, topStripY + gameui::kStripHeight + gameui::kHeaderGap, size, size};
   bottomStripY = board.y + size + gameui::kHeaderGap;
-  statusY = bottomStripY + kStripHeight + 4;
+  statusY = bottomStripY + gameui::kStripHeight + 4;
   const int toolsY = std::max(statusY + 34 + gameui::kSectionGap, gameui::contentBottom(renderer) - kToolHeight);
-  const int toolWidth = (size - (kToolCount - 1) * kToolGap) / kToolCount;
-  for (int i = 0; i < kToolCount; ++i) {
-    tools[i] = {board.x + i * (toolWidth + kToolGap), toolsY, toolWidth, kToolHeight};
-  }
+  gameui::splitRow(tools, kToolCount, {board.x, toolsY, size, kToolHeight}, gameui::kToolGap);
   newGameBox = {board.x + (size - 260) / 2, toolsY + 18, 260, 64};
   newHold.box = gameui::headerCornerBox(renderer, mappedInput, tr(STR_GAME_NEW_SHORT));
 
-  // The New game panel lies over the middle of the board.
-  constexpr int pad = 18;
-  constexpr int titleHeight = 40;
-  constexpr int rowHeight = 56;
-  constexpr int gap = 12;
-  panelBox = {board.x + 6, board.y + 40, size - 12, pad + titleHeight + 4 * rowHeight + 3 * gap + pad};
-  const int innerX = panelBox.x + pad;
-  const int innerWidth = panelBox.w - 2 * pad;
-  const int half = (innerWidth - gap) / 2;
-  const int third = (innerWidth - 2 * gap) / 3;
-  int y = panelBox.y + pad + titleHeight;
-  for (int i = 0; i < 2; ++i) opponentBoxes[i] = {innerX + i * (half + gap), y, half, rowHeight};
-  y += rowHeight + gap;
-  for (int i = 0; i < 3; ++i) levelBoxes[i] = {innerX + i * (third + gap), y, third, rowHeight};
-  y += rowHeight + gap;
-  for (int i = 0; i < 2; ++i) colourBoxes[i] = {innerX + i * (half + gap), y, half, rowHeight};
-  y += rowHeight + gap;
-  cancelBox = {innerX, y, half, rowHeight};
-  startBox = {innerX + half + gap, y, half, rowHeight};
+  newGame.layout(board, 40);
 
   constexpr int choice = 84;
   const int choicesX = board.x + (size - (4 * choice + 3 * 10)) / 2;
@@ -339,29 +312,19 @@ void ChessActivity::loop() {
   int tx = 0;
   int ty = 0;
   bool moved = false;
-  bool hit;
-  {
-    RenderLock lock(*this);
-    hit = pointer.tapped(mappedInput, tx, ty, moved);
-  }
+  const bool hit = pointer.tapped(mappedInput, tx, ty, moved);
   if (moved) requestUpdate();
   if (!hit) return;
 
   if (panel == Panel::NewGame) {
-    for (int i = 0; i < 2; ++i) {
-      if (opponentBoxes[i].contains(tx, ty)) draft.opponent = static_cast<uint8_t>(i);
-      if (draft.opponent == Computer && colourBoxes[i].contains(tx, ty)) draft.human = static_cast<uint8_t>(i);
-    }
-    for (int i = 0; i < 3; ++i) {
-      if (draft.opponent == Computer && levelBoxes[i].contains(tx, ty)) draft.level = static_cast<uint8_t>(i);
-    }
-    if (startBox.contains(tx, ty)) {
+    const auto tap = newGame.tap(draft, tx, ty);
+    if (tap == gameui::NewGamePanel::Tap::Start) {
       settings = draft;
       settings.flipped = (settings.opponent == Computer && settings.human == chess::Black) ? 1 : 0;
       startGame();
       return;
     }
-    if (game->started() && cancelBox.contains(tx, ty)) panel = Panel::Board;
+    if (game->started() && tap == gameui::NewGamePanel::Tap::Cancel) panel = Panel::Board;
     requestUpdate();
     return;
   }
@@ -491,18 +454,7 @@ void ChessActivity::drawBoard() const {
 }
 
 void ChessActivity::drawStrip(const int y, const chess::Colour side) const {
-  const char* name = colourName(side);
-  const char* detail = "";
-  if (settings.opponent == Computer) {
-    const bool human = side == settings.human;
-    name = human ? tr(STR_GAME_YOU) : tr(STR_GAME_COMPUTER);
-    detail = human ? colourName(side) : levelName(settings.level);
-  }
-  const gameui::Box line{board.x, y, board.w, kStripHeight};
-  const int textY = gameui::centredTextY(renderer, UI_10_FONT_ID, line);
-  renderer.drawText(UI_10_FONT_ID, board.x, textY, name, true, EpdFontFamily::BOLD);
-  renderer.drawText(UI_10_FONT_ID, board.x + renderer.getTextWidth(UI_10_FONT_ID, name, EpdFontFamily::BOLD) + 10,
-                    textY, detail);
+  const int textY = gameui::sideStrip(renderer, board, y, settings, side, colourName(side));
   if (!game->started()) return;
 
   // What this side has taken, most valuable first.
@@ -516,24 +468,10 @@ void ChessActivity::drawStrip(const int y, const chess::Colour side) const {
     const appart::Bitmap& art =
         victim == chess::White ? *appart::kSmallPieceWhite[kind] : *appart::kSmallPieceBlack[kind];
     for (int i = game->lost(victim, piece); i > 0; --i) {
-      gameui::stampOver(renderer, art, *appart::kSmallPieceUnder[kind], x, y + (kStripHeight - art.height) / 2);
+      gameui::stampOver(renderer, art, *appart::kSmallPieceUnder[kind], x, y + (gameui::kStripHeight - art.height) / 2);
       x += kSmallStep;
     }
   }
-}
-
-void ChessActivity::drawNewGamePanel() const {
-  gameui::panelFrame(renderer, panelBox);
-  gameui::centredText(renderer, UI_12_FONT_ID, {panelBox.x, panelBox.y + 14, panelBox.w, 36}, tr(STR_GAME_NEW), true,
-                      EpdFontFamily::BOLD);
-  const bool computer = draft.opponent == Computer;
-  gameui::choice(renderer, opponentBoxes[0], tr(STR_GAME_COMPUTER), computer);
-  gameui::choice(renderer, opponentBoxes[1], tr(STR_GAME_TWO_PLAYERS), !computer);
-  for (int i = 0; i < 3; ++i) gameui::choice(renderer, levelBoxes[i], levelName(i), draft.level == i, computer);
-  gameui::choice(renderer, colourBoxes[0], tr(STR_CHESS_WHITE), draft.human == chess::White, computer);
-  gameui::choice(renderer, colourBoxes[1], tr(STR_CHESS_BLACK), draft.human == chess::Black, computer);
-  if (game->started()) gameui::button(renderer, cancelBox, tr(STR_CANCEL), false);
-  gameui::button(renderer, startBox, tr(STR_GAME_START), true);
 }
 
 void ChessActivity::drawPromotionPanel() const {
@@ -570,19 +508,13 @@ void ChessActivity::render(RenderLock&&) {
     gameui::iconButton(renderer, tools[Flip], appart::kIconFlip, tr(STR_GAME_FLIP), false);
   }
 
-  if (panel == Panel::NewGame) drawNewGamePanel();
+  if (panel == Panel::NewGame) newGame.draw(renderer, draft, tr(STR_CHESS_WHITE), tr(STR_CHESS_BLACK), game->started());
   if (panel == Panel::Promotion) drawPromotionPanel();
   // Last, like Wordle: the hint's white box must cover the board and strips, not sit under them.
   if (panel == Panel::Board && game->started()) newHold.draw(renderer, tr(STR_GAME_NEW_SHORT), tr(STR_HOLD_FOR_NEW_GAME));
   pointer.clear();
   if (panel == Panel::NewGame) {
-    for (const auto& b : opponentBoxes) pointer.add(b);
-    if (draft.opponent == Computer) {
-      for (const auto& b : colourBoxes) pointer.add(b);
-      for (const auto& b : levelBoxes) pointer.add(b);
-    }
-    if (game->started()) pointer.add(cancelBox);
-    pointer.add(startBox);
+    newGame.addTo(pointer, draft, game->started());
   } else if (panel == Panel::Promotion) {
     for (const auto& b : promotionBoxes) pointer.add(b);
   } else {
