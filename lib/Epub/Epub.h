@@ -12,7 +12,6 @@
 #include "Epub/image/PxcV2.h"
 
 class ZipFile;
-class ZipFileStreamReader;
 class GfxRenderer;
 
 class Epub {

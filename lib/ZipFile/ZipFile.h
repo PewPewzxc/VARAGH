@@ -1,56 +1,11 @@
 #pragma once
 #include <HalStorage.h>
-#include <InflateStream.h>
 
-#include <memory>
+#include <cstring>
 #include <string>
 #include <string_view>
-#include <unordered_map>
-
-enum class ZipStreamStatus {
-  More,
-  Done,
-  Error,
-};
-
-struct ZipStreamInflateCtx {
-  InflateStream reader;
-  HalFile* file = nullptr;
-  size_t fileRemaining = 0;
-  uint8_t* readBuf = nullptr;
-  size_t readBufSize = 0;
-};
-
-class ZipFileStreamReader {
- public:
-  ZipFileStreamReader() = default;
-  ~ZipFileStreamReader();
-  ZipFileStreamReader(const ZipFileStreamReader&) = delete;
-  ZipFileStreamReader& operator=(const ZipFileStreamReader&) = delete;
-
-  bool begin(const std::string& zipPath, const char* filename, size_t chunkSize);
-  ZipStreamStatus pump(Print& out, size_t maxOutputBytes = 0);
-  void abort();
-  size_t produced() const { return totalProduced; }
-
- private:
-  std::string zipPath;
-  uint16_t method = 0;
-  uint32_t dataOffset = 0;
-  uint32_t compressedSize = 0;
-  uint32_t uncompressedSize = 0;
-  size_t chunkSize = 0;
-  size_t totalProduced = 0;
-  size_t compressedConsumed = 0;
-  uint8_t* readBuffer = nullptr;
-  uint8_t* outputBuffer = nullptr;
-  ZipStreamInflateCtx inflateCtx;
-  bool active = false;
-};
 
 class ZipFile {
-  friend class ZipFileStreamReader;
-
  public:
   struct FileStatSlim {
     uint16_t method;             // Compression method
@@ -61,7 +16,6 @@ class ZipFile {
 
   struct ZipDetails {
     uint32_t centralDirOffset;
-    uint16_t totalEntries;
     bool isSet;
   };
 
@@ -102,8 +56,7 @@ class ZipFile {
  private:
   const std::string& filePath;
   HalFile file;
-  ZipDetails zipDetails = {0, 0, false};
-  std::unordered_map<std::string, FileStatSlim> fileStatSlimCache;
+  ZipDetails zipDetails = {0, false};
 
   // Cursor for sequential central-dir scanning optimization
   uint32_t lastCentralDirPos = 0;
@@ -111,6 +64,48 @@ class ZipFile {
   // A size lookup is usually followed by a read of the same member.
   std::string lastLookupName;
   FileStatSlim lastLookupStat = {};
+
+  // One central-directory record, fetched with a single read.
+  struct CentralDirEntry {
+    static constexpr size_t HEADER_BYTES = 46;
+    static constexpr size_t MAX_NAME_BYTES = 255;
+    uint8_t raw[HEADER_BYTES + MAX_NAME_BYTES + 1];
+    uint16_t nameLen;  // 0 when the name is longer than MAX_NAME_BYTES
+    uint32_t next;     // position of the following record
+
+    const char* name() const { return reinterpret_cast<const char*>(raw + HEADER_BYTES); }
+    uint16_t u16(const size_t at) const {
+      uint16_t value;
+      memcpy(&value, raw + at, sizeof(value));
+      return value;
+    }
+    uint32_t u32(const size_t at) const {
+      uint32_t value;
+      memcpy(&value, raw + at, sizeof(value));
+      return value;
+    }
+    uint32_t crc32() const { return u32(16); }
+    FileStatSlim stat() const { return {u16(10), u32(20), u32(24), u32(42)}; }
+  };
+
+  // False at the end of the directory and on a read error.
+  bool readCentralDirEntry(uint32_t pos, CentralDirEntry& entry);
+
+  // Opens the archive if needed and calls callback(entry) for every record until it returns false.
+  template <typename F>
+  bool forEachCentralDirEntry(F&& callback) {
+    const bool wasOpen = isOpen();
+    if (!wasOpen && !open()) return false;
+    const bool ok = loadZipDetails();
+    if (ok) {
+      CentralDirEntry entry;
+      for (uint32_t pos = zipDetails.centralDirOffset; readCentralDirEntry(pos, entry); pos = entry.next) {
+        if (entry.nameLen > 0 && !callback(entry)) break;
+      }
+    }
+    if (!wasOpen) close();
+    return ok;
+  }
 
   bool loadFileStatSlim(const char* filename, FileStatSlim* fileStat);
   long getDataOffset(const FileStatSlim& fileStat);
@@ -124,7 +119,6 @@ class ZipFile {
   bool isOpen() const { return !!file; }
   bool open();
   bool close();
-  bool loadAllFileStatSlims();
   // Start the next lookup at the first archive member, as a fresh open does.
   void restartMemberSearch() { lastCentralDirPosValid = false; }
   bool getInflatedFileSize(const char* filename, size_t* size);
@@ -141,61 +135,12 @@ class ZipFile {
   uint8_t* readFileToMemory(const char* filename, size_t* size = nullptr, bool trailingNullByte = false);
   bool readStoredFileToStream(const char* filename, Print& out);
   bool readFileToStream(const char* filename, Print& out, size_t chunkSize, bool allowEarlyStop = false);
-  std::unique_ptr<ZipFileStreamReader> openFileStream(const char* filename, size_t chunkSize);
 
   template <typename F>
   bool enumerateFilePaths(F&& callback) {
-    if (!fileStatSlimCache.empty()) {
-      for (const auto& entry : fileStatSlimCache) {
-        callback(std::string_view{entry.first});
-      }
+    return forEachCentralDirEntry([&callback](const CentralDirEntry& entry) {
+      callback(std::string_view{entry.name(), entry.nameLen});
       return true;
-    }
-
-    const bool wasOpen = isOpen();
-    if (!wasOpen && !open()) {
-      return false;
-    }
-
-    if (!loadZipDetails()) {
-      if (!wasOpen) {
-        close();
-      }
-      return false;
-    }
-
-    file.seek(zipDetails.centralDirOffset);
-
-    uint32_t sig;
-    char itemName[256];
-
-    while (file.available()) {
-      file.read(&sig, 4);
-      if (sig != 0x02014b50) {
-        break;
-      }
-
-      file.seekCur(24);
-      uint16_t nameLen, m, k;
-      file.read(&nameLen, 2);
-      file.read(&m, 2);
-      file.read(&k, 2);
-      file.seekCur(12);
-
-      if (nameLen < sizeof(itemName)) {
-        file.read(itemName, nameLen);
-        itemName[nameLen] = '\0';
-        callback(std::string_view{itemName, nameLen});
-      } else {
-        file.seekCur(nameLen);
-      }
-
-      file.seekCur(m + k);
-    }
-
-    if (!wasOpen) {
-      close();
-    }
-    return true;
+    });
   }
 };
