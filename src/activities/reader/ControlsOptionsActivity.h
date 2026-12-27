@@ -30,10 +30,8 @@ class ControlsOptionsActivity final : public Activity {
   int visibleRows = 1;
   int topIndex = 0;
 
-  static std::vector<SettingInfo> buildPage(SettingAction page);
   void openPage(SettingAction page, int selected = 0);
   void goBack();
-  StrId pageTitleId() const;
   void moveSelection(bool forward);
   bool currentSettingUsesOptionMenu(const SettingInfo& setting) const;
   void openEnumOptionPicker(const SettingInfo& setting);

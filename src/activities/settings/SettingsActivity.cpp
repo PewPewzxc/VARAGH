@@ -111,12 +111,6 @@ namespace {
 constexpr int systemVersionFooterBottomInset = 15;
 // Faster Screen Link confirmation window: unconfirmed, it switches back.
 constexpr uint32_t FAST_SCREEN_LINK_CONFIRM_MS = 10000;
-constexpr size_t controlsParentBaseCount = 4;
-constexpr size_t controlsHomeButtonCount = 4;
-constexpr size_t controlsPowerMinCount = 2;
-constexpr size_t controlsPowerMaxCount = 3;
-constexpr size_t controlsFrontButtonCount = 5;  // the rows buildControlsFrontButtonSettingsList adds
-constexpr size_t controlsSideButtonBaseCount = 6;  // orientation-aware row removed (rotation is built in)
 
 void formatFrontlightScheduleTime(const uint16_t timeOfDay, char* const buf, const size_t len) {
   const FrontlightSchedule::TimeOfDay time = FrontlightSchedule::timeOfDayFromMinutes(timeOfDay);
@@ -126,28 +120,6 @@ void formatFrontlightScheduleTime(const uint16_t timeOfDay, char* const buf, con
 
 Rect settingsHeaderRect(const ThemeMetrics& metrics, const int pageWidth) {
   return Rect{0, metrics.topPadding, pageWidth, CompactHeader::headerBottomY(metrics) - metrics.topPadding};
-}
-
-uint8_t enumDisplayIndexForRawValue(const SettingInfo& setting, uint8_t rawValue) {
-  if (setting.enumRawValues.empty()) {
-    return rawValue;
-  }
-
-  auto it = std::find(setting.enumRawValues.begin(), setting.enumRawValues.end(), rawValue);
-  if (it == setting.enumRawValues.end()) {
-    return 0;
-  }
-  return static_cast<uint8_t>(std::distance(setting.enumRawValues.begin(), it));
-}
-
-uint8_t enumRawValueForDisplayIndex(const SettingInfo& setting, uint8_t displayIndex) {
-  if (setting.enumRawValues.empty()) {
-    return displayIndex;
-  }
-  if (displayIndex >= setting.enumRawValues.size()) {
-    return setting.enumRawValues.front();
-  }
-  return setting.enumRawValues[displayIndex];
 }
 
 std::string formatUtcOffset(uint8_t biasedQ) {
@@ -285,245 +257,83 @@ SettingsActivity::SettingsActivity(GfxRenderer& renderer, MappedInputManager& ma
       uiTarget(makeUiTarget(renderer)),
       app(uiTarget, uiTarget.deviceContext()) {}
 
-void SettingsActivity::rebuildSettingsLists() {
-  displaySettings.clear();
-  displaySleepSettings.clear();
-  dateTimeSettings.clear();
-  displayDeskTileSettings.clear();
-  readerSettings.clear();
-  readerPageLayoutSettings.clear();
-  languageSettings.clear();
-  controlsSettings.clear();
-  controlsPowerSettings.clear();
-  controlsHomeButtonSettings.clear();
-  controlsFrontButtonSettings.clear();
-  controlsSideButtonSettings.clear();
-  controlsControlCenterSettings.clear();
-  controlsTapsGesturesSettings.clear();
-  generalSettings.clear();
-  networkSettings.clear();
-  systemFilesCacheSettings.clear();
-  fileBrowserSettings.clear();
-  systemReadingStatsSettings.clear();
-
-  if (isFileBrowserView()) {
-    fileBrowserSettings = buildFileBrowserSettingsList(getBaseSettingsList());
-    currentSettings = &fileBrowserSettings;
-    settingsCount = static_cast<int>(currentSettings->size());
-    return;
-  }
+std::vector<SettingInfo> SettingsActivity::buildPage(const int category, const SettingAction submenu) const {
+  if (isFileBrowserView()) return buildFileBrowserSettingsList(getBaseSettingsList());
+  if (category < 0) return {};
+  if (category == GroupNetwork) return buildNetworkSettingsList();
 
   // Pick up any fonts uploaded/deleted over the web server since the last
   // reader activity ran — otherwise the font rows show a stale list.
-  const bool needsFonts = selectedCategoryIndex == GroupReading;
+  const bool needsFonts = category == GroupReading;
   if (needsFonts) sdFontSystem.refreshIfDirty();
-
   dictionaryRegistry.refreshIfDirty();
   const auto allSettings = getSettingsList(needsFonts ? &sdFontSystem.registry() : nullptr, &dictionaryRegistry);
-  displaySettings = buildGroupedDisplaySettingsList(allSettings);
-#ifndef SIMULATOR
-  if (BoardConfig::isX4Pro() || CROSSINK_APP_DEVICE_X4CLASSIC) {
-    displaySettings.erase(
-        std::remove_if(displaySettings.begin(), displaySettings.end(),
-                       [](const SettingInfo& setting) { return setting.valuePtr == &CrossPointSettings::fadingFix; }),
-        displaySettings.end());
-  }
-  const bool offerFastScreenLink = display.supportsFastLink();
-#else
-  const bool offerFastScreenLink = false;
-#endif
-  if (!offerFastScreenLink) {
-    displaySettings.erase(std::remove_if(displaySettings.begin(), displaySettings.end(),
-                                         [](const SettingInfo& setting) {
-                                           return setting.valuePtr == &CrossPointSettings::fastScreenLink;
-                                         }),
-                          displaySettings.end());
-  }
-  displaySleepSettings = buildDisplaySleepSettingsList(allSettings);
-  dateTimeSettings = buildDateTimeSettingsList(allSettings);
-  displayDeskTileSettings = buildDisplayDeskTilesSettingsList(allSettings);
-  controlsControlCenterSettings = buildControlsControlCenterSettingsList(allSettings);
-  readerSettings = buildReadingSettingsList(allSettings);
+
+  switch (category) {
+    case GroupReading: {
+      if (submenu == SettingAction::ReaderPageLayout) return buildSettingsPageLayoutList(allSettings);
+      auto page = buildReadingSettingsList(allSettings);
 #if CROSSINK_SCALABLE_FONTS
-  if (needsFonts && sdFontSystem.isScalableFamily(SETTINGS.sdFontFamilyName)) {
-    const auto text = std::find_if(readerSettings.begin(), readerSettings.end(),
-                                   [](const SettingInfo& s) { return s.nameId == StrId::STR_SEC_TEXT; });
-    const auto insertAt = text == readerSettings.end() ? readerSettings.end() : std::next(text);
-    readerSettings.insert(insertAt, SettingInfo::Action(StrId::STR_TTF_RENDERING, SettingAction::TtfRendering));
-  }
-#endif
-  readerPageLayoutSettings = buildSettingsPageLayoutList(allSettings);
-  languageSettings = buildLanguageSettingsList(allSettings);
-  generalSettings = buildGeneralSettingsList(allSettings);
-  networkSettings = buildNetworkSettingsList();
-  systemFilesCacheSettings = buildSystemFilesCacheSettingsList(allSettings);
-  systemReadingStatsSettings = buildSystemReadingStatsSettingsList(allSettings);
-  controlsSettings = buildControlsSettingsParentList(allSettings);
-  controlsPowerSettings = buildControlsPowerSettingsList(allSettings);
-  controlsHomeButtonSettings = buildControlsHomeButtonSettingsList(allSettings);
-  controlsTapsGesturesSettings = buildControlsTapsGesturesSettingsList(allSettings, /*touchLock=*/true);
-  const size_t expectedSideButtonCount =
-      controlsSideButtonBaseCount + (hasSideButtonChordSetting(allSettings) ? 1u : 0u);
-#if CROSSINK_APP_CAP_TOUCH
-  if (!gpio.hasTouch()) {
-    controlsFrontButtonSettings = buildControlsFrontButtonSettingsList(allSettings);
-  }
-  controlsSideButtonSettings = buildControlsSideButtonSettingsList(allSettings);
-
-  const bool hasTouch = gpio.hasTouch();
-  const bool hasHomeKey = gpio.hasHomeKey();
-  const size_t expectedControlsCount = controlsParentBaseCount - (hasTouch ? 1u : 0u) + (hasHomeKey ? 1u : 0u) +
-                                       (hasSettingByName(allSettings, StrId::STR_TILT_PAGE_TURN) ? 1u : 0u) +
-                                       (hasSettingByName(allSettings, StrId::STR_TILT_PAGE_TURN_DIRECTION) ? 1u : 0u) +
-                                       (hasSettingByName(allSettings, StrId::STR_NEXT_PAGE) ? 1u : 0u) +
-                                       (Frontlight.present() && gpio.hasTouch() ? 1u : 0u);  // Control Center
-  const size_t expectedFrontButtonCount = hasTouch ? 0u : controlsFrontButtonCount;
-#else
-  controlsFrontButtonSettings = buildControlsFrontButtonSettingsList(allSettings);
-  controlsSideButtonSettings = buildControlsSideButtonSettingsList(allSettings);
-
-  const size_t expectedControlsCount = controlsParentBaseCount + (gpio.hasHomeKey() ? 1u : 0u) +
-                                       (hasSettingByName(allSettings, StrId::STR_TILT_PAGE_TURN) ? 1u : 0u) +
-                                       (hasSettingByName(allSettings, StrId::STR_TILT_PAGE_TURN_DIRECTION) ? 1u : 0u) +
-                                       (hasSettingByName(allSettings, StrId::STR_NEXT_PAGE) ? 1u : 0u) +
-                                       (Frontlight.present() && gpio.hasTouch() ? 1u : 0u);  // Control Center
-  constexpr size_t expectedFrontButtonCount = controlsFrontButtonCount;
-#endif
-  if (controlsSettings.size() != expectedControlsCount ||
-      (gpio.hasHomeKey() && controlsHomeButtonSettings.size() != controlsHomeButtonCount) ||
-      controlsPowerSettings.size() < controlsPowerMinCount || controlsPowerSettings.size() > controlsPowerMaxCount ||
-      controlsFrontButtonSettings.size() != expectedFrontButtonCount ||
-      controlsSideButtonSettings.size() != expectedSideButtonCount) {
-    LOG_ERR("SET", "Unexpected controls menu counts: controls=%u/%u home=%u power=%u front=%u side=%u",
-            static_cast<uint32_t>(controlsSettings.size()), static_cast<uint32_t>(expectedControlsCount),
-            static_cast<uint32_t>(controlsHomeButtonSettings.size()),
-            static_cast<uint32_t>(controlsPowerSettings.size()),
-            static_cast<uint32_t>(controlsFrontButtonSettings.size()),
-            static_cast<uint32_t>(controlsSideButtonSettings.size()));
-  }
-
-  setCurrentSettingsForCategory();
-}
-
-void SettingsActivity::setCurrentSettingsForCategory() {
-  if (isFileBrowserView()) {
-    currentSettings = &fileBrowserSettings;
-    settingsCount = static_cast<int>(currentSettings->size());
-    return;
-  }
-
-  switch (selectedCategoryIndex) {
-    case GroupReading:
-      currentSettings = activeSubmenu == SettingAction::ReaderPageLayout ? &readerPageLayoutSettings : &readerSettings;
-      break;
-    case GroupScreen:
-      currentSettings =
-          activeSubmenu == SettingAction::DisplayDeskTiles ? &displayDeskTileSettings : &displaySettings;
-      break;
-    case GroupSleep:
-      currentSettings = &displaySleepSettings;
-      break;
-    case GroupDateTime:
-      currentSettings = &dateTimeSettings;
-      break;
-    case GroupButtons:
-      switch (activeSubmenu) {
-        case SettingAction::ControlsPowerButton:
-          currentSettings = &controlsPowerSettings;
-          break;
-        case SettingAction::ControlsHomeButton:
-          currentSettings = &controlsHomeButtonSettings;
-          break;
-        case SettingAction::ControlsFrontButtons:
-          currentSettings = &controlsFrontButtonSettings;
-          break;
-        case SettingAction::ControlsSideButtons:
-          currentSettings = &controlsSideButtonSettings;
-          break;
-        case SettingAction::ControlsControlCenter:
-          currentSettings = &controlsControlCenterSettings;
-          break;
-        case SettingAction::ControlsTapsGestures:
-          currentSettings = &controlsTapsGesturesSettings;
-          break;
-        default:
-          currentSettings = &controlsSettings;
-          break;
+      if (sdFontSystem.isScalableFamily(SETTINGS.sdFontFamilyName)) {
+        const auto text = std::find_if(page.begin(), page.end(),
+                                       [](const SettingInfo& s) { return s.nameId == StrId::STR_SEC_TEXT; });
+        page.insert(text == page.end() ? text : std::next(text),
+                    SettingInfo::Action(StrId::STR_TTF_RENDERING, SettingAction::TtfRendering));
       }
-      break;
+#endif
+      return page;
+    }
+    case GroupScreen: {
+      if (submenu == SettingAction::DisplayDeskTiles) return buildDisplayDeskTilesSettingsList(allSettings);
+      auto page = buildGroupedDisplaySettingsList(allSettings);
+#ifndef SIMULATOR
+      const bool offerFadingFix = !(BoardConfig::isX4Pro() || CROSSINK_APP_DEVICE_X4CLASSIC);
+      const bool offerFastScreenLink = display.supportsFastLink();
+#else
+      const bool offerFadingFix = true;
+      const bool offerFastScreenLink = false;
+#endif
+      page.erase(std::remove_if(page.begin(), page.end(),
+                                [&](const SettingInfo& s) {
+                                  return (!offerFadingFix && s.valuePtr == &CrossPointSettings::fadingFix) ||
+                                         (!offerFastScreenLink && s.valuePtr == &CrossPointSettings::fastScreenLink);
+                                }),
+                 page.end());
+      return page;
+    }
+    case GroupSleep:
+      return buildDisplaySleepSettingsList(allSettings);
+    case GroupDateTime:
+      return buildDateTimeSettingsList(allSettings);
+    case GroupButtons:
+      return buildControlsPage(allSettings, submenu, /*touchLock=*/true);
     case GroupLanguage:
-      currentSettings = &languageSettings;
-      break;
+      return buildLanguageSettingsList(allSettings);
     case GroupLibrary:
-      currentSettings =
-          activeSubmenu == SettingAction::SystemGlobalStats ? &systemReadingStatsSettings : &systemFilesCacheSettings;
-      break;
-    case GroupNetwork:
-      currentSettings = &networkSettings;
-      break;
-    case GroupDevice:
-      currentSettings = &generalSettings;
-      break;
-    default:  // group list: no rows
-      currentSettings = &networkSettings;
-      settingsCount = 0;
-      return;
-  }
-  settingsCount = static_cast<int>(currentSettings->size());
-}
-
-void SettingsActivity::enterCategory(int categoryIndex) {
-  selectedCategoryIndex = categoryIndex;
-  activeSubmenu = SettingAction::None;
-  parentSubmenu = SettingAction::None;
-  setCurrentSettingsForCategory();
-  showSettingSelection = true;
-}
-
-StrId SettingsActivity::activeSubmenuTitleId() const {
-  switch (activeSubmenu) {
-    case SettingAction::DisplayDeskTiles:
-      return StrId::STR_DESK_TILES;
-    case SettingAction::ReaderPageLayout:
-      return StrId::STR_READER_PAGE_LAYOUT;
-    case SettingAction::ControlsPowerButton:
-      return StrId::STR_POWER_BUTTON;
-    case SettingAction::ControlsHomeButton:
-      return StrId::STR_HOME_BUTTON;
-    case SettingAction::ControlsFrontButtons:
-      return StrId::STR_FRONT_BUTTONS;
-    case SettingAction::ControlsSideButtons:
-      return StrId::STR_SIDE_BUTTONS;
-    case SettingAction::ControlsControlCenter:
-      return StrId::STR_CC_CONTROL_CENTER;
-    case SettingAction::ControlsTapsGestures:
-      return StrId::STR_TAPS_AND_GESTURES;
-    case SettingAction::SystemGlobalStats:
-      return StrId::STR_READING_STATS;
+      return submenu == SettingAction::SystemGlobalStats ? buildSystemReadingStatsSettingsList(allSettings)
+                                                         : buildSystemFilesCacheSettingsList(allSettings);
     default:
-      return StrId::STR_NONE_OPT;
+      return buildGeneralSettingsList(allSettings);
   }
 }
 
-void SettingsActivity::openSubmenu(SettingAction action) {
-  parentSubmenu = activeSubmenu;
-  activeSubmenu = action;
-  setCurrentSettingsForCategory();
-  selectedSettingIndex = 1;
-  showSettingSelection = true;
-  while (selectedSettingIndex > 0 && selectedSettingIndex <= settingsCount &&
-         (*currentSettings)[selectedSettingIndex - 1].type == SettingType::SECTION_HEADER) {
-    selectedSettingIndex = ButtonNavigator::nextIndex(selectedSettingIndex, settingsCount + 1);
+// Not under a RenderLock: it takes one itself, because render() reads the list.
+void SettingsActivity::openPage(const int category, const SettingAction submenu, const int selected) {
+  auto next = buildPage(category, submenu);
+  RenderLock lock;
+  if (selectedCategoryIndex != category || activeSubmenu != submenu) {
+    topIndex = 0;
+    uiReady = false;  // no tap on the old rows until the new page is drawn
   }
-  topIndex = 0;
-}
-
-void SettingsActivity::closeSubmenu() {
-  activeSubmenu = parentSubmenu;
-  parentSubmenu = SettingAction::None;
-  setCurrentSettingsForCategory();
-  selectedSettingIndex = 1;
-  showSettingSelection = true;
+  settings = std::move(next);
+  selectedCategoryIndex = category;
+  activeSubmenu = submenu;
+  settingsCount = static_cast<int>(settings.size());
+  selectedSettingIndex = std::min(selected, settingsCount);
+  while (selectedSettingIndex > 0 && selectedSettingIndex < settingsCount &&
+         settings[selectedSettingIndex - 1].type == SettingType::SECTION_HEADER) {
+    ++selectedSettingIndex;
+  }
 }
 
 bool SettingsActivity::currentSettingUsesOptionMenu(const SettingInfo& setting) const {
@@ -573,7 +383,7 @@ void SettingsActivity::openEnumOptionPicker(const SettingInfo& setting) {
         syncQuickResumeTimeoutForSleepScreen(sleepScreenChanged, quickResumeTimeoutChanged);
         SETTINGS.saveToFile();
         applyUiSettingChange(selectedSetting.valuePtr);
-        rebuildSettingsLists();
+        reloadPage();
         requestUpdate();
       },
       note);
@@ -591,7 +401,7 @@ void SettingsActivity::openValueOptionPicker(const SettingInfo& setting) {
                    [this, valuePtr, range](const int selected) {
                      SETTINGS.*valuePtr = static_cast<uint8_t>(range.min + selected * range.step);
                      SETTINGS.saveToFile();
-                     rebuildSettingsLists();
+                     reloadPage();
                      requestUpdate();
                    });
   requestUpdate();
@@ -765,11 +575,7 @@ void SettingsActivity::onEnter() {
     dictionaryRegistry.discover();
   }
 
-  selectedCategoryIndex = -1;
   groupListIndex = 0;
-  selectedSettingIndex = isFileBrowserView() ? 0 : 1;
-  activeSubmenu = SettingAction::None;
-  parentSubmenu = SettingAction::None;
   if (!isFileBrowserView()) {
     preserveQuickResumeTimeoutOn =
         SETTINGS.quickResumeSleepScreen == CrossPointSettings::QUICK_RESUME_SLEEP_SCREEN::QUICK_RESUME_AFTER_TIMEOUT;
@@ -777,7 +583,7 @@ void SettingsActivity::onEnter() {
     syncQuickResumeTimeoutForSleepScreen(/*sleepScreenChanged=*/true, /*quickResumeTimeoutChanged=*/false);
   }
 
-  rebuildSettingsLists();
+  openPage(-1, SettingAction::None, 0);
 
   uiReady = false;
   visibleRows = 1;
@@ -802,19 +608,13 @@ void SettingsActivity::onGroupEvent(const fui::ActionEvent& event, void* user) {
 
 void SettingsActivity::openGroup(const int group) {
   groupListIndex = group;
-  enterCategory(group);
   if (group == GroupReading) {
     // The font rows need the fonts on the card.
     RenderLock lock;
     GUI.drawPopup(renderer, tr(STR_LOADING_POPUP), true);
-    rebuildSettingsLists();
   }
-  topIndex = 0;
-  selectedSettingIndex = 1;
-  while (selectedSettingIndex < settingsCount &&
-         (*currentSettings)[selectedSettingIndex - 1].type == SettingType::SECTION_HEADER) {
-    ++selectedSettingIndex;
-  }
+  openPage(group, SettingAction::None, 1);
+  showSettingSelection = true;
   requestUpdate();
 }
 
@@ -822,7 +622,7 @@ void SettingsActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
   auto* self = static_cast<SettingsActivity*>(user);
   if (self->optionPopup.isActive()) return;
   if (event.value < 0 || event.value >= static_cast<int16_t>(self->settingsCount)) return;
-  if ((*self->currentSettings)[event.value].type == SettingType::SECTION_HEADER) return;
+  if (self->settings[event.value].type == SettingType::SECTION_HEADER) return;
   self->selectedSettingIndex = event.value + 1;
   if (self->isFileBrowserView()) self->showSettingSelection = false;
   // Most rows repaint a different surface (popup, sub-activity, new value);
@@ -972,7 +772,7 @@ void SettingsActivity::loop() {
     int index = selectedSettingIndex;
     for (int tries = 0; tries < settingsCount; ++tries) {  // skip section headers
       index = forward ? (index >= settingsCount ? 1 : index + 1) : (index <= 1 ? settingsCount : index - 1);
-      if ((*currentSettings)[index - 1].type != SettingType::SECTION_HEADER) break;
+      if (settings[index - 1].type != SettingType::SECTION_HEADER) break;
     }
     selectedSettingIndex = index;
     showSettingSelection = true;
@@ -995,12 +795,12 @@ void SettingsActivity::goBack() {
   if (isFileBrowserView() || inGroupList()) {
     closeRootSettings();
   } else if (activeSubmenu != SettingAction::None) {
-    closeSubmenu();
+    openPage(selectedCategoryIndex, SettingAction::None, parentSettingIndex);
+    showSettingSelection = true;
+    topIndex = followListSelection(selectedSettingIndex - 1, 0, visibleRows, settingsCount);
     requestUpdate();
   } else {
-    selectedCategoryIndex = -1;
-    activeSubmenu = parentSubmenu = SettingAction::None;
-    setCurrentSettingsForCategory();
+    openPage(-1, SettingAction::None, 0);
     topIndex = followListSelection(groupListIndex, 0, visibleRows, GroupCount);
     requestUpdate();
   }
@@ -1092,7 +892,7 @@ void SettingsActivity::toggleCurrentSetting() {
     return;
   }
 
-  const auto& setting = (*currentSettings)[selectedSetting];
+  const auto& setting = settings[selectedSetting];
   const bool sleepScreenChanged = setting.valuePtr == &CrossPointSettings::sleepScreen;
   const bool quickResumeTimeoutChanged = setting.valuePtr == &CrossPointSettings::quickResumeSleepScreen;
 
@@ -1140,15 +940,6 @@ void SettingsActivity::toggleCurrentSetting() {
     toggleOnlineWifi();
     return;
   }
-  if (setting.nameId == StrId::STR_FONT_FAMILY && setting.type == SettingType::ENUM) {
-    startActivityForResult(std::make_unique<FontSelectionActivity>(renderer, mappedInput, &sdFontSystem.registry()),
-                           [this](const ActivityResult&) {
-                             SETTINGS.saveToFile();
-                             rebuildSettingsLists();
-                           });
-    return;
-  }
-
   if (currentSettingUsesOptionMenu(setting)) {
     openEnumOptionPicker(setting);
     return;
@@ -1158,29 +949,6 @@ void SettingsActivity::toggleCurrentSetting() {
     // Toggle the boolean value using the member pointer
     const bool currentValue = SETTINGS.*(setting.valuePtr);
     SETTINGS.*(setting.valuePtr) = !currentValue;
-  } else if (setting.type == SettingType::ENUM && setting.valuePtr != nullptr) {
-    const uint8_t currentValue = SETTINGS.*(setting.valuePtr);
-    const uint8_t currentIndex = enumDisplayIndexForRawValue(setting, currentValue);
-    const size_t optionCount = settingEnumOptionCount(setting);
-    if (optionCount == 0) return;
-    const uint8_t nextIndex = (currentIndex + 1) % static_cast<uint8_t>(optionCount);
-    SETTINGS.*(setting.valuePtr) = enumRawValueForDisplayIndex(setting, nextIndex);
-    QuickActions::settingChanged(SETTINGS, setting.valuePtr);
-  } else if (setting.type == SettingType::ENUM && setting.valueGetter && setting.valueSetter) {
-    if (setting.nameId == StrId::STR_FONT_FAMILY) {
-      // Launch font selection submenu instead of cycling
-      startActivityForResult(std::make_unique<FontSelectionActivity>(renderer, mappedInput, &sdFontSystem.registry()),
-                             [this](const ActivityResult&) {
-                               SETTINGS.saveToFile();
-                               rebuildSettingsLists();
-                             });
-      return;
-    }
-    const size_t optionCount = settingEnumOptionCount(setting);
-    if (optionCount == 0) return;
-    const uint8_t totalValues = static_cast<uint8_t>(optionCount);
-    const uint8_t cur = setting.valueGetter();
-    setting.valueSetter((cur + 1) % totalValues);
   } else if (setting.type == SettingType::VALUE && setting.valuePtr != nullptr) {
     openValueOptionPicker(setting);
     return;
@@ -1275,7 +1043,7 @@ void SettingsActivity::toggleCurrentSetting() {
               if (const auto* options = std::get_if<TtfRenderOptionsResult>(&result.data)) {
                 ttfRenderingChanged = ttfRenderingChanged || options->activeFamilyChanged;
               }
-              rebuildSettingsLists();
+              reloadPage();
             });
 #endif
         break;
@@ -1286,7 +1054,7 @@ void SettingsActivity::toggleCurrentSetting() {
         startActivityForResult(std::make_unique<FontSelectionActivity>(renderer, mappedInput, &sdFontSystem.registry()),
                                [this](const ActivityResult&) {
                                  SETTINGS.saveToFile();
-                                 rebuildSettingsLists();
+                                 reloadPage();
                                });
         break;
       case SettingAction::KeyboardLayouts:
@@ -1298,27 +1066,14 @@ void SettingsActivity::toggleCurrentSetting() {
       case SettingAction::QuickActions:
         startActivityForResult(std::make_unique<QuickActionsActivity>(renderer, mappedInput), resultHandler);
         break;
-      case SettingAction::ReaderPageLayout:
-      case SettingAction::ScreenMargin:
-      case SettingAction::ControlsPowerButton:
-      case SettingAction::ControlsHomeButton:
-      case SettingAction::ControlsFrontButtons:
-      case SettingAction::ControlsSideButtons:
-      case SettingAction::ControlsTapsGestures:
-      case SettingAction::ControlsTwoFingerSwipe:
-      case SettingAction::ControlsEdgeGestures:
-      case SettingAction::ControlsControlCenter:
-      case SettingAction::SystemGlobalStats:
-      case SettingAction::DisplaySleepScreen:
-      case SettingAction::DisplayFrontlight:
-      case SettingAction::DisplayDeskTiles:
-      case SettingAction::None:
-        // Do nothing
+      default:  // sub-pages are SUBMENU rows
         break;
     }
     return;  // Results will be handled in the result handler, so we can return early here
   } else if (setting.type == SettingType::SUBMENU) {
-    openSubmenu(setting.action);
+    parentSettingIndex = selectedSettingIndex;
+    openPage(selectedCategoryIndex, setting.action, 1);
+    showSettingSelection = true;
     return;
   } else {
     return;
@@ -1330,11 +1085,9 @@ void SettingsActivity::toggleCurrentSetting() {
   }
   QuickActions::settingChanged(SETTINGS, setting.valuePtr);
   SETTINGS.saveToFile();
-  // Apply this while `setting` still refers to the current list; rebuilding
-  // below clears its backing vector and invalidates the reference.
+  // Before reloadPage(): that replaces the list `setting` refers to.
   applyUiSettingChange(setting.valuePtr);
-  rebuildSettingsLists();
-  selectedSettingIndex = std::min(selectedSettingIndex, settingsCount);
+  reloadPage();
 }
 
 void SettingsActivity::syncQuickResumeTimeoutForSleepScreen(bool sleepScreenChanged, bool quickResumeTimeoutChanged) {
@@ -1439,7 +1192,7 @@ void SettingsActivity::openIdleTimeThresholdPicker() {
     SETTINGS.readingIdleTimeThresholdUnits =
         CrossPointSettings::readingIdleTimeThresholdUnitsForSeconds(seconds[static_cast<size_t>(selected)]);
     SETTINGS.saveToFile();
-    rebuildSettingsLists();
+    reloadPage();
     requestUpdate();
   });
   requestUpdate();
@@ -1491,7 +1244,7 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
     visibleRows = settingsCount;
     topIndex = 0;
     for (int i = 0; i < settingsCount; ++i) {
-      const auto& setting = (*currentSettings)[i];
+      const auto& setting = settings[i];
       fui::SettingRowProps row;
       row.label = I18N.get(setting.nameId);
       row.action = ACTION_ROW;
@@ -1525,23 +1278,9 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
   }
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
 
-  const StrId submenuTitle = activeSubmenuTitleId();
-  if (submenuTitle != StrId::STR_NONE_OPT) {
-    fui::TextStyle titleStyle = screen.theme().smallText;
-    titleStyle.bold = true;
-    titleStyle.maxLines = 1;
-    const int16_t titleHeight = screen.target().lineHeight(titleStyle.font);
-    fui::Rect titleRect = screen.takeTop(titleHeight, static_cast<int16_t>(metrics.verticalSpacing));
-    const int16_t sidePadding = static_cast<int16_t>(metrics.contentSidePadding);
-    titleRect.x = static_cast<int16_t>(titleRect.x + sidePadding);
-    titleRect.width = static_cast<int16_t>(titleRect.width > sidePadding * 2 ? titleRect.width - sidePadding * 2 : 0);
-    screen.target().text(titleRect, I18N.get(submenuTitle), titleStyle);
-  }
-
   if (selectedCategoryIndex == GroupDateTime) drawClockSample(screen);
 
   // Settings rows. Values are built per render and owned for the draw only.
-  const auto& settings = *currentSettings;
   const std::string leftUpLabel = sideButtonGroupLabel(true);
   const std::string rightDownLabel = sideButtonGroupLabel(false);
   std::vector<std::string> values(settings.size());
@@ -1673,9 +1412,11 @@ void SettingsActivity::render(RenderLock&&) {
 
   const auto pageWidth = renderer.getScreenWidth();
   const auto& metrics = UITheme::getInstance().getMetrics();
-  const char* title = isFileBrowserView() ? tr(STR_FILE_BROWSER_SETTINGS)
-                      : inGroupList()       ? tr(STR_SETTINGS_TITLE)
-                                            : I18N.get(SETTINGS_GROUPS[selectedCategoryIndex].name);
+  const StrId pageTitle = settingsPageTitle(activeSubmenu);
+  const char* title = isFileBrowserView()                 ? tr(STR_FILE_BROWSER_SETTINGS)
+                      : inGroupList()                     ? tr(STR_SETTINGS_TITLE)
+                      : pageTitle != StrId::STR_NONE_OPT ? I18N.get(pageTitle)
+                                                          : I18N.get(SETTINGS_GROUPS[selectedCategoryIndex].name);
 
   if (mappedInput.hasTouchHardware()) {
     TouchHeaderBackButton::drawCompact(renderer, title, false, !isFileBrowserView());
@@ -1693,7 +1434,7 @@ void SettingsActivity::render(RenderLock&&) {
   }
 
   const bool onSwitch = !inGroupList() && selectedSettingIndex > 0 &&
-                        (*currentSettings)[selectedSettingIndex - 1].type == SettingType::TOGGLE;
+                        settings[selectedSettingIndex - 1].type == SettingType::TOGGLE;
   const auto confirmLabel = onSwitch ? tr(STR_TOGGLE) : tr(STR_SELECT);
 
   const bool horizontalFront = !isFileBrowserView() && !deviceUsesHorizontalSideButtonsForMenus(gpio);

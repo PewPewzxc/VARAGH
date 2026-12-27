@@ -24,20 +24,15 @@ enum class SettingAction {
   CustomiseStatusBar,
   KOReaderSync,
   OPDSBrowser,
-  DisplaySleepScreen,
-  DisplayFrontlight,
   DisplayDeskTiles,
   ReaderFontOptions,
   ReaderPageLayout,
-  ScreenMargin,
   QuickActions,
   ControlsPowerButton,
   ControlsHomeButton,
   ControlsFrontButtons,
   ControlsSideButtons,
   ControlsTapsGestures,
-  ControlsTwoFingerSwipe,
-  ControlsEdgeGestures,
   ControlsControlCenter,
   Dictionaries,
   SystemGlobalStats,
@@ -258,27 +253,8 @@ class SettingsActivity final : public Activity {
   int selectedSettingIndex = 0;
   int settingsCount = 0;
 
-  // Per-category settings derived from shared list + device-only actions
-  std::vector<SettingInfo> displaySettings;
-  std::vector<SettingInfo> displaySleepSettings;
-  std::vector<SettingInfo> dateTimeSettings;
-  std::vector<SettingInfo> displayDeskTileSettings;
-  std::vector<SettingInfo> readerSettings;
-  std::vector<SettingInfo> readerPageLayoutSettings;
-  std::vector<SettingInfo> languageSettings;
-  std::vector<SettingInfo> controlsSettings;
-  std::vector<SettingInfo> controlsPowerSettings;
-  std::vector<SettingInfo> controlsHomeButtonSettings;
-  std::vector<SettingInfo> controlsFrontButtonSettings;
-  std::vector<SettingInfo> controlsSideButtonSettings;
-  std::vector<SettingInfo> controlsControlCenterSettings;
-  std::vector<SettingInfo> controlsTapsGesturesSettings;
-  std::vector<SettingInfo> generalSettings;
-  std::vector<SettingInfo> networkSettings;
-  std::vector<SettingInfo> systemFilesCacheSettings;
-  std::vector<SettingInfo> fileBrowserSettings;
-  std::vector<SettingInfo> systemReadingStatsSettings;
-  const std::vector<SettingInfo>* currentSettings = nullptr;
+  std::vector<SettingInfo> settings;  // the open page; replaced only by openPage()
+  int parentSettingIndex = 1;         // the row that opened the sub-page
 
   bool preserveQuickResumeTimeoutOn = false;
   bool quickResumeTimeoutAutoEnabled = false;
@@ -295,7 +271,6 @@ class SettingsActivity final : public Activity {
   bool showSettingSelection = true;
   bool ttfRenderingChanged = false;
   SettingAction activeSubmenu = SettingAction::None;
-  SettingAction parentSubmenu = SettingAction::None;
 
   OptionPopup optionPopup;
 
@@ -317,15 +292,13 @@ class SettingsActivity final : public Activity {
   void buildSettingsScreen(UiApp::ScreenType& screen);
   void applyUiSettingChange(uint8_t CrossPointSettings::* valuePtr);
 
-  void enterCategory(int categoryIndex);
   void openGroup(int group);
   void goBack();
   void buildGroupList(UiApp::ScreenType& screen);
   void drawClockSample(UiApp::ScreenType& screen);
-  void setCurrentSettingsForCategory();
-  StrId activeSubmenuTitleId() const;
-  void openSubmenu(SettingAction action);
-  void closeSubmenu();
+  std::vector<SettingInfo> buildPage(int category, SettingAction submenu) const;
+  void openPage(int category, SettingAction submenu, int selected);
+  void reloadPage() { openPage(selectedCategoryIndex, activeSubmenu, selectedSettingIndex); }
   bool currentSettingUsesOptionMenu(const SettingInfo& setting) const;
   void openEnumOptionPicker(const SettingInfo& setting);
   void openValueOptionPicker(const SettingInfo& setting);
@@ -344,7 +317,6 @@ class SettingsActivity final : public Activity {
   void openLineHeightPicker();
   void openFrontlightScheduleTimePicker(uint16_t CrossPointSettings::* valuePtr, StrId titleId);
   void openStringEditor(const SettingInfo& setting);
-  void rebuildSettingsLists();
   void syncQuickResumeTimeoutForSleepScreen(bool sleepScreenChanged, bool quickResumeTimeoutChanged);
   void closeRootSettings();
   void finishToParent();

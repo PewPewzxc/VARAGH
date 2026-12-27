@@ -19,28 +19,6 @@
 namespace fui = freeink::ui;
 
 namespace {
-uint8_t enumDisplayIndexForRawValue(const SettingInfo& setting, uint8_t rawValue) {
-  if (setting.enumRawValues.empty()) {
-    return rawValue;
-  }
-
-  auto it = std::find(setting.enumRawValues.begin(), setting.enumRawValues.end(), rawValue);
-  if (it == setting.enumRawValues.end()) {
-    return 0;
-  }
-  return static_cast<uint8_t>(std::distance(setting.enumRawValues.begin(), it));
-}
-
-uint8_t enumRawValueForDisplayIndex(const SettingInfo& setting, uint8_t displayIndex) {
-  if (setting.enumRawValues.empty()) {
-    return displayIndex;
-  }
-  if (displayIndex >= setting.enumRawValues.size()) {
-    return setting.enumRawValues.front();
-  }
-  return setting.enumRawValues[displayIndex];
-}
-
 fui::BitmapRef swipeActionIcon(const StrId nameId) {
   switch (nameId) {
     case StrId::STR_LEFT_EDGE_UP:
@@ -79,55 +57,19 @@ void ControlsOptionsActivity::onEnter() {
   requestUpdate();
 }
 
-std::vector<SettingInfo> ControlsOptionsActivity::buildPage(const SettingAction page) {
-  const auto allSettings = getSettingsList();
-  switch (page) {
-    case SettingAction::ControlsPowerButton:
-      return buildControlsPowerSettingsList(allSettings);
-    case SettingAction::ControlsHomeButton:
-      return buildControlsHomeButtonSettingsList(allSettings);
-    case SettingAction::ControlsFrontButtons:
-      return buildControlsFrontButtonSettingsList(allSettings);
-    case SettingAction::ControlsSideButtons:
-      return buildControlsSideButtonSettingsList(allSettings);
-    case SettingAction::ControlsTapsGestures:
-      return buildControlsTapsGesturesSettingsList(allSettings);
-    case SettingAction::ControlsControlCenter:
-      return buildControlsControlCenterSettingsList(allSettings);
-    default:
-      return buildControlsSettingsParentList(allSettings);
-  }
-}
-
 void ControlsOptionsActivity::openPage(const SettingAction page, const int selected) {
-  auto next = buildPage(page);
+  auto next = buildControlsPage(getSettingsList(), page, /*touchLock=*/false);
   RenderLock lock;  // render() reads the list
   settings = std::move(next);
-  if (activeSubmenu != page) topIndex = 0;
+  if (activeSubmenu != page) {
+    topIndex = 0;
+    uiReady = false;  // no tap on the old rows until the new page is drawn
+  }
   activeSubmenu = page;
   settingsCount = static_cast<int>(settings.size());
   selectedIndex = std::clamp(selected, 0, std::max(0, settingsCount - 1));
   if (settingsCount > 0 && settings[selectedIndex].type == SettingType::SECTION_HEADER) moveSelection(true);
   topIndex = followListSelection(selectedIndex, topIndex, visibleRows, settingsCount);
-}
-
-StrId ControlsOptionsActivity::pageTitleId() const {
-  switch (activeSubmenu) {
-    case SettingAction::ControlsPowerButton:
-      return StrId::STR_POWER_BUTTON;
-    case SettingAction::ControlsHomeButton:
-      return StrId::STR_HOME_BUTTON;
-    case SettingAction::ControlsFrontButtons:
-      return StrId::STR_FRONT_BUTTONS;
-    case SettingAction::ControlsSideButtons:
-      return StrId::STR_SIDE_BUTTONS;
-    case SettingAction::ControlsTapsGestures:
-      return StrId::STR_TAPS_AND_GESTURES;
-    case SettingAction::ControlsControlCenter:
-      return StrId::STR_CC_CONTROL_CENTER;
-    default:
-      return StrId::STR_CAT_CONTROLS;
-  }
 }
 
 void ControlsOptionsActivity::goBack() {
@@ -372,10 +314,12 @@ void ControlsOptionsActivity::render(RenderLock&&) {
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, !mappedInput.hasTouchHardware(), false);
   header.x = safe.x;
   header.width = safe.width;
+  const StrId pageTitle = settingsPageTitle(activeSubmenu);
+  const char* title = I18N.get(pageTitle == StrId::STR_NONE_OPT ? StrId::STR_CAT_CONTROLS : pageTitle);
   if (mappedInput.hasTouchHardware()) {
-    TouchHeaderBackButton::draw(renderer, uiTarget, header, I18N.get(pageTitleId()), true);
+    TouchHeaderBackButton::draw(renderer, uiTarget, header, title, true);
   } else {
-    GUI.drawHeader(renderer, header, I18N.get(pageTitleId()), nullptr, true);
+    GUI.drawHeader(renderer, header, title, nullptr, true);
   }
 
   uiReady = false;

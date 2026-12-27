@@ -77,6 +77,20 @@ inline void removeEnumRawValue(SettingInfo& setting, const uint8_t rawValue) {
   }
 }
 
+inline uint8_t enumDisplayIndexForRawValue(const SettingInfo& setting, const uint8_t rawValue) {
+  if (setting.enumRawValues.empty()) return rawValue;
+  const auto it = std::find(setting.enumRawValues.begin(), setting.enumRawValues.end(), rawValue);
+  return it == setting.enumRawValues.end()
+             ? 0
+             : static_cast<uint8_t>(std::distance(setting.enumRawValues.begin(), it));
+}
+
+inline uint8_t enumRawValueForDisplayIndex(const SettingInfo& setting, const uint8_t displayIndex) {
+  if (setting.enumRawValues.empty()) return displayIndex;
+  return displayIndex < setting.enumRawValues.size() ? setting.enumRawValues[displayIndex]
+                                                     : setting.enumRawValues.front();
+}
+
 inline bool settingKeyIs(const SettingInfo& setting, const char* key) {
   return setting.key && std::strcmp(setting.key, key) == 0;
 }
@@ -774,7 +788,6 @@ inline void forEachBaseSetting(const std::function<void(SettingInfo&)>& visit) {
             "orientation", StrId::STR_CAT_READER)
             .withEnumRawValues({CrossPointSettings::PORTRAIT, CrossPointSettings::LANDSCAPE_CW,
                                 CrossPointSettings::LANDSCAPE_CCW, CrossPointSettings::INVERTED}));
-    add(SettingInfo::Submenu(StrId::STR_SCREEN_MARGIN, SettingAction::ScreenMargin));
     add(SettingInfo::Value(StrId::STR_TOP_BOTTOM, &CrossPointSettings::screenMarginVertical,
                            {CrossPointSettings::MIN_SCREEN_MARGIN, CrossPointSettings::MAX_SCREEN_MARGIN,
                             CrossPointSettings::SCREEN_MARGIN_SMALL_STEP},
@@ -913,10 +926,8 @@ inline void forEachBaseSetting(const std::function<void(SettingInfo&)>& visit) {
                              ShortcutOptionCatalog::ButtonChord));
     add(buildShortcutSetting(StrId::STR_SIDE_BUTTON_CHORD, &CrossPointSettings::sideButtonChordAction,
                              "sideButtonChordAction", ShortcutOptionCatalog::ButtonChord));
-    add(SettingInfo::Enum(StrId::STR_IN_READER, &CrossPointSettings::homeButtonInReaderEnabled,
-                          {StrId::STR_ENABLED, StrId::STR_DISABLED}, "homeButtonInReaderEnabled",
-                          StrId::STR_CAT_CONTROLS)
-            .withEnumRawValues({1, 0}));
+    add(SettingInfo::Toggle(StrId::STR_IN_READER, &CrossPointSettings::homeButtonInReaderEnabled,
+                            "homeButtonInReaderEnabled", StrId::STR_CAT_CONTROLS));
     add(buildHomeButtonActionSetting(StrId::STR_HOME_BUTTON_TAP, &CrossPointSettings::homeButtonTapAction,
                                      "homeButtonTapAction"));
     add(buildHomeButtonActionSetting(StrId::STR_HOME_BUTTON_DOUBLE_TAP, &CrossPointSettings::homeButtonDoubleTapAction,
@@ -1297,21 +1308,6 @@ inline void addSettingByKey(std::vector<SettingInfo>& target, const std::vector<
 
 inline bool hasSettingByName(const std::vector<SettingInfo>& allSettings, StrId nameId);
 
-inline std::vector<SettingInfo> buildReaderPageLayoutSettingsList(const std::vector<SettingInfo>& allSettings) {
-  std::vector<SettingInfo> settings;
-  settings.reserve(7);
-  addSettingByName(settings, allSettings, StrId::STR_ORIENTATION);
-  addSettingByName(settings, allSettings, StrId::STR_SCREEN_MARGIN);
-  addSettingByName(settings, allSettings, StrId::STR_PARA_ALIGNMENT);
-  addSettingByName(settings, allSettings, StrId::STR_HYPHENATION);
-#if defined(CROSSINK_HYPHENATION_SD) && CROSSINK_HYPHENATION_SD
-  settings.push_back(SettingInfo::Action(StrId::STR_HYPHENATION_MORE, SettingAction::HyphenationDownload));
-#endif
-  addSettingByName(settings, allSettings, StrId::STR_EXTRA_SPACING);
-  addSettingByName(settings, allSettings, StrId::STR_FORCE_PARAGRAPH_INDENTS);
-  return settings;
-}
-
 inline void addSettingByKey(std::vector<SettingInfo>& target, const std::vector<SettingInfo>& allSettings,
                             const char* key) {
   const auto it = std::find_if(allSettings.begin(), allSettings.end(),
@@ -1450,6 +1446,53 @@ inline std::vector<SettingInfo> buildControlsSideButtonSettingsList(const std::v
   addSettingByKey(settings, allSettings, "sideButtonDownShort");
   addSettingByKey(settings, allSettings, "sideButtonDownLong");
   return settings;
+}
+
+// Settings > Buttons & Gestures and Controls in a book: one page of it. touchLock: with the row that locks the touchscreen.
+inline std::vector<SettingInfo> buildControlsPage(const std::vector<SettingInfo>& allSettings, const SettingAction page,
+                                                  const bool touchLock) {
+  switch (page) {
+    case SettingAction::ControlsPowerButton:
+      return buildControlsPowerSettingsList(allSettings);
+    case SettingAction::ControlsHomeButton:
+      return buildControlsHomeButtonSettingsList(allSettings);
+    case SettingAction::ControlsFrontButtons:
+      return buildControlsFrontButtonSettingsList(allSettings);
+    case SettingAction::ControlsSideButtons:
+      return buildControlsSideButtonSettingsList(allSettings);
+    case SettingAction::ControlsTapsGestures:
+      return buildControlsTapsGesturesSettingsList(allSettings, touchLock);
+    case SettingAction::ControlsControlCenter:
+      return buildControlsControlCenterSettingsList(allSettings);
+    default:
+      return buildControlsSettingsParentList(allSettings);
+  }
+}
+
+// The name of a sub-page of Settings; STR_NONE_OPT for a group's own page.
+inline StrId settingsPageTitle(const SettingAction page) {
+  switch (page) {
+    case SettingAction::DisplayDeskTiles:
+      return StrId::STR_DESK_TILES;
+    case SettingAction::ReaderPageLayout:
+      return StrId::STR_READER_PAGE_LAYOUT;
+    case SettingAction::ControlsPowerButton:
+      return StrId::STR_POWER_BUTTON;
+    case SettingAction::ControlsHomeButton:
+      return StrId::STR_HOME_BUTTON;
+    case SettingAction::ControlsFrontButtons:
+      return StrId::STR_FRONT_BUTTONS;
+    case SettingAction::ControlsSideButtons:
+      return StrId::STR_SIDE_BUTTONS;
+    case SettingAction::ControlsControlCenter:
+      return StrId::STR_CC_CONTROL_CENTER;
+    case SettingAction::ControlsTapsGestures:
+      return StrId::STR_TAPS_AND_GESTURES;
+    case SettingAction::SystemGlobalStats:
+      return StrId::STR_READING_STATS;
+    default:
+      return StrId::STR_NONE_OPT;
+  }
 }
 
 inline std::vector<SettingInfo> buildDisplayFrontlightSettingsList(const std::vector<SettingInfo>& allSettings);
@@ -1611,10 +1654,16 @@ inline std::vector<SettingInfo> buildReadingSettingsList(const std::vector<Setti
 
 // Settings > Reading > Page Layout, with the margins on the same page.
 inline std::vector<SettingInfo> buildSettingsPageLayoutList(const std::vector<SettingInfo>& allSettings) {
-  auto settings = buildReaderPageLayoutSettingsList(allSettings);
-  settings.erase(std::remove_if(settings.begin(), settings.end(),
-                                [](const SettingInfo& s) { return s.action == SettingAction::ScreenMargin; }),
-                 settings.end());
+  std::vector<SettingInfo> settings;
+  settings.reserve(9);
+  addSettingByName(settings, allSettings, StrId::STR_ORIENTATION);
+  addSettingByName(settings, allSettings, StrId::STR_PARA_ALIGNMENT);
+  addSettingByName(settings, allSettings, StrId::STR_HYPHENATION);
+#if defined(CROSSINK_HYPHENATION_SD) && CROSSINK_HYPHENATION_SD
+  settings.push_back(SettingInfo::Action(StrId::STR_HYPHENATION_MORE, SettingAction::HyphenationDownload));
+#endif
+  addSettingByName(settings, allSettings, StrId::STR_EXTRA_SPACING);
+  addSettingByName(settings, allSettings, StrId::STR_FORCE_PARAGRAPH_INDENTS);
   settings.push_back(SettingInfo::SectionHeader(StrId::STR_SCREEN_MARGIN));
   addSettingByName(settings, allSettings, StrId::STR_TOP_BOTTOM);
   addSettingByName(settings, allSettings, StrId::STR_LEFT_RIGHT);
