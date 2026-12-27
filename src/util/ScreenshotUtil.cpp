@@ -68,17 +68,11 @@ void ScreenshotUtil::buildFilename(const ScreenshotInfo& info, char* buf, size_t
 }
 
 void ScreenshotUtil::takeScreenshot(GfxRenderer& renderer) {
-  const uint8_t* fb = renderer.getFrameBuffer();
-  if (!fb) {
-    LOG_ERR("SCR", "Framebuffer not available");
-    return;
-  }
-
   ScreenshotInfo info = activityManager.getScreenshotInfo();
   char filename[256];
   buildFilename(info, filename, sizeof(filename));
 
-  bool saved = saveFramebufferAsBmp(filename, fb, renderer.getDisplayWidth(), renderer.getDisplayHeight());
+  bool saved = saveFramebufferAsBmp(filename, renderer);
   if (saved) {
     LOG_DBG("SCR", "Screenshot saved to %s", filename);
   } else {
@@ -108,87 +102,55 @@ void ScreenshotUtil::takeScreenshot(GfxRenderer& renderer) {
   renderer.displayBuffer(HalDisplay::RefreshMode::HALF_REFRESH);
 }
 
-bool ScreenshotUtil::saveFramebufferAsBmp(const char* filename, const uint8_t* framebuffer, int width, int height) {
-  if (!framebuffer) {
-    return false;
-  }
+bool ScreenshotUtil::saveFramebufferAsBmp(const char* filename, const GfxRenderer& renderer) {
+  const uint8_t* framebuffer = renderer.getFrameBuffer();
+  if (!framebuffer) return false;
 
-  // Note: the width and height, we rotate the image 90d counter-clockwise to match the default display orientation
-  int phyWidth = height;
-  int phyHeight = width;
+  // The picture is saved the way the screen is held.
+  const int width = renderer.getScreenWidth();
+  const int height = renderer.getScreenHeight();
+  const int panelWidth = renderer.getDisplayWidth();
+  const int panelHeight = renderer.getDisplayHeight();
+  const auto orientation = renderer.getOrientation();
 
-  std::string path(filename);
-  size_t last_slash = path.find_last_of('/');
-  if (last_slash != std::string::npos) {
-    std::string dir = path.substr(0, last_slash);
-    if (!Storage.exists(dir.c_str())) {
-      if (!Storage.mkdir(dir.c_str())) {
-        return false;
-      }
-    }
-  }
+  const std::string path(filename);
+  const size_t lastSlash = path.find_last_of('/');
+  if (lastSlash != std::string::npos && !Storage.ensureDirectoryExists(path.substr(0, lastSlash).c_str())) return false;
 
   HalFile file;
-  if (!Storage.openFileForWrite("SCR", filename, file)) {
-    LOG_ERR("SCR", "Failed to save screenshot");
-    return false;
-  }
+  if (!Storage.openFileForWrite("SCR", filename, file)) return false;
 
   BmpHeader header;
+  createBmpHeader(&header, width, height, BmpRowOrder::BottomUp);
+  bool ok = file.write(reinterpret_cast<uint8_t*>(&header), sizeof(header)) == sizeof(header);
 
-  createBmpHeader(&header, phyWidth, phyHeight, BmpRowOrder::BottomUp);
+  uint8_t rowBuffer[(800 + 31) / 32 * 4];  // the longer side of the largest panel
+  const size_t rowBytes = (width + 31) / 32 * 4;
+  ok = ok && rowBytes <= sizeof(rowBuffer);
 
-  bool write_error = false;
-  if (file.write(reinterpret_cast<uint8_t*>(&header), sizeof(header)) != sizeof(header)) {
-    write_error = true;
-  }
-
-  if (write_error) {
-    // Explicitly close() file before calling Storage.remove()
-    file.close();
-    Storage.remove(filename);
-    return false;
-  }
-
-  const uint32_t rowSizePadded = (phyWidth + 31) / 32 * 4;
-  // Max row size for 528px height (X3) after rotation = 68 bytes; use fixed buffer to avoid VLA
-  constexpr size_t kMaxRowSize = 68;
-  if (rowSizePadded > kMaxRowSize) {
-    LOG_ERR("SCR", "Row size %u exceeds buffer capacity", rowSizePadded);
-    // Explicitly close() file before calling Storage.remove()
-    file.close();
-    Storage.remove(filename);
-    return false;
-  }
-
-  // rotate the image 90d counter-clockwise on-the-fly while writing to save memory
-  uint8_t rowBuffer[kMaxRowSize];
-  memset(rowBuffer, 0, rowSizePadded);
-
-  for (int outY = 0; outY < phyHeight; outY++) {
-    for (int outX = 0; outX < phyWidth; outX++) {
-      // 90d counter-clockwise: source (srcX, srcY)
-      // BMP rows are bottom-to-top, so outY=0 is the bottom of the displayed image
-      int srcX = width - 1 - outY;     // phyHeight == width
-      int srcY = phyWidth - 1 - outX;  // phyWidth == height
-      int fbIndex = srcY * (width / 8) + (srcX / 8);
-      uint8_t pixel = (framebuffer[fbIndex] >> (7 - (srcX % 8))) & 0x01;
-      rowBuffer[outX / 8] |= pixel << (7 - (outX % 8));
+  for (int y = height - 1; ok && y >= 0; y--) {  // BMP rows start at the bottom
+    memset(rowBuffer, 0, rowBytes);
+    for (int x = 0; x < width; x++) {
+      // GfxRenderer's logical-to-panel transform.
+      int panelX = x;
+      int panelY = y;
+      if (orientation == GfxRenderer::Portrait) {
+        panelX = y;
+        panelY = panelHeight - 1 - x;
+      } else if (orientation == GfxRenderer::PortraitInverted) {
+        panelX = panelWidth - 1 - y;
+        panelY = x;
+      } else if (orientation == GfxRenderer::LandscapeClockwise) {
+        panelX = panelWidth - 1 - x;
+        panelY = panelHeight - 1 - y;
+      }
+      const uint8_t byte = framebuffer[panelY * renderer.getDisplayWidthBytes() + panelX / 8];
+      rowBuffer[x / 8] |= ((byte >> (7 - panelX % 8)) & 1) << (7 - x % 8);
     }
-    if (file.write(rowBuffer, rowSizePadded) != rowSizePadded) {
-      write_error = true;
-      break;
-    }
-    memset(rowBuffer, 0, rowSizePadded);  // Clear the buffer for the next row
+    ok = file.write(rowBuffer, rowBytes) == rowBytes;
   }
 
-  // Explicitly close() file before calling Storage.remove()
-  file.close();
-
-  if (write_error) {
-    Storage.remove(filename);
-    return false;
-  }
-
-  return true;
+  ok = file.close() && ok;
+  if (!ok) Storage.remove(filename);
+  return ok;
 }
