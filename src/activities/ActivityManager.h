@@ -132,7 +132,7 @@ class ActivityManager {
   ~ActivityManager() { assert(false); /* should never be called */ };
 
   void begin(uint32_t renderTaskStackBytes = 16384);
-  void loop();
+  void loop(bool runActivity = true);
 
   // Will replace currentActivity and drop all activities on stack
   void replaceActivity(std::unique_ptr<Activity>&& newActivity);

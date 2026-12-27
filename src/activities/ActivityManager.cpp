@@ -551,8 +551,8 @@ void ActivityManager::renderTaskLoop() {
   }
 }
 
-void ActivityManager::loop() {
-  if (currentActivity && currentActivity->requiresExclusiveStorageLoop()) {
+void ActivityManager::loop(const bool runActivity) {
+  if (runActivity && currentActivity && currentActivity->requiresExclusiveStorageLoop()) {
     currentActivity->loop();
     // USB Drive normally restarts the device rather than replacing itself. The
     // pending-action fallthrough keeps the simulator's stub lifecycle usable.
@@ -571,7 +571,9 @@ void ActivityManager::loop() {
     finishLiveLightSwipe(twoFingerLightSwipe, *this);
 #endif
 
-  if (currentActivity) {
+  if (!runActivity) {
+    // Only the screen change below.
+  } else if (currentActivity) {
     mappedInput.setPowerAsConfirmInReaderMode(currentActivity->allowPowerAsConfirmInReaderMode());
 
     if (currentActivity->blocksGlobalInput()) {
@@ -1083,7 +1085,9 @@ void ActivityManager::goToSleep(bool fromTimeout) {
   const GfxRenderer::Orientation sleepPopupOrientation = renderer.getOrientation();
   replaceActivity(std::make_unique<SleepActivity>(renderer, mappedInput, canSnapshotOverlay, getCurrentBookPath(),
                                                   fromTimeout, sleepPopupOrientation));
-  loop();  // Important: sleep screen must be rendered immediately, the caller will go to sleep right after this returns
+  // The sleep screen must be drawn now, the caller goes to sleep right after this returns. The outgoing
+  // activity gets no more input: a touch or a request of its own would take the sleep screen's place.
+  loop(false);
 }
 
 void ActivityManager::goToBoot() { replaceActivity(std::make_unique<BootActivity>(renderer, mappedInput)); }
@@ -1139,6 +1143,10 @@ uint8_t ActivityManager::sleepResumeApp() const {
 void ActivityManager::goToCrashReport() { replaceActivity(std::make_unique<CrashActivity>(renderer, mappedInput)); }
 
 void ActivityManager::pushActivity(std::unique_ptr<Activity>&& activity) {
+  if (!activity) {
+    LOG_ERR("ACT", "Not enough memory to open a screen");
+    return;
+  }
   if (pendingActivity) {
     // Should never happen in practice
     LOG_ERR("ACT", "pendingActivity while pushActivity is not expected");
