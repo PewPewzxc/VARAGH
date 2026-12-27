@@ -1130,6 +1130,7 @@ void EpubReaderDrawerActivity::openPane(const ReaderDrawerPane pane, const int s
   auto rows = rowsFor(pane);
   {
     RenderLock lock;  // render() walks the rows
+    uiReady = false;  // no tap on the old rows until the new page is drawn
     state.pane = pane;
     state.paneTopIndex = 0;
     state.selectedIndex = static_cast<int16_t>(selected);
@@ -1164,6 +1165,7 @@ void EpubReaderDrawerActivity::changeTab(const ReaderDrawerTab tab) {
 #if CROSSINK_SCALABLE_FONTS
   finishTtfRenderingEdit();
 #endif
+  uiReady = false;
   state.tab = tab;
   state.pane = ReaderDrawerPane::Root;
   stepEditing = false;
