@@ -52,13 +52,6 @@ bool RecentBooksStore::fromJson(JsonVariantConst doc) {
   return true;
 }
 
-bool RecentBooksStore::saveToFile() const {
-  std::lock_guard<std::mutex> lock(storeMutex);
-  JsonDocument doc;
-  toJson(doc);
-  return PersistableStoreBase::writeDocToFileAtomically(getFilePath(), doc);
-}
-
 void RecentBooksStore::addOrUpdateBook(const std::string& path, const std::string& title, const std::string& author,
                                        const std::string& coverBmpPath, const RecentBook::CoverState coverState) {
   ensureLoaded();
@@ -157,6 +150,8 @@ bool RecentBooksStore::isMissing(const RecentBook& book) { return !Storage.exist
 
 bool RecentBooksStore::pruneMissing() {
   ensureLoaded();
+  // A card that does not answer makes every book look missing.
+  if (!Storage.exists("/.crosspoint")) return false;
 
   const size_t before = recentBooks.size();
   recentBooks.erase(std::remove_if(recentBooks.begin(), recentBooks.end(), &isMissing), recentBooks.end());

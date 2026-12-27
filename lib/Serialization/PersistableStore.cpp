@@ -2,88 +2,71 @@
 
 #include <HalStorage.h>
 #include <Logging.h>
-#include <ObfuscationUtils.h>
+
+#include "BufferedFile.h"
+
+namespace {
+// The two calls ArduinoJson makes on a custom source, buffered so that each byte is not a card access.
+struct JsonFileReader {
+  serialization::BufferedFileReader in;
+  int read() {
+    uint8_t byte;
+    return in.read(&byte, 1) == 1 ? byte : -1;
+  }
+  size_t readBytes(char* buffer, const size_t length) { return in.read(buffer, length); }
+};
+}  // namespace
 
 bool PersistableStoreBase::writeDocToFile(const char* path, const JsonDocument& doc) {
-  Storage.mkdir("/.crosspoint");
-  String json;
-  serializeJson(doc, json);
-  if (!Storage.writeFile(path, json)) {
-    LOG_ERR("PERSIST", "Failed to write %s", path);
+  if (doc.overflowed()) {
+    LOG_ERR("PERSIST", "Out of memory, keeping the previous %s", path);
     return false;
   }
-  return true;
-}
-
-bool PersistableStoreBase::writeDocToFileAtomically(const char* path, const JsonDocument& doc) {
   Storage.mkdir("/.crosspoint");
-  String json;
-  serializeJson(doc, json);
-
   const std::string tempPath = std::string(path) + ".tmp";
-  const std::string backupPath = std::string(path) + ".bak";
-  if (Storage.exists(tempPath.c_str()) && !Storage.remove(tempPath.c_str())) {
-    LOG_ERR("PERSIST", "Failed to remove stale temporary file %s", tempPath.c_str());
-    return false;
+  HalFile file;
+  bool ok = Storage.openFileForWrite("PERSIST", tempPath, file);
+  if (ok) {
+    uint8_t batch[256];
+    file.beginWriteBatch(batch, sizeof(batch));
+    ok = serializeJson(doc, file) == measureJson(doc);
+    ok = file.endWriteBatch() && ok;
+    ok = file.sync() && ok;
+    ok = file.close() && ok;
   }
-  if (!Storage.writeFile(tempPath.c_str(), json)) {
-    LOG_ERR("PERSIST", "Failed to write temporary file %s", tempPath.c_str());
-    return false;
-  }
-
-  const bool hadOriginal = Storage.exists(path);
-  if (hadOriginal) {
-    if (Storage.exists(backupPath.c_str()) && !Storage.remove(backupPath.c_str())) {
-      LOG_ERR("PERSIST", "Failed to remove stale backup %s", backupPath.c_str());
-      Storage.remove(tempPath.c_str());
-      return false;
-    }
-    if (!Storage.rename(path, backupPath.c_str())) {
-      LOG_ERR("PERSIST", "Failed to back up %s", path);
-      Storage.remove(tempPath.c_str());
-      return false;
-    }
-  }
-
-  if (!Storage.rename(tempPath.c_str(), path)) {
-    LOG_ERR("PERSIST", "Failed to replace %s", path);
-    if (hadOriginal && !Storage.rename(backupPath.c_str(), path)) {
-      LOG_ERR("PERSIST", "Failed to restore backup %s", backupPath.c_str());
-    }
-    Storage.remove(tempPath.c_str());
-    return false;
-  }
-
-  if (hadOriginal && Storage.exists(backupPath.c_str()) && !Storage.remove(backupPath.c_str())) {
-    LOG_ERR("PERSIST", "Failed to remove completed backup %s", backupPath.c_str());
-  }
-  return true;
+  if (ok && Storage.replaceFile(tempPath.c_str(), path)) return true;
+  LOG_ERR("PERSIST", "Failed to write %s, keeping the previous one", path);
+  Storage.remove(tempPath.c_str());
+  return false;
 }
 
-bool PersistableStoreBase::readDocFromFile(const char* path, JsonDocument& doc) {
-  std::string recoveryPath;
-  const char* readPath = path;
+bool PersistableStoreBase::readDocFromFile(const char* path, JsonDocument& doc, bool* unreadable) {
+  if (unreadable) *unreadable = false;
+  std::string readPath = path;
   if (!Storage.exists(path)) {
-    recoveryPath = std::string(path) + ".bak";
-    if (!Storage.exists(recoveryPath.c_str())) {
-      return false;  // Expected on first boot — not an error.
-    }
-    if (Storage.rename(recoveryPath.c_str(), path)) {
-      LOG_INF("PERSIST", "Recovered interrupted write for %s", path);
-    } else {
-      LOG_ERR("PERSIST", "Could not restore backup for %s; reading backup directly", path);
-      readPath = recoveryPath.c_str();
-    }
+    readPath += ".bak";  // Left by a save that was cut off.
+    if (!Storage.exists(readPath.c_str())) return false;  // Expected on first boot, not an error.
+    if (Storage.rename(readPath.c_str(), path)) readPath = path;
   }
-  String json = Storage.readFile(readPath);
-  if (json.isEmpty()) {
-    LOG_ERR("PERSIST", "Failed to read %s (empty)", path);
-    return false;
+
+  HalFile file;
+  bool damaged = false;
+  if (Storage.openFileForRead("PERSIST", readPath, file)) {
+    const size_t size = file.size();
+    JsonFileReader reader{{file, 512}};
+    const auto error = deserializeJson(doc, reader);
+    if (!error) return true;
+    LOG_ERR("PERSIST", "Cannot read %s: %s", readPath.c_str(), error.c_str());
+    const bool cutShort = error == DeserializationError::IncompleteInput || error == DeserializationError::EmptyInput;
+    damaged = error != DeserializationError::NoMemory && !(cutShort && reader.in.position() < size);
+    file.close();
   }
-  auto error = deserializeJson(doc, json);
-  if (error) {
-    LOG_ERR("PERSIST", "JSON parse error in %s: %s", path, error.c_str());
-    return false;
+  if (damaged) {
+    // Out of the way of the next save, but still there to be repaired by hand.
+    const std::string keptPath = std::string(path) + ".damaged";
+    Storage.remove(keptPath.c_str());
+    if (Storage.rename(readPath.c_str(), keptPath.c_str())) return false;
   }
-  return true;
+  if (unreadable) *unreadable = true;
+  return false;
 }

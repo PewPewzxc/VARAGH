@@ -42,6 +42,7 @@ namespace {
 constexpr uint8_t SETTINGS_FILE_VERSION = 2;
 constexpr char SETTINGS_FILE_BIN[] = "/.crosspoint/settings.bin";
 constexpr char SETTINGS_FILE_JSON[] = "/.crosspoint/crossink-settings.json";
+constexpr char SETTINGS_FILE_JSON_DAMAGED[] = "/.crosspoint/crossink-settings.json.damaged";
 constexpr char SETTINGS_FILE_JSON_BAK[] = "/.crosspoint/crossink-settings.json.bak";
 constexpr char LEGACY_SETTINGS_FILE_JSON[] = "/.crosspoint/settings.json";
 constexpr char SETTINGS_FILE_BAK[] = "/.crosspoint/settings.bin.bak";
@@ -934,19 +935,12 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
   return true;
 }
 
-bool CrossPointSettings::saveToFile() const {
-  std::lock_guard<std::mutex> lock(storeMutex);
-  JsonDocument doc;
-  toJson(doc);
-  return PersistableStoreBase::writeDocToFileAtomically(SETTINGS_FILE_JSON, doc);
-}
-
 bool CrossPointSettings::loadFromFile() {
   enum class JsonLoadStatus : uint8_t { MissingOrEmpty, Loaded, Failed };
 
   auto loadJsonSettings = [this](const char* path, bool migrateToCurrentPath) -> JsonLoadStatus {
     JsonDocument doc;
-    if (PersistableStoreBase::readDocFromFile(path, doc)) {
+    if (readDocFromFile(path, doc, &saveBlocked_)) {
       bool result = false;
       bool resave = false;
       {
@@ -977,7 +971,8 @@ bool CrossPointSettings::loadFromFile() {
 
   // Prefer CrossInk's namespaced settings file. Use the old generic file only
   // as a migration fallback so other firmware can keep its own settings.json.
-  const bool hasCrossInkSettings = Storage.exists(SETTINGS_FILE_JSON) || Storage.exists(SETTINGS_FILE_JSON_BAK);
+  const bool hasCrossInkSettings = Storage.exists(SETTINGS_FILE_JSON) || Storage.exists(SETTINGS_FILE_JSON_BAK) ||
+                                   Storage.exists(SETTINGS_FILE_JSON_DAMAGED);
   JsonLoadStatus jsonStatus = loadJsonSettings(SETTINGS_FILE_JSON, false);
   // A CrossInk-specific settings file takes precedence even when it is
   // damaged. Falling through would import another firmware's settings.json

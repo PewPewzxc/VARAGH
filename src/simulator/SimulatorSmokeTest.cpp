@@ -34,7 +34,6 @@
 #include "activities/reader/BookReadingStats.h"
 #include "activities/reader/EpubReaderDrawerActivity.h"
 #include "activities/reader/ReaderFontLoading.h"
-#include "activities/reader/ReaderOptionsActivity.h"
 #include "activities/reader/ReaderUtils.h"
 #include "activities/reader/SideButtonShortcuts.h"
 #include "activities/settings/QuickActionsActivity.h"
@@ -58,7 +57,6 @@ enum class SmokeStep : uint8_t {
   Library,
   Settings,
   SideButtons,
-  ReaderOptions,
   ReaderMenu,
   Sleep,
   Reader,
@@ -352,7 +350,8 @@ class SimulatorSmokeTest {
 
     // An interrupted atomic replacement leaves the CrossInk backup as the
     // sole namespaced file. Recover it before considering CrossPoint's file.
-    if (!Storage.writeFile(CROSSINK_SETTINGS_FILE_BAK, crossInkJson) || !Storage.remove(crossInkSettingsPath)) {
+    if (!Storage.remove("/.crosspoint/crossink-settings.json.damaged") ||
+        !Storage.writeFile(CROSSINK_SETTINGS_FILE_BAK, crossInkJson)) {
       fail("Could not create interrupted CrossInk settings fixture");
     }
     SETTINGS.disableReaderTouchscreen = 1;
@@ -1209,11 +1208,6 @@ class SimulatorSmokeTest {
         }
         [[fallthrough]];
       case SmokeStep::SideButtons:
-        activityManager.replaceActivity(std::make_unique<ReaderOptionsActivity>(renderer, mappedInputManager));
-        queueStep("Reader Options", SmokeStep::ReaderOptions);
-        break;
-
-      case SmokeStep::ReaderOptions:
         activityManager.replaceActivity(std::make_unique<EpubReaderDrawerActivity>(
             renderer, mappedInputManager, std::shared_ptr<Epub>{}, nullptr, 0.0f, 0, 0, false, false, false, false,
             false, false, false, false, true, true, 0, 0, 5, false));

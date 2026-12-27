@@ -47,21 +47,23 @@ class PersistableStoreBase {
   // make arbitrary cross-task access to a store safe.
   mutable bool loadAttempted_ = false;
 
+  // The file is on the card but could not be read (card error, out of memory).
+  // Saves are refused until a load succeeds: they would replace good data.
+  bool saveBlocked_ = false;
+
  public:
   // Public so non-store JSON files (e.g. per-book bookmarks) can reuse them
   // instead of instantiating serializeJson/deserializeJson in their own TU —
   // that per-TU duplication is exactly what this class exists to prevent.
 
-  // Serializes doc and writes it to path (ensures /.crosspoint exists). Logs on failure.
+  // Writes doc beside path and then puts it in place, so a power cut or a full
+  // card leaves the previous file (or its .bak). Logs on failure.
   static bool writeDocToFile(const char* path, const JsonDocument& doc);
 
-  // Writes through path.tmp and keeps path.bak until replacement succeeds. readDocFromFile()
-  // recovers that backup after an interrupted replacement.
-  static bool writeDocToFileAtomically(const char* path, const JsonDocument& doc);
-
-  // Reads path and parses it into doc. Returns false silently when the file
-  // does not exist (expected on first boot); logs on read/parse failure.
-  static bool readDocFromFile(const char* path, JsonDocument& doc);
+  // Reads path, or the .bak of an interrupted save, into doc. Returns false
+  // silently when neither exists (expected on first boot). A damaged file is
+  // moved to path.damaged; `unreadable` reports one that must not be overwritten.
+  static bool readDocFromFile(const char* path, JsonDocument& doc, bool* unreadable = nullptr);
 };
 
 /**
@@ -98,7 +100,7 @@ class PersistableStore : public PersistableStoreBase {
   // loadFromFile() before any file or JSON work begins, so fromJson() can call
   // guarded mutators without recursively reloading the store.
   void ensureLoaded() const {
-    if (loadAttempted_) return;
+    if (loadAttempted_ && !saveBlocked_) return;
     const_cast<T*>(static_cast<const T*>(this))->loadFromFile();
   }
 
@@ -109,6 +111,7 @@ class PersistableStore : public PersistableStoreBase {
 
   bool saveToFile() const {
     std::lock_guard<std::mutex> lock(storeMutex);
+    if (saveBlocked_) return false;
     JsonDocument doc;
     static_cast<const T*>(this)->toJson(doc);
     return writeDocToFile(T::getFilePath(), doc);
@@ -122,7 +125,7 @@ class PersistableStore : public PersistableStoreBase {
       std::lock_guard<std::mutex> lock(storeMutex);
       resaveRequested = false;
       JsonDocument doc;
-      if (!readDocFromFile(T::getFilePath(), doc)) {
+      if (!readDocFromFile(T::getFilePath(), doc, &saveBlocked_)) {
         return false;
       }
       ok = static_cast<T*>(this)->fromJson(doc.as<JsonVariantConst>());

@@ -2,16 +2,13 @@
 
 #include <HalStorage.h>
 #include <Logging.h>
-#include <PersistableStore.h>
 #include <Serialization.h>
 
 #include <algorithm>
-#include <mutex>
 
 namespace {
 constexpr uint8_t STATE_FILE_VERSION = 5;
 constexpr char STATE_FILE_BIN[] = "/.crosspoint/state.bin";
-constexpr char STATE_FILE_JSON[] = "/.crosspoint/state.json";
 constexpr char STATE_FILE_BAK[] = "/.crosspoint/state.bin.bak";
 }  // namespace
 
@@ -53,24 +50,8 @@ void CrossPointState::pushRecentBoot(uint16_t idx) {
   if (recentBootFill < BOOT_RECENT_COUNT) recentBootFill++;
 }
 
-bool CrossPointState::saveToFile() const {
-  std::lock_guard<std::mutex> storeLock(storeMutex);
-  std::lock_guard<std::mutex> stateLock(_mutex);
-  JsonDocument doc;
-  toJson(doc);
-  return PersistableStoreBase::writeDocToFile(STATE_FILE_JSON, doc);
-}
-
 bool CrossPointState::loadFromFile() {
-  // Try JSON first
-  if (Storage.exists(STATE_FILE_JSON)) {
-    std::lock_guard<std::mutex> storeLock(storeMutex);
-    JsonDocument doc;
-    if (PersistableStoreBase::readDocFromFile(STATE_FILE_JSON, doc)) {
-      std::lock_guard<std::mutex> stateLock(_mutex);
-      return fromJson(doc.as<JsonVariantConst>());
-    }
-  }
+  if (PersistableStore<CrossPointState>::loadFromFile()) return true;
 
   // Fall back to binary migration
   if (Storage.exists(STATE_FILE_BIN)) {
@@ -110,6 +91,7 @@ void CrossPointState::toJson(JsonDocument& doc) const {
   doc["pendingBookmarkParagraphIndex"] = pendingBookmarkParagraphIndex;
   doc["pendingClippingIndex"] = pendingClippingIndex;
   doc["showBootScreen"] = showBootScreen;
+  doc["lowBatteryWarning"] = lowBatteryWarning;
   doc["quickLockResumePending"] = quickLockResumePending;
   doc["quickLockRestoreFrontlight"] = quickLockRestoreFrontlight;
   doc["pendingOverlayOrigin"] = static_cast<uint8_t>(pendingOverlayResume.origin);
@@ -164,6 +146,7 @@ bool CrossPointState::fromJson(JsonVariantConst doc) {
   pendingBookmarkParagraphIndex = doc["pendingBookmarkParagraphIndex"] | static_cast<uint16_t>(UINT16_MAX);
   pendingClippingIndex = doc["pendingClippingIndex"] | static_cast<uint16_t>(UINT16_MAX);
   showBootScreen = doc["showBootScreen"] | true;
+  lowBatteryWarning = doc["lowBatteryWarning"] | static_cast<uint8_t>(0);
   quickLockResumePending = doc["quickLockResumePending"] | false;
   quickLockRestoreFrontlight = doc["quickLockRestoreFrontlight"] | false;
   pendingOverlayResume.origin =
@@ -185,7 +168,6 @@ bool CrossPointState::loadFromBinaryFile() {
   if (!Storage.openFileForRead("CPS", STATE_FILE_BIN, inputFile)) {
     return false;
   }
-  std::lock_guard<std::mutex> lock(_mutex);
 
   uint8_t version;
   serialization::readPod(inputFile, version);

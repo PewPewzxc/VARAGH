@@ -303,8 +303,7 @@ bool buildIndex(const std::string& directory, const bool includePng, const bool 
     return false;
   }
 
-  Storage.remove(cachePath);
-  if (!Storage.rename(tempPath, cachePath)) {
+  if (!Storage.replaceFile(tempPath, cachePath)) {
     Storage.remove(tempPath);
     return false;
   }

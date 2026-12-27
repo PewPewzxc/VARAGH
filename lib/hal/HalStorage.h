@@ -59,6 +59,9 @@ class HalStorage {
   bool exists(const char* path);
   bool remove(const char* path);
   bool rename(const char* oldPath, const char* newPath);
+  // Puts a finished, closed temporary file in the place of `path`. The previous
+  // file is kept as path.bak until then, so an interruption never loses both.
+  bool replaceFile(const char* tempPath, const char* path);
   bool rmdir(const char* path);
 
   bool openFileForRead(const char* moduleName, const char* path, HalFile& file);

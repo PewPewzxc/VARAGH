@@ -15,6 +15,7 @@ namespace BookRatings {
 namespace {
 
 constexpr char kTmpPath[] = "/.crosspoint/ratings.txt.tmp";
+constexpr char kBakPath[] = "/.crosspoint/ratings.txt.bak";
 constexpr char kHeader[] = "# VARAGH book ratings: stars (0.5 to 5), title, author, file. Separated by tabs.\n";
 constexpr char kBookFileName[] = "/rating.txt";
 constexpr size_t kMaxLineBytes = 1024;
@@ -64,11 +65,9 @@ class LineReader {
   size_t filled_ = 0;
 };
 
-// set() takes the old list away and then gives the new one its name; power
-// lost in between leaves only the finished new list under its temporary name.
+// Power lost while a new list was put in place leaves only the previous one, as .bak.
 void recoverList() {
-  if (Storage.exists(kListPath) || !Storage.exists(kTmpPath)) return;
-  if (!Storage.rename(kTmpPath, kListPath)) Storage.remove(kTmpPath);
+  if (!Storage.exists(kListPath) && Storage.exists(kBakPath)) Storage.rename(kBakPath, kListPath);
 }
 
 uint8_t readBookFile(const std::string& bookPath) {
@@ -102,7 +101,6 @@ void writeBookFile(const std::string& bookPath, const uint8_t halfStars) {
 bool rewriteList(const std::string& bookPath, const std::string& added) {
   Storage.mkdir("/.crosspoint");
   recoverList();
-  if (Storage.exists(kTmpPath)) Storage.remove(kTmpPath);
   HalFile out;
   if (!Storage.openFileForWrite("RATE", kTmpPath, out)) return false;
   bool ok = out.write(kHeader, sizeof(kHeader) - 1) == sizeof(kHeader) - 1;
@@ -123,19 +121,18 @@ bool rewriteList(const std::string& bookPath, const std::string& added) {
       line += '\n';
       ok = out.write(line.data(), line.size()) == line.size();
     }
+    ok = ok && in.position() == in.size();  // a read error must not shorten the list
     in.close();
   }
   if (ok && !added.empty()) {
     const std::string line = added + '\n';
     ok = out.write(line.data(), line.size()) == line.size();
   }
-  out.close();
-  if (!ok) {
-    Storage.remove(kTmpPath);
-    return false;
-  }
-  if (Storage.exists(kListPath)) Storage.remove(kListPath);
-  return Storage.rename(kTmpPath, kListPath);
+  ok = out.sync() && ok;
+  ok = out.close() && ok;
+  if (ok && Storage.replaceFile(kTmpPath, kListPath)) return true;
+  Storage.remove(kTmpPath);
+  return false;
 }
 
 // The book's line in the list; halfStars 0 when it has none.

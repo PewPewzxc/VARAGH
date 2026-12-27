@@ -4,20 +4,15 @@
 
 #include <atomic>
 #include <cstdint>
-#include <mutex>
 #include <string>
 
 #include "PendingOverlayResume.h"
 
 class CrossPointState : public PersistableStore<CrossPointState> {
-  mutable std::mutex _mutex;
   CrossPointState() = default;
   friend class PersistableStore<CrossPointState>;
 
  public:
-  // Access the state mutex for protecting multi-field reads/writes from other cores.
-  std::mutex& getMutex() const { return _mutex; }
-
   static constexpr uint8_t SLEEP_RECENT_COUNT = 16;
   static constexpr uint8_t BOOT_RECENT_COUNT = 16;
 
@@ -37,6 +32,7 @@ class CrossPointState : public PersistableStore<CrossPointState> {
   // resume numbers, 0 for none), so waking returns to it as it does to a book.
   uint8_t lastSleepApp = 0;
   bool showBootScreen = true;
+  uint8_t lowBatteryWarning = 0;  // see util/LowBattery.h
   // One-shot marker set when a Quick Lock timeout puts the device to sleep.
   // The next boot uses it only to discard Quick Lock's temporary frontlight state.
   bool quickLockResumePending = false;
@@ -57,8 +53,6 @@ class CrossPointState : public PersistableStore<CrossPointState> {
 
   void pushRecentBoot(uint16_t idx);
   ~CrossPointState() = default;
-
-  bool saveToFile() const;
 
   bool loadFromFile();
   static const char* getFilePath() { return "/.crosspoint/state.json"; }

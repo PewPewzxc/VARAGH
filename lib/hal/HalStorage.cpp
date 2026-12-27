@@ -227,7 +227,7 @@ class HalStorage::StorageLock {
 
 void HalStorage::shutdown() {
   StorageLock lock;
-  SDCard.shutdown();
+  if (!SDCard.shutdown()) LOG_ERR("SD", "Card did not confirm its last write before sleep");
 }
 
 uint64_t HalStorage::totalBytes() const { return SDCard.sdTotalBytes(); }
@@ -348,6 +348,10 @@ bool HalStorage::rename(const char* oldPath, const char* newPath) {
   HAL_STORAGE_WRAPPED_CALL(rename, oldPath, newPath);
 }
 
+bool HalStorage::replaceFile(const char* tempPath, const char* path) {
+  HAL_STORAGE_WRAPPED_CALL(replaceFile, tempPath, path);
+}
+
 bool HalStorage::rmdir(const char* path) { HAL_STORAGE_WRAPPED_CALL(rmdir, path); }
 
 bool HalStorage::openFileForRead(const char* moduleName, const char* path, HalFile& file) {
@@ -425,10 +429,15 @@ bool HalStorage::removeDir(const char* path) {
     return false;
   }
 
-  char name[128];
+  constexpr size_t MAX_NAME_BYTES = 255 * 3 + 1;  // FAT long name, 255 characters, as UTF-8
   for (HalFile entry = dir.openNextFile(); entry; entry = dir.openNextFile()) {
     const bool isDirectory = entry.isDirectory();
-    const size_t nameLen = entry.getName(name, sizeof(name));
+    std::string entryPath(path);
+    if (entryPath.back() != '/') entryPath += '/';
+    const size_t nameStart = entryPath.size();
+    entryPath.resize(nameStart + MAX_NAME_BYTES);
+    const size_t nameLen = entry.getName(&entryPath[nameStart], MAX_NAME_BYTES);
+    entryPath.resize(nameStart + nameLen);
 
     // SdFat cannot reopen or delete this path while its directory entry is open.
     entry.close();
@@ -436,12 +445,6 @@ bool HalStorage::removeDir(const char* path) {
       dir.close();
       return false;
     }
-
-    std::string entryPath(path);
-    if (entryPath.back() != '/') {
-      entryPath += '/';
-    }
-    entryPath += name;
 
     const bool removed = isDirectory ? removeDir(entryPath.c_str()) : remove(entryPath.c_str());
     if (!removed) {

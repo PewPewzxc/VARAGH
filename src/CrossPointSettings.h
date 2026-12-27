@@ -747,6 +747,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t hideFileExtension = 0;
   // File browser display row style (0 = one-line theme list, 1 = two-line compact display)
   uint8_t fileBrowserDisplay = FILE_BROWSER_DISPLAY_1_LINE;
+  // Order in Browse Files: 0 name, 1 newest first, 2 largest first, 3 file type (FileSort)
+  uint8_t fileBrowserSort = 0;
   // Remove a book from the Recent Books list when its End-of-Book screen is reached (0 = off, 1 = on)
   uint8_t removeReadBooksFromRecents = 0;
   // Move epub to /Read/ folder on SD card when marked as finished (0 = disabled, 1 = enabled)
@@ -790,6 +792,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t frontlightNightEnabled = 0;
   uint16_t frontlightNightStart = 22 * 60;
   uint16_t frontlightNightEnd = 7 * 60;
+  // Dark mode between the same two times.
+  uint8_t screenDarkAtNight = 0;
   uint8_t frontlightOtherBrightness = 8;
   uint8_t frontlightOtherWarmth = 80;
   uint8_t frontlightLiveIsNight = 0;
@@ -912,10 +916,6 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   int getReaderFontId() const;
   int getBuiltInReaderFontId() const;
 
-  // If count_only is true, returns the number of settings items that would be written.
-  uint8_t writeSettings(HalFile& file, bool count_only = false) const;
-
-  bool saveToFile() const;
   bool loadFromFile();
   static const char* getFilePath() { return "/.crosspoint/crossink-settings.json"; }
   void toJson(JsonDocument& doc) const;

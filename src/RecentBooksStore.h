@@ -34,7 +34,6 @@ class RecentBooksStore : public PersistableStore<RecentBooksStore> {
   static const char* getFilePath() { return "/.crosspoint/recent.json"; }
   void toJson(JsonDocument& doc) const;
   bool fromJson(JsonVariantConst doc);
-  bool saveToFile() const;
   bool loadFromFile();
 
   // Add a new book to the front, or refresh an existing entry and promote it
