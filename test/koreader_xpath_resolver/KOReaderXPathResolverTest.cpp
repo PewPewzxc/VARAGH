@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "ChapterXPathResolver.h"
+#include "KOReaderXPath.h"
 
 namespace {
 std::shared_ptr<Epub> epubWith(std::string xhtml) {
@@ -98,4 +99,17 @@ TEST(KOReaderXPathResolver, ReturnsEmptyForUnusableContent) {
 TEST(KOReaderXPathResolver, KeepsParagraphOnlyResolutionUnchanged) {
   EXPECT_EQ(ChapterXPathResolver::findXPathForParagraph(epubWith(kNestedFixture), 0, 2),
             "/body/DocFragment[1]/body/div[1]/section[1]/p[2]");
+}
+
+TEST(KOReaderXPath, IndexedBodyStepsAreDropped) {
+  const auto normalized = [](std::string xpath) {
+    normalizeEpubBodies(xpath);
+    return xpath;
+  };
+  EXPECT_EQ(normalized("/body[1]/DocFragment[3]/body[1]/p[2]/text().5"), "/body/DocFragment[3]/body/p[2]/text().5");
+  EXPECT_EQ(normalized("/body/DocFragment[3]/body[1].0"), "/body/DocFragment[3]/body.0");
+  EXPECT_EQ(normalized("/body[1]/DocFragment[3]/body[1]"), "/body/DocFragment[3]/body");
+  EXPECT_EQ(normalized("/body/DocFragment[3]/body/div[1]/p[1]"), "/body/DocFragment[3]/body/div[1]/p[1]");
+  EXPECT_EQ(normalized("/body/DocFragment[3"), "/body/DocFragment[3");
+  EXPECT_EQ(normalized(""), "");
 }

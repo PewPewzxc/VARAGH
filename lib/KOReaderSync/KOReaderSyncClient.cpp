@@ -22,6 +22,7 @@
 #include <string>
 
 #include "KOReaderCredentialStore.h"
+#include "KOReaderXPath.h"
 #include "Memory.h"
 
 #ifndef SIMULATOR
@@ -252,7 +253,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::authenticate() {
 
   if (httpCode <= 0) {
     http.end();
-    return NETWORK_ERROR;
+    return http.outOfMemory() ? LOW_MEMORY : NETWORK_ERROR;
   }
   if (responseTooLarge) {
     LOG_ERR("KOSync", "Auth response exceeded %u bytes (HTTP %d)", static_cast<unsigned>(MAX_AUTH_RESPONSE_BYTES),
@@ -315,7 +316,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::createUser() {
 
   LOG_DBG("KOSync", "Create user response: %d", httpCode);
 
-  if (httpCode <= 0) return NETWORK_ERROR;
+  if (httpCode <= 0) return http.outOfMemory() ? LOW_MEMORY : NETWORK_ERROR;
   if (isSuccessfulHttpCode(httpCode)) return OK;  // 2xx: created (see #2876)
   if (httpCode == 402) return USER_EXISTS;
   return SERVER_ERROR;
@@ -378,6 +379,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
 
     outProgress.document = documentHash;
     outProgress.progress = doc["progress"].as<std::string>();
+    normalizeEpubBodies(outProgress.progress);
     outProgress.percentage = doc["percentage"].as<float>();
     outProgress.device = doc["device"].as<std::string>();
     outProgress.deviceId = doc["device_id"].as<std::string>();
@@ -410,7 +412,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
 
   if (httpCode <= 0) {
     http.end();
-    return NETWORK_ERROR;
+    return http.outOfMemory() ? LOW_MEMORY : NETWORK_ERROR;
   }
 
   // 204 = success with no stored progress for this document (Spring-style
@@ -441,6 +443,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
 
     outProgress.document = documentHash;
     outProgress.progress = doc["progress"].as<std::string>();
+    normalizeEpubBodies(outProgress.progress);
     outProgress.percentage = doc["percentage"].as<float>();
     outProgress.device = doc["device"].as<std::string>();
     outProgress.deviceId = doc["device_id"].as<std::string>();
@@ -459,6 +462,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
         const uint16_t para = pos["para"].as<uint16_t>();
         if (para > 0) rich.paragraphIndex = para;
         rich.xpath = pos["xpath"].as<const char*>() ? pos["xpath"].as<const char*>() : "";
+        normalizeEpubBodies(rich.xpath);
         LOG_DBG("KOSync", "Got rich position: spine=%u page=%u/%u para=%u", rich.spineIndex, rich.pageNumber,
                 rich.totalPages, para);
         outProgress.position = std::move(rich);
@@ -560,7 +564,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::updateProgress(const KOReaderProgr
 
   LOG_DBG("KOSync", "Update progress response: %d", httpCode);
 
-  if (httpCode <= 0) return NETWORK_ERROR;
+  if (httpCode <= 0) return http.outOfMemory() ? LOW_MEMORY : NETWORK_ERROR;
   // Any 2xx accepts the progress. The reference kosync server answers 200,
   // but Spring-based KOSync implementations (BookLore/grimmory) answer a PUT
   // with the idiomatic 201/204, which used to land in SERVER_ERROR and made

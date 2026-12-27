@@ -224,7 +224,10 @@ void KOReaderSyncActivity::onWifiSelectionComplete(const bool success) {
   WiFi.setSleep(false);
   LOG_DBG("KOSync", "WiFi sleep disabled for sync");
 
-  sdFontSystem.releaseForNetwork(renderer);
+  {
+    RenderLock lock(*this);  // The last repaint may still draw with these fonts.
+    sdFontSystem.releaseForNetwork(renderer);
+  }
 
   {
     RenderLock lock(*this);
