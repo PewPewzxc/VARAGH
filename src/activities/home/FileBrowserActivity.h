@@ -58,9 +58,6 @@ class FileBrowserActivity final : public Activity {
   bool lockLongPressBack = false;
   bool longPressBackHandled = false;
   bool longPressConfirmHandled = false;
-  bool pendingCompletedFeedback = false;
-  bool completedFeedbackIsFinished = false;
-  unsigned long completedFeedbackShowTime = 0UL;
   // True when this activity was entered while Confirm was already held; we must swallow the next
   // release so we don't immediately auto-open the first entry.
   bool lockNextConfirmRelease = false;
@@ -106,7 +103,10 @@ class FileBrowserActivity final : public Activity {
   // Caller holds RenderLock while replacing the list backing storage together
   // with its associated navigation state.
   void loadFilesLocked();
+  // Reads the folder again, keeps the selection in range and redraws.
+  void reloadFiles();
   bool loadFilesIntoVector(size_t cap, bool& overflow);
+  FileSort listSort() const;
   size_t entryCount() const;
   const char* entryNameAt(size_t row);
   void toggleHiddenFiles();

@@ -6,8 +6,15 @@
 #include <cstdint>
 #include <memory>
 
+// Order of a folder list; the values are stored in the settings.
+enum class FileSort : uint8_t { Name = 0, Date = 1, Size = 2, Type = 3 };
+
 class FileIndex {
  public:
+  // Comes before the name in the comparison: newest, largest, or grouped by ending. Folders stay sorted by name.
+  static constexpr size_t SORT_PREFIX = 4;
+  static void sortPrefix(FileSort sort, HalFile& file, const char* name, bool isDir, uint8_t (&out)[SORT_PREFIX]);
+
   static constexpr size_t MAX_NAME = 511;
 
   struct Entry {
@@ -22,7 +29,7 @@ class FileIndex {
   FileIndex(const FileIndex&) = delete;
   FileIndex& operator=(const FileIndex&) = delete;
 
-  bool open(const char* dirPath, AcceptFn accept);
+  bool open(const char* dirPath, AcceptFn accept, FileSort sort = FileSort::Name);
   void close();
   bool isOpen() const { return opened; }
   bool directoryReadFailed() const { return directoryReadFailed_; }
@@ -67,13 +74,14 @@ class FileIndex {
   bool flushChunk(BuildState& bs);
   bool mergeRuns(BuildState& bs, uint32_t recordCount);
   bool writeOffsets(BuildState& bs, uint32_t recordCount);
-  void makeKey(RunRecord& rec, bool isDir, const char* name) const;
+  void makeKey(RunRecord& rec, bool isDir, const char* name, const uint8_t (&prefix)[SORT_PREFIX]) const;
   bool readNameAt(HalFile& file, uint32_t recordOffset, char* out, size_t cap);
   bool readOffsetForPhysIndex(size_t physIndex, uint32_t& recordOffset);
 
   HalFile idxFile;
   IndexHeader hdr{};
   bool opened = false;
+  FileSort sort_ = FileSort::Name;
   bool directoryReadFailed_ = false;
   char idxPath[64] = {0};
   std::unique_ptr<char[]> nameBuf;

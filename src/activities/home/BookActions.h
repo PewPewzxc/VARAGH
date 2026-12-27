@@ -51,5 +51,7 @@ struct MenuHost {
 void showMenu(const MenuHost& host, const RecentBook& book, bool includeRemoveFromRecents,
               bool ignoreInitialConfirmRelease);
 void confirmDelete(const MenuHost& host, const RecentBook& book);
+// One entry of that menu.
+void perform(const MenuHost& host, const RecentBook& book, FileBrowserAction action);
 
 }  // namespace BookActions

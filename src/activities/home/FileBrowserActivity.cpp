@@ -9,6 +9,7 @@
 #include <I18n.h>
 #include <LibraryBuilder.h>
 #include <Memory.h>
+#include <NaturalSort.h>
 #include <SdCardFontSystem.h>
 #include <Txt.h>
 #include <Utf8.h>
@@ -24,12 +25,11 @@
 #include "CrossPointState.h"
 #include "FileBrowserActionActivity.h"
 #include "MappedInputManager.h"
+#include "RecentBooksStore.h"
 #include "activities/boot_sleep/ImageFolderIndex.h"
-#include "activities/reader/EpubReaderActivity.h"
 #include "activities/settings/SettingsActivity.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "activities/util/KeyboardEntryActivity.h"
-#include "activities/util/OptionSelectionActivity.h"
 #include "components/CompactHeader.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
@@ -44,7 +44,6 @@ namespace fui = freeink::ui;
 
 namespace {
 constexpr unsigned long GO_HOME_MS = 1000;
-constexpr unsigned long COMPLETED_FEEDBACK_MS = 1000;
 constexpr int ROOT_HINT_GAP = 20;
 constexpr size_t NAME_BUFFER_SIZE = 500;
 constexpr fui::ActionId ACTION_ROW = 1;
@@ -227,6 +226,7 @@ bool FileBrowserActivity::loadFilesIntoVector(size_t cap, bool& overflow) {
   const auto accept =
       mode == Mode::PickFirmware ? acceptFirmware : (mode == Mode::PickDirectory ? acceptDirectory : acceptCommon);
 
+  const FileSort sort = listSort();
   files.reserve(std::min<size_t>(cap, INDEX_THRESHOLD));
   for (auto file = root.openNextFile(); file; file = root.openNextFile()) {
     file.getName(fileNameBuffer.get(), NAME_BUFFER_SIZE);
@@ -263,7 +263,13 @@ bool FileBrowserActivity::loadFilesIntoVector(size_t cap, bool& overflow) {
       return true;
     }
 
-    files.emplace_back(fileNameBuffer.get());
+    files.emplace_back();
+    if (sort != FileSort::Name) {
+      uint8_t prefix[FileIndex::SORT_PREFIX];
+      FileIndex::sortPrefix(sort, file, fileNameBuffer.get(), isDir, prefix);
+      files.back().assign(reinterpret_cast<const char*>(prefix), sizeof(prefix));
+    }
+    files.back() += fileNameBuffer.get();
     file.close();
   }
   if (FsHelpers::directoryIterationFailed(root)) {
@@ -274,7 +280,23 @@ bool FileBrowserActivity::loadFilesIntoVector(size_t cap, bool& overflow) {
     return false;
   }
   root.close();
+  if (sort == FileSort::Name) {
+    FsHelpers::sortFileList(files);
+    return true;
+  }
+  // The sort prefix was put before each name; folders have an empty one and come first.
+  std::sort(files.begin(), files.end(), [](const std::string& a, const std::string& b) {
+    if ((a.back() == '/') != (b.back() == '/')) return a.back() == '/';
+    const int cmp = memcmp(a.data(), b.data(), FileIndex::SORT_PREFIX);
+    if (cmp != 0) return cmp < 0;
+    return FsHelpers::naturalCompare(a.c_str() + FileIndex::SORT_PREFIX, b.c_str() + FileIndex::SORT_PREFIX) < 0;
+  });
+  for (auto& name : files) name.erase(0, FileIndex::SORT_PREFIX);
   return true;
+}
+
+FileSort FileBrowserActivity::listSort() const {
+  return mode == Mode::Books ? static_cast<FileSort>(SETTINGS.fileBrowserSort) : FileSort::Name;
 }
 
 void FileBrowserActivity::loadFiles() {
@@ -294,10 +316,7 @@ void FileBrowserActivity::loadFilesLocked() {
     return;
   }
 
-  if (!overflow || fileListMemoryLimited) {
-    FsHelpers::sortFileList(files);
-    return;
-  }
+  if (!overflow || fileListMemoryLimited) return;
 
   files.clear();
   files.shrink_to_fit();
@@ -309,7 +328,7 @@ void FileBrowserActivity::loadFilesLocked() {
 
     const auto accept =
         mode == Mode::PickFirmware ? acceptFirmware : (mode == Mode::PickDirectory ? acceptDirectory : acceptCommon);
-    if (fileIndex->open(basepath.c_str(), accept)) {
+    if (fileIndex->open(basepath.c_str(), accept, listSort())) {
       usingIndex = true;
       return;
     }
@@ -327,7 +346,6 @@ void FileBrowserActivity::loadFilesLocked() {
           static_cast<unsigned>(INDEX_THRESHOLD));
   overflow = false;
   loadFilesIntoVector(INDEX_THRESHOLD, overflow);
-  FsHelpers::sortFileList(files);
 }
 
 size_t FileBrowserActivity::entryCount() const {
@@ -450,36 +468,34 @@ bool FileBrowserActivity::swipedEntry(const int rowValue, std::string& entry) {
 }
 
 void FileBrowserActivity::deleteFileNow(const std::string& fullPath) {
-  {
-    library::invalidateLibraryIndex();
-    BookActions::clearFileMetadata(fullPath);
-    if (!Storage.remove(fullPath.c_str())) {
-      LOG_ERR("FileBrowser", "Failed to delete file: %s", fullPath.c_str());
-      return;
-    }
-    ImageFolderIndex::invalidateForPath(fullPath.c_str());
-    sdFontSystem.markRegistryDirtyForPath(fullPath.c_str());
-
-    if (isPinnedSleepFavorite(fullPath)) {
-      unpinSleepFavorite();
-    }
-    if (isPinnedBootFavorite(fullPath)) {
-      unpinBootFavorite();
-    }
-
-    {
-      // The render task reads the file list and base path while it builds the
-      // FreeInkUI rows. Do not replace their backing strings mid-build.
-      RenderLock lock(*this);
-      loadFilesLocked();
-      if (entryCount() == 0) {
-        selectorIndex = 0;
-      } else if (selectorIndex >= entryCount()) {
-        selectorIndex = entryCount() - 1;
-      }
-    }
-    requestUpdate(true);
+  library::invalidateLibraryIndex();
+  if (!Storage.remove(fullPath.c_str())) {
+    LOG_ERR("FileBrowser", "Failed to delete file: %s", fullPath.c_str());
+    return;
   }
+  BookActions::clearFileMetadata(fullPath);
+  RECENT_BOOKS.removeByPath(fullPath);
+  ImageFolderIndex::invalidateForPath(fullPath.c_str());
+  sdFontSystem.markRegistryDirtyForPath(fullPath.c_str());
+
+  if (isPinnedSleepFavorite(fullPath)) {
+    unpinSleepFavorite();
+  }
+  if (isPinnedBootFavorite(fullPath)) {
+    unpinBootFavorite();
+  }
+  reloadFiles();
+}
+
+void FileBrowserActivity::reloadFiles() {
+  {
+    // The render task reads the file list and base path while it builds the
+    // FreeInkUI rows. Do not replace their backing strings mid-build.
+    RenderLock lock(*this);
+    loadFilesLocked();
+    selectorIndex = entryCount() == 0 ? 0 : std::min(selectorIndex, entryCount() - 1);
+  }
+  requestUpdate(true);
 }
 
 void FileBrowserActivity::promptDeleteDirectory(const std::string& fullPath, const std::string& entry,
@@ -497,6 +513,7 @@ void FileBrowserActivity::promptDeleteDirectory(const std::string& fullPath, con
     library::invalidateLibraryIndex();
     if (!Storage.removeDir(dirPath.c_str())) {
       LOG_ERR("FileBrowser", "Failed to delete directory: %s", dirPath.c_str());
+      reloadFiles();  // some of its files may be gone
       return;
     }
     ImageFolderIndex::invalidateForPath(dirPath.c_str());
@@ -504,6 +521,7 @@ void FileBrowserActivity::promptDeleteDirectory(const std::string& fullPath, con
 
     for (const auto& metadataPath : metadataPaths) {
       BookActions::clearFileMetadata(metadataPath);
+      RECENT_BOOKS.removeByPath(metadataPath);
     }
 
     const std::string favoritePrefix = dirPath + "/";
@@ -517,17 +535,7 @@ void FileBrowserActivity::promptDeleteDirectory(const std::string& fullPath, con
       clearPreferredSleepFolder();
     }
 
-    {
-      // buildListScreen() dereferences the list entries on the render task.
-      RenderLock lock(*this);
-      loadFilesLocked();
-      if (entryCount() == 0) {
-        selectorIndex = 0;
-      } else if (selectorIndex >= entryCount()) {
-        selectorIndex = entryCount() - 1;
-      }
-    }
-    requestUpdate(true);
+    reloadFiles();
   };
 
   const std::string heading = tr(STR_DELETE) + std::string("? ");
@@ -564,25 +572,7 @@ void FileBrowserActivity::showDirectoryActionMenu(const std::string& entry, bool
                              case FileBrowserAction::ClearSleepFolder:
                                clearPreferredSleepFolder();
                                return;
-                             case FileBrowserAction::DeleteCache:
-                             case FileBrowserAction::ToggleBookStatsTracking:
-                             case FileBrowserAction::ReadingStats:
-                             case FileBrowserAction::DeleteStats:
-                             case FileBrowserAction::ToggleCompleted:
-                             case FileBrowserAction::RemoveFromRecents:
-                             case FileBrowserAction::PinFavorite:
-                             case FileBrowserAction::UnpinFavorite:
-                             case FileBrowserAction::PinBootFavorite:
-                             case FileBrowserAction::UnpinBootFavorite:
-                             case FileBrowserAction::ViewBookmarks:
-                             case FileBrowserAction::ViewClippings:
-                             case FileBrowserAction::DeleteBookmarks:
-                             case FileBrowserAction::DeleteClippings:
-                             case FileBrowserAction::EpubRenderMode:
-                             case FileBrowserAction::ResetReaderSettings:
-                             case FileBrowserAction::SendNearby:
-                             case FileBrowserAction::Rename:
-                             case FileBrowserAction::Rate:
+                             default:
                                return;
                            }
                          });
@@ -727,119 +717,12 @@ void FileBrowserActivity::showFileActionMenu(const std::string& entry, bool igno
 
         const auto action = static_cast<FileBrowserAction>(std::get<FileBrowserActionResult>(result.data).action);
         switch (action) {
-          case FileBrowserAction::ToggleBookStatsTracking: {
-            bool enabled = false;
-            if (!BookActions::toggleBookStatsTracking(fullPath, enabled)) {
-              const std::string error = std::string(tr(STR_TRACK_READING_STATS)) + " " + tr(STR_FAILED_LOWER);
-              BookActions::drawToast(renderer, error.c_str());
-            }
-            requestUpdate();
-            return;
-          }
-          case FileBrowserAction::ReadingStats:
-            if (auto statsActivity =
-                    BookActions::createReadingStatsActivity(renderer, mappedInput, fullPath, getFileName(entry))) {
-              startActivityForResult(std::move(statsActivity), [this](const ActivityResult&) { requestUpdate(); });
-            } else {
-              LOG_ERR("FileBrowser", "Failed to open reading stats for: %s", fullPath.c_str());
-            }
-            return;
           case FileBrowserAction::Rename:
             startRenameFile(fullPath, entry);
-            return;
-          case FileBrowserAction::SendNearby:
-            activityManager.goToNearbyBookSend(fullPath, false);
             return;
           case FileBrowserAction::Delete:
             promptDeleteFile(fullPath, entry);
             return;
-          case FileBrowserAction::DeleteCache:
-            startActivityForResult(std::make_unique<ConfirmationActivity>(
-                                       renderer, mappedInput, BookActions::confirmationHeading(StrId::STR_DELETE_CACHE),
-                                       getFileName(entry)),
-                                   [this, fullPath](const ActivityResult& confirmation) {
-                                     if (!confirmation.isCancelled) {
-                                       if (!BookActions::clearBookCache(fullPath)) {
-                                         LOG_ERR("FileBrowser", "Failed to clear book cache for: %s", fullPath.c_str());
-                                       } else {
-                                         BookActions::drawToast(renderer, tr(STR_BOOK_CACHE_DELETED));
-                                         delay(1000);
-                                       }
-                                     }
-                                     requestUpdate();
-                                   });
-            return;
-          case FileBrowserAction::DeleteStats:
-            startActivityForResult(
-                std::make_unique<ConfirmationActivity>(renderer, mappedInput,
-                                                       BookActions::confirmationHeading(StrId::STR_DELETE_BOOK_STATS),
-                                                       getFileName(entry)),
-                [this, fullPath](const ActivityResult& confirmation) {
-                  if (!confirmation.isCancelled) {
-                    if (!BookActions::deleteBookStats(fullPath)) {
-                      LOG_ERR("FileBrowser", "Failed to delete book stats for: %s", fullPath.c_str());
-                    } else {
-                      BookActions::drawToast(renderer, tr(STR_BOOK_STATS_DELETED));
-                      delay(1000);
-                    }
-                  }
-                  requestUpdate();
-                });
-            return;
-          case FileBrowserAction::ResetReaderSettings:
-            startActivityForResult(
-                std::make_unique<ConfirmationActivity>(
-                    renderer, mappedInput, BookActions::confirmationHeading(StrId::STR_RESET_BOOK_READER_SETTINGS),
-                    getFileName(entry)),
-                [this, fullPath](const ActivityResult& confirmation) {
-                  if (!confirmation.isCancelled) {
-                    if (!BookActions::resetBookReaderSettings(fullPath)) {
-                      LOG_ERR("FileBrowser", "Failed to reset reader settings for: %s", fullPath.c_str());
-                    } else {
-                      BookActions::drawToast(renderer, tr(STR_BOOK_READER_SETTINGS_RESET));
-                      delay(1000);
-                    }
-                  }
-                  requestUpdate();
-                });
-            return;
-          case FileBrowserAction::Rate:
-            if (auto rating = BookActions::createRatingActivity(renderer, mappedInput, fullPath, getFileName(entry))) {
-              startActivityForResult(std::move(rating), [this](const ActivityResult&) { requestUpdate(true); });
-            }
-            return;
-          case FileBrowserAction::ToggleCompleted:
-            if (BookActions::toggleBookCompleted(fullPath, getFileName(entry), completedFeedbackIsFinished)) {
-              pendingCompletedFeedback = true;
-              completedFeedbackShowTime = millis();
-            }
-            {
-              RenderLock lock(*this);
-              loadFilesLocked();
-              selectorIndex = entryCount() == 0 ? 0 : std::min(selectorIndex, entryCount() - 1);
-            }
-            requestUpdate(true);
-            return;
-          case FileBrowserAction::EpubRenderMode: {
-            const uint8_t currentIndex =
-                BookActions::epubRenderModeDisplayIndex(EpubReaderActivity::loadBookRenderMode(fullPath));
-            startActivityForResult(
-                std::make_unique<OptionSelectionActivity>(renderer, mappedInput, "EpubRenderModeSelect",
-                                                          StrId::STR_EPUB_RENDER_MODE,
-                                                          BookActions::epubRenderModeOptions(), currentIndex),
-                [this, fullPath](const ActivityResult& selectionResult) {
-                  if (!selectionResult.isCancelled) {
-                    const auto* selection = std::get_if<OptionSelectionResult>(&selectionResult.data);
-                    if (selection != nullptr &&
-                        !EpubReaderActivity::saveBookRenderMode(
-                            fullPath, BookActions::epubRenderModeForDisplayIndex(selection->index))) {
-                      LOG_ERR("FileBrowser", "Failed to save render mode for: %s", fullPath.c_str());
-                    }
-                  }
-                  requestUpdate();
-                });
-            return;
-          }
           case FileBrowserAction::PinFavorite:
             if (FsHelpers::hasPngExtension(fullPath)) {
               startActivityForResult(
@@ -862,14 +745,17 @@ void FileBrowserActivity::showFileActionMenu(const std::string& entry, bool igno
           case FileBrowserAction::UnpinBootFavorite:
             unpinBootFavorite();
             return;
-          case FileBrowserAction::SetSleepFolder:
-          case FileBrowserAction::ClearSleepFolder:
-          case FileBrowserAction::RemoveFromRecents:
-          case FileBrowserAction::ViewBookmarks:
-          case FileBrowserAction::ViewClippings:
-          case FileBrowserAction::DeleteBookmarks:
-          case FileBrowserAction::DeleteClippings:
+          default: {
+            const BookActions::MenuHost host{renderer, mappedInput,
+                                             [this](std::unique_ptr<Activity>&& child, ActivityResultHandler handler) {
+                                               startActivityForResult(std::move(child), std::move(handler));
+                                             },
+                                             [this] { requestUpdate(true); }};
+            BookActions::perform(host, RecentBook{fullPath, getFileName(entry), {}, {}}, action);
+            // Marked as finished, the book may have moved to the Read folder.
+            if (action == FileBrowserAction::ToggleCompleted) reloadFiles();
             return;
+          }
         }
       });
 }
@@ -1118,19 +1004,6 @@ void FileBrowserActivity::loop() {
     navigateBack();
     return;
   }
-  if (pendingCompletedFeedback) {
-    const bool timedOut = (millis() - completedFeedbackShowTime) >= COMPLETED_FEEDBACK_MS;
-    const bool navPressed = mappedInput.wasReleased(MappedInputManager::Button::Left) ||
-                            mappedInput.wasReleased(MappedInputManager::Button::Right) ||
-                            mappedInput.wasReleased(MappedInputManager::Button::Up) ||
-                            mappedInput.wasReleased(MappedInputManager::Button::Down);
-    if (timedOut || navPressed) {
-      pendingCompletedFeedback = false;
-      requestUpdate();
-      return;
-    }
-  }
-
   // In directory-picker mode the fourth front button selects the folder shown
   // in the path band; Confirm continues to descend into the highlighted child.
   if (mode == Mode::PickDirectory && mappedInput.wasReleased(MappedInputManager::Button::Right)) {
@@ -1577,11 +1450,6 @@ void FileBrowserActivity::render(RenderLock&&) {
     const auto hint = renderer.truncatedText(SMALL_FONT_ID, tr(STR_TOGGLE_HIDDEN_FILES_HINT), hintMaxWidth);
     const int hintWidth = renderer.getTextWidth(SMALL_FONT_ID, hint.c_str());
     renderer.drawText(SMALL_FONT_ID, pageWidth - metrics.contentSidePadding - hintWidth, pathY, hint.c_str());
-  }
-
-  if (pendingCompletedFeedback) {
-    GUI.drawPopup(renderer, completedFeedbackIsFinished ? tr(STR_MARKED_FINISHED) : tr(STR_MARKED_UNFINISHED));
-    return;  // the popup refreshed the screen
   }
 
   renderer.displayBuffer();

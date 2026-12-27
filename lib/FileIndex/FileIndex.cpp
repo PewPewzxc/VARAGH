@@ -7,6 +7,7 @@
 #include <NaturalSort.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 
 namespace {
@@ -63,8 +64,31 @@ struct FileIndex::BuildState {
   uint32_t yieldCounter = 0;
 };
 
-bool FileIndex::open(const char* dirPath, AcceptFn accept) {
+void FileIndex::sortPrefix(const FileSort sort, HalFile& file, const char* name, const bool isDir,
+                           uint8_t (&out)[SORT_PREFIX]) {
+  memset(out, 0, sizeof(out));
+  if (isDir || sort == FileSort::Name) return;
+  if (sort == FileSort::Type) {
+    const char* dot = strrchr(name, '.');
+    for (size_t i = 0; dot && i < sizeof(out) && dot[i + 1]; i++) {
+      out[i] = static_cast<uint8_t>(tolower(static_cast<unsigned char>(dot[i + 1])));
+    }
+    return;
+  }
+  uint32_t value = 0;
+  if (sort == FileSort::Date) {
+    value = file.creationTime();
+    if (value == 0) value = file.modificationTime();
+  } else {
+    value = static_cast<uint32_t>(std::min<uint64_t>(file.fileSize64(), UINT32_MAX));
+  }
+  value = ~value;
+  for (size_t i = 0; i < sizeof(out); i++) out[i] = static_cast<uint8_t>(value >> (24 - 8 * i));
+}
+
+bool FileIndex::open(const char* dirPath, AcceptFn accept, const FileSort sort) {
   close();
+  sort_ = sort;
   directoryReadFailed_ = false;
 
   if (!nameBuf) nameBuf = makeUniqueNoThrow<char[]>(NAME_BUF_SIZE);
@@ -104,7 +128,7 @@ bool FileIndex::scanDirectory(const char* dirPath, AcceptFn accept, uint32_t& si
   }
   root.rewindDirectory();
 
-  uint32_t sig = FNV32_BASIS;
+  uint32_t sig = FNV32_BASIS + static_cast<uint32_t>(sort_);
   dirs = 0;
   files = 0;
   uint32_t yieldCounter = 0;
@@ -120,6 +144,11 @@ bool FileIndex::scanDirectory(const char* dirPath, AcceptFn accept, uint32_t& si
     const uint8_t dirByte = isDir ? 1 : 0;
     sig = fnv1a32(nameBuf.get(), strlen(nameBuf.get()), sig);
     sig = fnv1a32(&dirByte, sizeof(dirByte), sig);
+    if (sort_ != FileSort::Name) {
+      uint8_t prefix[SORT_PREFIX];
+      sortPrefix(sort_, file, nameBuf.get(), isDir, prefix);
+      sig = fnv1a32(prefix, sizeof(prefix), sig);
+    }
 
     if (isDir) {
       dirs++;
@@ -178,10 +207,12 @@ bool FileIndex::loadExisting(const char* dirPath, uint32_t signature, uint32_t d
   return true;
 }
 
-void FileIndex::makeKey(RunRecord& rec, bool isDir, const char* name) const {
+void FileIndex::makeKey(RunRecord& rec, bool isDir, const char* name, const uint8_t (&prefix)[SORT_PREFIX]) const {
   memset(rec.key, 0, sizeof(rec.key));
   rec.key[0] = isDir ? SECTION_DIR : SECTION_FILE;
-  FsHelpers::naturalSortKey(name, rec.key + 1, sizeof(rec.key) - 1);
+  const size_t start = sort_ == FileSort::Name ? 1 : 1 + sizeof(prefix);
+  if (start > 1) memcpy(rec.key + 1, prefix, sizeof(prefix));
+  FsHelpers::naturalSortKey(name, rec.key + start, sizeof(rec.key) - start);
 }
 
 bool FileIndex::flushChunk(BuildState& bs) {
@@ -253,7 +284,7 @@ bool FileIndex::build(const char* dirPath, AcceptFn accept, uint32_t signature, 
   IndexHeader newHdr{};
   bool ok = bs.idxTmp.write(&newHdr, sizeof(newHdr)) == sizeof(newHdr) && bs.idxTmp.write(dirPath, pathLen) == pathLen;
 
-  uint32_t sig = FNV32_BASIS;
+  uint32_t sig = FNV32_BASIS + static_cast<uint32_t>(sort_);
   uint32_t dirCount = 0;
   uint32_t fileCount = 0;
 
@@ -276,6 +307,9 @@ bool FileIndex::build(const char* dirPath, AcceptFn accept, uint32_t signature, 
         const uint16_t nameLen = static_cast<uint16_t>(strlen(nameBuf.get()));
         sig = fnv1a32(nameBuf.get(), nameLen, sig);
         sig = fnv1a32(&dirByte, sizeof(dirByte), sig);
+        uint8_t prefix[SORT_PREFIX];
+        sortPrefix(sort_, file, nameBuf.get(), isDir, prefix);
+        if (sort_ != FileSort::Name) sig = fnv1a32(prefix, sizeof(prefix), sig);
         if (isDir) {
           dirCount++;
         } else {
@@ -288,7 +322,7 @@ bool FileIndex::build(const char* dirPath, AcceptFn accept, uint32_t signature, 
 
         RunRecord run;
         run.blobOffset = blobStart + bs.blobLen;
-        makeKey(run, isDir, nameBuf.get());
+        makeKey(run, isDir, nameBuf.get(), prefix);
 
         ok = bs.idxTmp.write(&rec, sizeof(rec)) == sizeof(rec) && bs.idxTmp.write(nameBuf.get(), nameLen) == nameLen;
         bs.blobLen += sizeof(rec) + nameLen;
@@ -340,9 +374,8 @@ bool FileIndex::build(const char* dirPath, AcceptFn accept, uint32_t signature, 
     return false;
   }
 
-  Storage.remove(idxPath);
-  if (!Storage.rename(bs.tmpPath, idxPath)) {
-    LOG_ERR("FIDX", "rename to %s failed", idxPath);
+  if (!Storage.replaceFile(bs.tmpPath, idxPath)) {
+    LOG_ERR("FIDX", "could not replace %s", idxPath);
     cleanupScratch();
     return false;
   }
