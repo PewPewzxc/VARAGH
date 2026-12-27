@@ -1,0 +1,10 @@
+# Open the book, swipe up for the reader menu and look at every tab and a few sub-pages
+@browse wait-screen wait:2 @row2 wait-log:reader\senter wait:8
+swipe:240,780,240,300 wait-screen wait:3 shot:tab1
+touch:143,762 wait-screen wait:2 shot:tab2
+touch:238,762 wait-screen wait:2 shot:tab3
+touch:332,762 wait-screen wait:2 shot:tab4
+touch:427,762 wait-screen wait:2 shot:tab5
+touch:50,762 wait-screen wait:2 touch:150,441 wait-screen wait:3 shot:sub1
+swipe:2,500,240,500 wait:3 touch:150,517 wait-screen wait:3 shot:sub2
+swipe:2,500,240,500 wait:3 touch:150,593 wait-screen wait:3 shot:sub3

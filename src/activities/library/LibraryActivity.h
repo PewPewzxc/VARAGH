@@ -1,5 +1,6 @@
 #pragma once
 
+#include "activities/home/BookActions.h"
 #include <FreeInkApp.h>
 #include <FreeInkUIGfxRenderer.h>
 #include <LibraryIndexFile.h>
@@ -112,8 +113,7 @@ class LibraryActivity final : public Activity {
   void activateControl(int control);
   // Owns the allocation-failure check and render lock for every child result.
   void openDialog(std::unique_ptr<Activity>&& activity, ActivityResultHandler handler);
-  void promptDeleteBook(const RecentBook& book);
+  BookActions::MenuHost bookMenuHost();
   void swipeDelete(int row);
-  void promptRemoveBook(const std::string& path, const std::string& title);
   void showBookActionMenu(size_t bookIndex, bool ignoreInitialConfirmRelease = false);
 };

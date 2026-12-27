@@ -2,6 +2,7 @@
 
 #include <GfxRenderer.h>
 #include <I18n.h>
+#include <components/lists/setting-row.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -106,9 +107,32 @@ size_t buttonIndex(MappedInputManager::Button button) { return static_cast<size_
 
 void MappedInputManager::update() const {
   gpio.update();
+  updateFocusRows();
   expireReleaseSuppressions();
   if (!gpio.isPressed(HalGPIO::BTN_UP) && !gpio.wasReleased(HalGPIO::BTN_UP)) suppressPhysicalUpRelease = false;
   if (!gpio.isPressed(HalGPIO::BTN_DOWN) && !gpio.wasReleased(HalGPIO::BTN_DOWN)) suppressPhysicalDownRelease = false;
+}
+
+// Grey rows show while buttons are in use and hide again at the next touch.
+void MappedInputManager::updateFocusRows() const {
+  bool& visible = freeink::ui::focusRowsVisible();
+  if (!gpio.hasTouch()) {
+    visible = true;
+    return;
+  }
+  static bool started = false;
+  if (!started) {
+    started = true;
+    visible = false;
+  }
+  int x = 0;
+  int y = 0;
+  if (wasScreenTouchDown(x, y)) {
+    visible = false;
+  } else if (gpio.wasPressed(HalGPIO::BTN_UP) || gpio.wasPressed(HalGPIO::BTN_DOWN) ||
+             gpio.wasPressed(HalGPIO::BTN_LEFT) || gpio.wasPressed(HalGPIO::BTN_RIGHT)) {
+    visible = true;
+  }
 }
 
 void MappedInputManager::suppressNextSideRelease(const Button button) {
@@ -341,21 +365,13 @@ bool MappedInputManager::isScreenTouchLongPress(int& x, int& y, const unsigned l
 }
 
 bool MappedInputManager::wasScreenLongPress(int& x, int& y) const {
-  if (!touchInputEnabled()) return false;
-#ifdef SIMULATOR
-  if (suppressSimulatedTouchContact) return false;
-  if (simulatorTouch.pressed && !simulatorTouch.longPressFired && millis() - simulatorTouch.startedAt >= 500UL) {
-    simulatorTouch.longPressFired = true;
-    x = simulatorTouch.startX;
-    y = simulatorTouch.startY;
-    return true;
-  }
-#endif
-  float nx = 0.0f;
-  float ny = 0.0f;
-  if (!gpio.wasTouchLongPress(nx, ny)) return false;
+  // Timed here, not by the SDK's fixed 500 ms, so list rows follow the hold setting.
+  if (!isScreenTouchLongPress(x, y, SETTINGS.getHoldMs())) return false;
+  // Ends this contact only; suppressCurrentTouchContact() would also eat the next tap.
   gpio.suppressTouchContact();
-  renderer.tapToLogical(nx, ny, x, y);
+#ifdef SIMULATOR
+  suppressSimulatedTouchContact = true;
+#endif
   return true;
 }
 
@@ -448,6 +464,20 @@ bool MappedInputManager::wasTabTouchedDown(int& id) const {
 
 bool MappedInputManager::wasCoverTapped(int& id) const {
   return wasRegistryTargetTapped(TouchRegistry::Kind::Cover, id);
+}
+
+bool MappedInputManager::wasCoverHeld(int& id) const {
+  int x = 0;
+  int y = 0;
+  if (!isScreenTouchLongPress(x, y, SETTINGS.getHoldMs()) ||
+      !TouchRegistry::getInstance().hitTest(x, y, TouchRegistry::Cover, id)) {
+    return false;
+  }
+  gpio.suppressTouchContact();
+#ifdef SIMULATOR
+  suppressSimulatedTouchContact = true;
+#endif
+  return true;
 }
 
 bool MappedInputManager::wasCoverTouchedDown(int& id) const {

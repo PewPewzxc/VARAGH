@@ -31,10 +31,10 @@ constexpr int kHeaderGap = 8;
 constexpr int kSectionGap = 12;
 constexpr int kBottomMargin = 20;
 // A button in the header is as tall as the smallest comfortable touch target.
-constexpr int kCornerHeight = 44;
-// The back arrow and the title sit this far below their usual place, which
-// centres them (and the corner button) in the room under the battery row.
-constexpr int kTitleOffset = 16;
+constexpr int kCornerHeight = 40;
+constexpr int kBatteryRowBottom = 35;  // the corner button stays clear of the battery above it
+// Apps use the same top bar as every other screen; games centre their corner button on it.
+constexpr int kTitleOffset = 0;
 
 struct Box {
   int x = 0;
@@ -210,6 +210,21 @@ inline void disc(const GfxRenderer& renderer, const int cx, const int cy, const 
   }
 }
 
+// The 52 x 28 round switch of the shared list rows, for screens that draw themselves.
+// right = its right edge, cy = its middle.
+inline void pillSwitch(const GfxRenderer& renderer, const int right, const int cy, const bool on) {
+  constexpr int width = 52;
+  constexpr int height = 28;
+  const int x = right - width;
+  const int y = cy - height / 2;
+  if (on) {
+    renderer.fillRoundedRect(x, y, width, height, height / 2, Color::Black);
+  } else {
+    renderer.drawRoundedRect(x, y, width, height, 2, height / 2, true);
+  }
+  disc(renderer, on ? right - height / 2 : x + height / 2, cy, 9, !on);
+}
+
 inline void ring(const GfxRenderer& renderer, const int cx, const int cy, const int radius, const int thickness,
                  const bool black) {
   const int inner = radius - thickness;
@@ -283,7 +298,7 @@ inline int contentBottom(const GfxRenderer& renderer) { return renderer.getScree
 inline Box headerCornerBox(const GfxRenderer& renderer, const MappedInputManager& input, const char* label) {
   const int width = renderer.getTextWidth(UI_12_FONT_ID, label, EpdFontFamily::BOLD) + 48;
   return Box{renderer.getScreenWidth() - StatusBarMetrics::sideInset - width,
-             headerTitleCentreY(renderer, input) - kCornerHeight / 2, width, kCornerHeight};
+             std::max(kBatteryRowBottom, headerTitleCentreY(renderer, input) - kCornerHeight / 2), width, kCornerHeight};
 }
 
 inline void cornerButton(const GfxRenderer& renderer, const Box& box, const char* label) {
@@ -297,11 +312,10 @@ inline void drawHeader(GfxRenderer& renderer, const MappedInputManager& input, c
                        const char* centred = nullptr, const int rightEdge = 0) {
   const Rect header = TouchHeaderBackButton::headerRect(renderer, input);
   if (input.hasTouchHardware()) {
-    TouchHeaderBackButton::draw(renderer, header, centred ? "" : title, true, 0, nullptr, kTitleOffset);
+    TouchHeaderBackButton::draw(renderer, header, centred ? "" : title, true);
   } else {
     GUI.drawHeader(renderer, header, centred ? "" : title);
   }
-  renderer.fillRect(0, header.y + header.height - 4, renderer.getScreenWidth(), 5, false);
   if (centred) {
     const int left = TouchHeaderBackButton::layout(header).titleX;
     const int right = rightEdge > 0 ? rightEdge - 8 : renderer.getScreenWidth() - left;

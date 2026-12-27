@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "components/SwipeRowActions.h"
 #include "activities/Activity.h"
 #include "activities/ScreenTransitionRefresh.h"
 #include "util/ButtonNavigator.h"
@@ -67,6 +68,8 @@ class WifiSelectionActivity final : public Activity {
   std::vector<std::string> networkStatuses;
   std::vector<freeink::ui::ListItem> networkRowItems;
   void rebuildNetworkRowItems();
+  void askForget();
+  SwipeRowActions swipeActions;
 
   // Selected network for connection
   std::string selectedSSID;
@@ -104,7 +107,6 @@ class WifiSelectionActivity final : public Activity {
 
   // Save/forget prompt selection (0 = Yes, 1 = No)
   int savePromptSelection = 0;
-  int forgetPromptSelection = 0;
 
   // Connection timeout
   static constexpr unsigned long CONNECTION_TIMEOUT_MS = 15000;
@@ -136,7 +138,6 @@ class WifiSelectionActivity final : public Activity {
   void renderConnected(const Rect* screen, const ThemeMetrics* metrics) const;
   void renderSavePrompt(const Rect* screen, const ThemeMetrics* metrics) const;
   void renderConnectionFailed(const Rect* screen, const ThemeMetrics* metrics) const;
-  void renderForgetPrompt(const Rect* screen, const ThemeMetrics* metrics) const;
 
   void startWifiScan(bool autoScan = false);
   void releaseWifiForNetworkList();

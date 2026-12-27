@@ -59,6 +59,7 @@ void showConfiguredPopup(OptionPopup& popup, const std::function<void()>& reques
                  }
                }
              });
+  popup.setActions();
   requestUpdate();
 }
 }  // namespace QuickActions

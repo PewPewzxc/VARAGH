@@ -1,14 +1,17 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "../ActivityResult.h"
 #include "FileBrowserActionActivity.h"
 
 class GfxRenderer;
 class MappedInputManager;
 class Activity;
+struct RecentBook;
 
 namespace BookActions {
 
@@ -35,5 +38,18 @@ bool isBookStatsTrackingEnabled(const std::string& fullPath);
 bool toggleBookStatsTracking(const std::string& fullPath, bool& enabled);
 bool toggleBookCompleted(const std::string& fullPath, const std::string& displayName, bool& completed);
 void drawToast(const GfxRenderer& renderer, const char* msg);
+
+// The screen a book is held on: how it opens a sheet over itself, and what it does when the book changed.
+struct MenuHost {
+  GfxRenderer& renderer;
+  MappedInputManager& input;
+  std::function<void(std::unique_ptr<Activity>&&, ActivityResultHandler)> open;
+  std::function<void()> changed;
+};
+
+// The one hold menu of a book, the same wherever it is held.
+void showMenu(const MenuHost& host, const RecentBook& book, bool includeRemoveFromRecents,
+              bool ignoreInitialConfirmRelease);
+void confirmDelete(const MenuHost& host, const RecentBook& book);
 
 }  // namespace BookActions

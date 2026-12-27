@@ -165,6 +165,7 @@ void EpubReaderChapterSelectionActivity::buildChapterScreen(UiApp::ScreenType& s
   props.items = itemWindow.data();
   props.count = static_cast<uint16_t>(drawCount);
   props.selectedIndex = static_cast<int16_t>(selectorIndex - topIndex);
+  props.keepSelection = true;  // marks the current choice
   props.action = ACTION_ROW;
   props.inputMask = fui::InputTouch;
   props.topIndex = 0;

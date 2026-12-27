@@ -533,7 +533,7 @@ class EpubReaderActivity final : public Activity {
                       bool allowPopup = true);
   // False when the link's target has no text to show.
   bool showFootnotePopup(int spineIndex, const std::string& anchor, const std::string& href);
-  void findInBook();
+  void findInBook(bool returnToReaderMenu = false);
   void jumpToTextPosition(const TextPositionResult& place);
   std::string lastSearch_;
   void restoreSavedPosition();

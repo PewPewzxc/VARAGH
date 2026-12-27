@@ -6,6 +6,7 @@
 #include <HalGPIO.h>
 #include <HalPowerManager.h>
 #include <HalStorage.h>
+#include <Icon.h>
 #include <Logging.h>
 #include <Memory.h>
 
@@ -1125,249 +1126,143 @@ void BaseTheme::drawTextField(const GfxRenderer& renderer, Rect rect, const int 
   }
 }
 
-void BaseTheme::drawOptionPopup(const GfxRenderer& renderer, const char* title, const std::vector<std::string>& options,
-                                int selectedIndex, const bool showConfirmationFooter, const char* cancelLabel,
-                                const char* saveLabel, const bool saveFocused, const int primaryOptionIndex,
-                                const char* noteLabel, const char* noteBody, const std::vector<bool>& disabledOptions,
-                                const int firstOptionIndex) const {
+void BaseTheme::drawOptionPopup(const GfxRenderer& renderer, const OptionSheet& sheet,
+                                const std::vector<std::string>& options, const OptionSheetState& state) const {
   const auto& metrics = UITheme::getInstance().getMetrics();
-  const auto pageWidth = renderer.getScreenWidth();
-  const auto pageHeight = renderer.getScreenHeight();
-
+  namespace fui = freeink::ui;
+  const Rect& box = sheet.sheet;
   const int optionFontId = uiScaleSpec().bodyFontId;
-  const EpdFontFamily::Style optionStyle =
-      metrics.optionPopupOptionFontBold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
+  const int frame = metrics.popupFrameThickness;
+  // Themes choose the corners; the sheet is always square at the screen edge.
+  const int radius = metrics.popupCornerRadius > 0 ? metrics.popupCornerRadius + 6 : 0;
 
-#if CROSSINK_APP_CAP_TOUCH
-  const bool touchActionStyle = gpio.hasTouch() && primaryOptionIndex >= 0 && options.size() == 2;
-  const int itemSpacing = touchActionStyle ? TouchActionButtons::kDefaultGap : metrics.optionPopupItemSpacing;
-#else
-  const int itemSpacing = metrics.optionPopupItemSpacing;
-#endif
-  const int innerPadding = metrics.optionPopupInnerPadding;
-  const int selectionHPadding = metrics.optionPopupSelectionHPadding;
-  const int selectionVPadding = metrics.optionPopupSelectionVPadding;
-
-  const int optionLineHeight = renderer.getLineHeight(optionFontId);
-  const int titleLineHeight = renderer.getLineHeight(UI_12_FONT_ID);
-  const bool hasNote = noteLabel && noteBody;
-  const int noteLineHeight = renderer.getLineHeight(UI_10_FONT_ID);
-  const int noteHeight = hasNote ? noteLineHeight * 2 + metrics.optionPopupTitleGap : 0;
-#if CROSSINK_APP_CAP_TOUCH
-  const int rowHeight =
-      touchActionStyle ? TouchActionButtons::kDefaultHeight : optionLineHeight + selectionVPadding * 2;
-#else
-  const int rowHeight = optionLineHeight + selectionVPadding * 2;
-#endif
-
-  int maxTextWidth = renderer.getTextWidth(UI_12_FONT_ID, title, EpdFontFamily::BOLD);
-  for (size_t i = 0; i < options.size(); ++i) {
-    const auto& opt = options[i];
-    const auto style = primaryOptionIndex == static_cast<int>(i) ? EpdFontFamily::BOLD : optionStyle;
-    int w = renderer.getTextWidth(optionFontId, opt.c_str(), style);
-    if (w > maxTextWidth) maxTextWidth = w;
-  }
-  if (hasNote) {
-    const int noteLabelWidth = renderer.getTextWidth(UI_10_FONT_ID, noteLabel, EpdFontFamily::BOLD);
-    const int noteBodyWidth = renderer.getTextWidth(UI_10_FONT_ID, noteBody);
-    const int noteWidth = noteLabelWidth + renderer.getSpaceWidth(UI_10_FONT_ID) + noteBodyWidth;
-    maxTextWidth = std::max(maxTextWidth, noteWidth);
-  }
-
-  const int optionCount = static_cast<int>(options.size());
-  if (optionCount <= 0) {
-    return;
-  }
-
-  constexpr int footerHeight = 56;
-  const int footerSpace = showConfirmationFooter ? footerHeight : 0;
-  const int maxDialogH =
-      std::max(rowHeight + titleLineHeight + metrics.optionPopupTitleGap + noteHeight + innerPadding * 2 + footerSpace,
-               pageHeight - metrics.buttonHintsHeight - metrics.optionPopupDialogSideMargin * 2);
-  // Reserve the narrow scroll gutter up front. A wrapped title may reduce the
-  // number of visible options, so deciding this after title layout would make
-  // the draw and cached touch geometry disagree.
-  const int dialogW = std::min((maxTextWidth + innerPadding * 2 + selectionHPadding * 2 + metrics.scrollBarWidth +
-                                metrics.scrollBarRightOffset + selectionHPadding) *
-                                   12 / 10,
-                               pageWidth - metrics.optionPopupDialogSideMargin * 2);
-  const int titleContentWidth = std::max(1, dialogW - innerPadding * 2);
-  const int maxTitleLines =
-      std::max(1, (maxDialogH - innerPadding * 2 - metrics.optionPopupTitleGap - noteHeight - rowHeight - footerSpace) /
-                      titleLineHeight);
-  const auto titleLines =
-      renderer.wrappedText(UI_12_FONT_ID, title, titleContentWidth, maxTitleLines, EpdFontFamily::BOLD);
-  const int titleHeight = static_cast<int>(titleLines.size()) * titleLineHeight;
-  const int maxListHeight = std::max(
-      rowHeight, maxDialogH - innerPadding * 2 - titleHeight - metrics.optionPopupTitleGap - noteHeight - footerSpace);
-  const int rowStep = rowHeight + itemSpacing;
-  const int maxVisibleOptions = std::max(1, std::min(optionCount, (maxListHeight + itemSpacing) / rowStep));
-  const int safeSelectedIndex = std::clamp(selectedIndex, 0, optionCount - 1);
-  const int centeredStart = std::clamp(safeSelectedIndex - maxVisibleOptions / 2, 0, optionCount - maxVisibleOptions);
-  const int visibleStart =
-      firstOptionIndex < 0 ? centeredStart : std::clamp(firstOptionIndex, 0, optionCount - maxVisibleOptions);
-  const int visibleEnd = visibleStart + maxVisibleOptions;
-  const int visibleCount = visibleEnd - visibleStart;
-  const int listHeight = rowHeight * visibleCount + itemSpacing * (visibleCount - 1);
-  const bool hasHiddenOptions = visibleCount < optionCount;
-  const int scrollBarGutter =
-      hasHiddenOptions ? metrics.scrollBarWidth + metrics.scrollBarRightOffset + selectionHPadding : 0;
-  const int contentHeight = titleHeight + metrics.optionPopupTitleGap + noteHeight + listHeight;
-  const int dialogH = contentHeight + innerPadding * 2 + footerSpace;
-  const int dialogX = (pageWidth - dialogW) / 2;
-  const int dialogY = (pageHeight - dialogH) / 2;
-
-  const int frameThickness = metrics.popupFrameThickness;
-  const int frameRadius = metrics.popupCornerRadius;
-
-  if (frameRadius > 0) {
-    renderer.fillRoundedRect(dialogX - frameThickness, dialogY - frameThickness, dialogW + frameThickness * 2,
-                             dialogH + frameThickness * 2, frameRadius + frameThickness, Color::White);
-    renderer.fillRoundedRect(dialogX, dialogY, dialogW, dialogH, frameRadius, Color::Black);
-    renderer.fillRoundedRect(dialogX + frameThickness, dialogY + frameThickness, dialogW - frameThickness * 2,
-                             dialogH - frameThickness * 2,
-                             frameRadius - frameThickness > 0 ? frameRadius - frameThickness : 0, Color::White);
+  renderer.fillRect(box.x, box.y - frame, box.width, box.height + frame, false);
+  if (radius > 0) {
+    renderer.fillRoundedRect(box.x, box.y, box.width, box.height, radius, true, true, false, false, Color::Black);
+    renderer.fillRoundedRect(box.x + frame, box.y + frame, box.width - frame * 2, box.height - frame,
+                             radius - frame, true, true, false, false, Color::White);
   } else {
-    renderer.fillRect(dialogX - frameThickness, dialogY - frameThickness, dialogW + frameThickness * 2,
-                      dialogH + frameThickness * 2, true);
-    renderer.fillRect(dialogX, dialogY, dialogW, dialogH, false);
+    renderer.fillRect(box.x, box.y, box.width, frame, true);
   }
 
-  int y = dialogY + innerPadding;
-
-  for (const auto& line : titleLines) {
-    const int lineWidth = renderer.getTextWidth(UI_12_FONT_ID, line.c_str(), EpdFontFamily::BOLD);
-    renderer.drawText(UI_12_FONT_ID, dialogX + (dialogW - lineWidth) / 2, y, line.c_str(), true, EpdFontFamily::BOLD);
+  constexpr int side = 24;
+  const int titleLineHeight = renderer.getLineHeight(UI_12_FONT_ID);
+  int y = box.y + 20;
+  for (const auto& line : sheet.titleLines) {
+    renderer.drawText(UI_12_FONT_ID, box.x + side, y, line.c_str(), true, EpdFontFamily::BOLD);
     y += titleLineHeight;
   }
-
-  if (metrics.optionPopupTitleSeparator || hasNote) {
-    const int sepY = y + metrics.optionPopupTitleGap / 2;
-    renderer.drawLine(dialogX + innerPadding, sepY, dialogX + dialogW - innerPadding, sepY, true);
+  for (const auto& line : sheet.noteLines) {
+    renderer.drawText(UI_10_FONT_ID, box.x + side, y + 4, line.c_str());
+    y += renderer.getLineHeight(UI_10_FONT_ID);
   }
+  renderer.fillRect(box.x, y + (sheet.noteLines.empty() ? 16 : 20), box.width, 2, true);
 
-  y += metrics.optionPopupTitleGap;
-
-  if (hasNote) {
-    const int noteContentWidth = std::max(1, dialogW - innerPadding * 2);
-    const std::string noteText = std::string(noteLabel) + " " + noteBody;
-    const auto noteLines = renderer.wrappedText(UI_10_FONT_ID, noteText.c_str(), noteContentWidth, 2);
-    const int labelWidth = renderer.getTextWidth(UI_10_FONT_ID, noteLabel, EpdFontFamily::BOLD);
-    const int spaceWidth = renderer.getSpaceWidth(UI_10_FONT_ID);
-    const std::string labelPrefix = std::string(noteLabel) + " ";
-    for (size_t i = 0; i < noteLines.size(); ++i) {
-      const auto& line = noteLines[i];
-      if (i == 0 && (line == noteLabel || line.rfind(labelPrefix, 0) == 0)) {
-        const std::string bodyLine = line.size() > labelPrefix.size() ? line.substr(labelPrefix.size()) : std::string();
-        const int bodyWidth =
-            bodyLine.empty() ? 0 : spaceWidth + renderer.getTextWidth(UI_10_FONT_ID, bodyLine.c_str());
-        const int lineWidth = labelWidth + bodyWidth;
-        const int noteX = dialogX + (dialogW - lineWidth) / 2;
-        renderer.drawText(UI_10_FONT_ID, noteX, y, noteLabel, true, EpdFontFamily::BOLD);
-        if (!bodyLine.empty()) {
-          renderer.drawText(UI_10_FONT_ID, noteX + labelWidth + spaceWidth, y, bodyLine.c_str());
-        }
-      } else {
-        const int lineWidth = renderer.getTextWidth(UI_10_FONT_ID, line.c_str());
-        renderer.drawText(UI_10_FONT_ID, dialogX + (dialogW - lineWidth) / 2, y, line.c_str());
-      }
-      y += noteLineHeight;
-    }
-    while (noteLines.size() < 2) y += noteLineHeight;
-
-    const int separatorY = y + metrics.optionPopupTitleGap / 2;
-    renderer.drawLine(dialogX + innerPadding, separatorY, dialogX + dialogW - innerPadding, separatorY, true);
-    y += metrics.optionPopupTitleGap;
-  }
-
-  const int itemRectX = dialogX + innerPadding;
-  const int itemRectW = std::max(1, dialogW - innerPadding * 2 - scrollBarGutter);
-  const int selectionRadius = metrics.optionPopupSelectionRadius;
-
-  if (hasHiddenOptions) {
-    const int scrollBarX = dialogX + dialogW - innerPadding - metrics.scrollBarRightOffset;
-    const int scrollBarHeight = std::max(metrics.scrollBarWidth, (listHeight * visibleCount) / optionCount);
-    const int scrollRange = std::max(0, listHeight - scrollBarHeight);
-    const int scrollSteps = std::max(1, optionCount - visibleCount);
-    const int scrollBarY = y + (scrollRange * visibleStart) / scrollSteps;
-    renderer.drawLine(scrollBarX, y, scrollBarX, y + listHeight, true);
-    renderer.fillRect(scrollBarX - metrics.scrollBarWidth, scrollBarY, metrics.scrollBarWidth, scrollBarHeight, true);
-  }
+  const int count = static_cast<int>(options.size());
+  const int visible = static_cast<int>(sheet.rows.size());
+  if (visible <= 0) return;
 
 #if CROSSINK_APP_CAP_TOUCH
-  if (touchActionStyle && visibleCount == 2) {
-    const auto actionLayout = TouchActionButtons::vertical(Rect{itemRectX, y, itemRectW, listHeight},
-                                                           static_cast<uint8_t>(visibleCount), rowHeight, itemSpacing);
-    const int primaryOffset = primaryOptionIndex - visibleStart;
-    const int secondaryOffset = primaryOffset == 0 ? 1 : 0;
-    const char* labels[] = {options[visibleStart + primaryOffset].c_str(),
-                            options[visibleStart + secondaryOffset].c_str()};
-    const int selectedVisualIndex = safeSelectedIndex == primaryOptionIndex ? 0 : 1;
-    TouchActionButtons::draw(renderer, actionLayout, labels, 0, saveFocused ? -1 : selectedVisualIndex, optionFontId);
+  if (sheet.bigButtons) {
+    TouchActionButtons::Layout buttons;
+    buttons.count = 2;
+    const char* labels[2] = {};
+    int primaryButton = 0;
+    for (int i = 0; i < visible && i < 2; i++) {
+      buttons.buttons[i] = sheet.rows[i];
+      labels[i] = options[sheet.first + i].c_str();
+      if (sheet.first + i == state.primary) primaryButton = i;
+    }
+    TouchActionButtons::draw(renderer, buttons, labels, primaryButton,
+                             state.saveFocused ? -1 : state.focused - sheet.first, optionFontId);
   } else
 #endif
   {
-    for (int visibleIndex = 0; visibleIndex < visibleCount; visibleIndex++) {
-      const int optionIndex = visibleStart + visibleIndex;
-      const int itemY = y + visibleIndex * (rowHeight + itemSpacing);
-      const bool selected = !saveFocused && optionIndex == safeSelectedIndex;
-      const bool disabled = optionIndex < static_cast<int>(disabledOptions.size()) && disabledOptions[optionIndex];
-      const char* labelText = options[optionIndex].c_str();
-
-      if (metrics.optionPopupDrawAllRows || selected || disabled) {
-        Color rowColor;
-        if (disabled) {
-          rowColor = Color::LightGray;
-        } else if (selected) {
-          rowColor = metrics.optionPopupSelectionLight ? Color::LightGray : Color::Black;
-        } else {
-          rowColor = Color::White;
-        }
+    const int lineHeight = renderer.getLineHeight(optionFontId);
+    const int selectionRadius = metrics.optionPopupSelectionRadius;
+    for (int i = 0; i < visible; i++) {
+      const int index = sheet.first + i;
+      const Rect& row = sheet.rows[i];
+      const bool focused = !state.saveFocused && index == state.focused;
+      const bool disabled = state.disabled && index < static_cast<int>(state.disabled->size()) && (*state.disabled)[index];
+      // Dark selection flips the text; a grey one keeps it black.
+      const bool dark = focused && !disabled && !metrics.optionPopupSelectionLight;
+      if (focused || disabled) {
+        const Color fill = dark ? Color::Black : Color::LightGray;
         if (selectionRadius > 0) {
-          renderer.fillRoundedRect(itemRectX, itemY, itemRectW, rowHeight, selectionRadius, rowColor);
+          renderer.fillRoundedRect(row.x + 8, row.y + 4, row.width - 16, row.height - 8,
+                                   std::min(selectionRadius, (row.height - 8) / 2), fill);
         } else {
-          renderer.fillRect(itemRectX, itemY, itemRectW, rowHeight, rowColor == Color::Black);
+          renderer.fillRectDither(row.x + 8, row.y + 4, row.width - 16, row.height - 8, fill);
         }
       }
-
-      const auto style = primaryOptionIndex == optionIndex ? EpdFontFamily::BOLD : optionStyle;
-      const int textW = renderer.getTextWidth(optionFontId, labelText, style);
-      const int textY = itemY + (rowHeight - optionLineHeight) / 2;
-      const int textX = itemRectX + (itemRectW - textW) / 2;
-      // Unselected items: text is dark (invert=true means draw on white bg).
-      // Selected on dark bg: text must be white (invert=false).
-      // Selected on light bg: text stays dark (invert=true).
-      const bool invertText = disabled || (selected ? metrics.optionPopupSelectionLight : true);
-      renderer.drawText(optionFontId, textX, textY, labelText, invertText, style);
+      if (state.icons && index < static_cast<int>(state.icons->size()) && (*state.icons)[index]) {
+        const freeink::Icon& icon = *(*state.icons)[index];
+        const int ix = row.x + side;
+        const int iy = row.y + (row.height - icon.h) / 2;
+        const fui::BitmapRef bitmap{icon.bits, icon.w, icon.h, fui::BitmapFormat::Mask1, true};
+        fui::forEachBitmapPixel(fui::Rect{static_cast<int16_t>(ix), static_cast<int16_t>(iy),
+                                          static_cast<int16_t>(icon.w), static_cast<int16_t>(icon.h)},
+                                bitmap, fui::BitmapMode::Center,
+                                [&renderer, dark](const int16_t px, const int16_t py) {
+                                  renderer.drawPixel(px, py, !dark);
+                                });
+      }
+      const int8_t toggle = state.switches && index < static_cast<int>(state.switches->size()) ? (*state.switches)[index] : -1;
+      if (toggle >= 0) {
+        // The same round switch as in Settings, at the end of the row.
+        constexpr int w = 52, h = 28, knob = 20;
+        const int sx = row.x + row.width - side - w;
+        const int sy = row.y + (row.height - h) / 2;
+        renderer.fillRoundedRect(sx, sy, w, h, h / 2, toggle ? Color::Black : Color::White);
+        renderer.drawRoundedRect(sx, sy, w, h, 2, h / 2, true);
+        renderer.fillRoundedRect(toggle ? sx + w - knob - 4 : sx + 4, sy + (h - knob) / 2, knob, knob, knob / 2,
+                                 toggle ? Color::White : Color::Black);
+      }
+      const bool current = index == state.current;
+      const auto style = current || index == state.primary ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
+      const int right = row.x + row.width - side;
+      const std::string label = renderer.truncatedText(optionFontId, options[index].c_str(),
+                                                       right - sheet.textX - (toggle >= 0 ? 64 : current ? 36 : 0), style);
+      renderer.drawText(optionFontId, sheet.textX, row.y + (row.height - lineHeight) / 2, label.c_str(), !dark, style);
+      if (current) {
+        const int cy = row.y + row.height / 2;
+        renderer.drawLine(right - 22, cy, right - 15, cy + 7, 3, !dark);
+        renderer.drawLine(right - 15, cy + 7, right - 1, cy - 8, 3, !dark);
+      }
+      const bool line = i + 1 < visible && !focused && !(state.focused == index + 1 && !state.saveFocused);
+      const bool divider = index == state.dividerAfter;
+      if (line || divider) {
+        const int inset = divider ? side : sheet.textX - box.x;
+        renderer.fillRect(box.x + inset, row.y + row.height - 1, box.width - inset - side, divider ? 2 : 1, true);
+      }
     }
   }
 
-  if (showConfirmationFooter) {
-    const int footerY = dialogY + dialogH - footerHeight;
-#if CROSSINK_APP_CAP_TOUCH
-    const char* leftLabel = cancelLabel ? cancelLabel : "";
-#endif
-    const char* rightLabel = saveLabel ? saveLabel : "";
-    // Button devices already map Back to cancel, so the on-screen action can
-    // use the full footer width for Save.
-    renderer.drawLine(dialogX, footerY, dialogX + dialogW, footerY, true);
-    const int labelY = footerY + (footerHeight - renderer.getLineHeight(UI_12_FONT_ID)) / 2;
-#if CROSSINK_APP_CAP_TOUCH
-    if (gpio.hasTouch()) {
-      const int dividerX = dialogX + dialogW / 2;
-      renderer.drawLine(dividerX, footerY, dividerX, dialogY + dialogH, true);
-      if (saveFocused) renderer.fillRect(dividerX, footerY + 1, dialogX + dialogW - dividerX, footerHeight - 1, true);
-      renderer.drawText(UI_12_FONT_ID, dialogX + (dialogW / 2 - renderer.getTextWidth(UI_12_FONT_ID, leftLabel)) / 2,
-                        labelY, leftLabel, true, EpdFontFamily::REGULAR);
-      renderer.drawText(UI_12_FONT_ID, dividerX + (dialogW / 2 - renderer.getTextWidth(UI_12_FONT_ID, rightLabel)) / 2,
-                        labelY, rightLabel, !saveFocused, EpdFontFamily::BOLD);
-    } else {
-#endif
-      if (saveFocused) renderer.fillRect(dialogX, footerY + 1, dialogW, footerHeight - 1, true);
-      renderer.drawText(UI_12_FONT_ID, dialogX + (dialogW - renderer.getTextWidth(UI_12_FONT_ID, rightLabel)) / 2,
-                        labelY, rightLabel, !saveFocused, EpdFontFamily::BOLD);
-#if CROSSINK_APP_CAP_TOUCH
+  if (visible < count) {
+    const int top = sheet.rows.front().y;
+    const int height = sheet.rows.back().y + sheet.rows.back().height - top;
+    const int thumb = std::max(12, height * visible / count);
+    const int x = box.x + box.width - 8;
+    renderer.drawLine(x, top, x, top + height, true);
+    renderer.fillRect(x - 3, top + (height - thumb) * sheet.first / std::max(1, count - visible), 4, thumb, true);
+  }
+
+  if (sheet.save.width > 0) {
+    const int footerY = sheet.save.y;
+    const char* rightLabel = state.saveLabel ? state.saveLabel : "";
+    const int labelY = footerY + (sheet.save.height - renderer.getLineHeight(UI_12_FONT_ID)) / 2;
+    renderer.drawLine(box.x, footerY, box.x + box.width, footerY, true);
+    if (sheet.cancel.width > 0) {
+      const char* leftLabel = state.cancelLabel ? state.cancelLabel : "";
+      renderer.drawLine(sheet.save.x, footerY, sheet.save.x, footerY + sheet.save.height, true);
+      renderer.drawText(UI_12_FONT_ID,
+                        sheet.cancel.x + (sheet.cancel.width - renderer.getTextWidth(UI_12_FONT_ID, leftLabel)) / 2,
+                        labelY, leftLabel, true);
     }
-#endif
+    if (state.saveFocused) renderer.fillRect(sheet.save.x, footerY + 1, sheet.save.width, sheet.save.height - 1, true);
+    renderer.drawText(UI_12_FONT_ID,
+                      sheet.save.x + (sheet.save.width - renderer.getTextWidth(UI_12_FONT_ID, rightLabel, EpdFontFamily::BOLD)) / 2,
+                      labelY, rightLabel, !state.saveFocused, EpdFontFamily::BOLD);
   }
 }

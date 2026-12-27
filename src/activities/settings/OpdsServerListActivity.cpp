@@ -1,5 +1,10 @@
 #include "OpdsServerListActivity.h"
 
+#include <Memory.h>
+
+#include "activities/home/FileBrowserActionActivity.h"
+#include "activities/util/ConfirmationActivity.h"
+
 #include <GfxRenderer.h>
 #include <I18n.h>
 #include <Logging.h>
@@ -55,8 +60,43 @@ void OpdsServerListActivity::onRowEvent(const fui::ActionEvent& event, void* use
   // Activation opens an editor/browser or repaints a new value; a lingering
   // flash would gray an unrelated row.
   self->app.clearTapFlash();
+  if (event.longPress) {
+    if (self->isServerRow(event.value)) self->showServerMenu(event.value);
+    return;
+  }
   self->handleSelection();
   self->requestUpdate();
+}
+
+bool OpdsServerListActivity::isServerRow(const int row) const {
+  return !pickerMode && row >= 0 && row < static_cast<int>(OPDS_STORE.getServers().size());
+}
+
+void OpdsServerListActivity::showServerMenu(const int row) {
+  const auto& server = OPDS_STORE.getServers()[static_cast<size_t>(row)];
+  std::vector<FileBrowserActionActivity::MenuItem> items{{FileBrowserAction::Delete, StrId::STR_DELETE}};
+  auto menu = makeUniqueNoThrow<FileBrowserActionActivity>(
+      renderer, mappedInput, server.name.empty() ? server.url : server.name, std::move(items));
+  if (!menu) return;
+  startActivityForResult(std::move(menu), [this, row](const ActivityResult& result) {
+    if (!result.isCancelled && isServerRow(row)) confirmDelete(row);
+    requestUpdate();
+  });
+}
+
+void OpdsServerListActivity::confirmDelete(const int row) {
+  const auto& server = OPDS_STORE.getServers()[static_cast<size_t>(row)];
+  auto question = makeUniqueNoThrow<ConfirmationActivity>(
+      renderer, mappedInput, tr(STR_DELETE_CONFIRM), server.name.empty() ? server.url : server.name);
+  if (!question) return;
+  startActivityForResult(std::move(question), [this, row](const ActivityResult& result) {
+    if (!result.isCancelled && isServerRow(row) && !OPDS_STORE.removeServer(static_cast<size_t>(row))) {
+      LOG_ERR("OPS", "Failed to remove OPDS server at index %d", row);
+    }
+    selectedIndex = 0;
+    swipeActions.clear();
+    requestUpdate();
+  });
 }
 
 void OpdsServerListActivity::onEnter() {
@@ -94,6 +134,18 @@ void OpdsServerListActivity::loop() {
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
     activateSelected();
     return;
+  }
+
+  if (uiReady && !pickerMode) {
+    int swipedRow = -1;
+    const auto swipe = swipeActions.handleInput(app, mappedInput, ACTION_ROW, swipedRow);
+    if (swipe != SwipeRowActions::Result::None) {
+      // Only saved servers can be deleted; the fixed rows never show Delete.
+      if (swipeActions.active() && !isServerRow(swipeActions.index())) swipeActions.clear();
+      if (swipe == SwipeRowActions::Result::Delete && isServerRow(swipedRow)) confirmDelete(swipedRow);
+      requestUpdate();
+      return;
+    }
   }
 
   // Touch goes through the FreeInkApp: render() registered the row hit rects;
@@ -241,7 +293,7 @@ void OpdsServerListActivity::buildListScreen(UiApp::ScreenType& screen) {
   props.count = static_cast<uint16_t>(items.size());
   props.selectedIndex = static_cast<int16_t>(selectedIndex);
   props.action = ACTION_ROW;
-  props.inputMask = fui::InputTouch;  // physical buttons stay in loop()
+  props.inputMask = static_cast<uint16_t>(fui::InputTouch | fui::InputLongPress);  // physical buttons stay in loop()
   const auto rows = configureUiList(props, screen.theme(), screen.body(), UiListRowType::WithSubtitle);
   visibleRows = rows > 0 ? rows : 1;
   topIndex = scrollListBy(topIndex, 0, visibleRows, itemCount);  // clamp to range
@@ -266,6 +318,7 @@ void OpdsServerListActivity::render(RenderLock&&) {
 
   uiReady = false;
   app.render();
+  swipeActions.draw(renderer);
   uiReady = true;
 
   const auto labels =

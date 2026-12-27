@@ -1,10 +1,11 @@
 # The first page of every settings group
 @settings wait-screen wait:2
-@set-general wait-screen wait:2 shot:general @back wait-screen wait:1
-@set-display wait-screen wait:2 shot:display @back wait-screen wait:1
-@set-reader wait-screen wait:2 shot:reader @back wait-screen wait:1
-@set-dictionaries wait-screen wait:2 shot:dictionaries @back wait-screen wait:1
-@set-controls wait-screen wait:2 shot:controls @back wait-screen wait:1
-@set-library wait-screen wait:2 shot:library @back wait-screen wait:1
-@set-stats wait-screen wait:2 shot:stats @back wait-screen wait:1
-@set-network wait-screen wait:2 shot:network @back wait-screen wait:1
+@set-reading wait:4 shot:reading @back wait:3
+@set-screen wait:4 shot:screen @back wait:3
+@set-sleep wait:4 shot:sleep @back wait:3
+@set-datetime wait:4 shot:datetime @back wait:3
+@set-buttons wait:4 shot:buttons @back wait:3
+@set-language wait:4 shot:language @back wait:3
+@set-library wait:4 shot:library @back wait:3
+@set-network wait:4 shot:network @back wait:3
+@set-device wait:4 shot:device @back wait:3

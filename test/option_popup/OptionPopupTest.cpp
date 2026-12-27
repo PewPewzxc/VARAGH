@@ -6,14 +6,22 @@
 
 namespace {
 
+// The middle of the row shown at `index` on screen.
+Rect rowAt(const OptionPopup& popup, const int index) {
+  GfxRenderer renderer;
+  popup.render(renderer);
+  return GUI.getLastSheet().rows.at(static_cast<size_t>(index));
+}
+
 class PopupTouchHarness {
  public:
   explicit PopupTouchHarness(MappedInputManager& input) : input(input) {}
 
-  void touchPopup(OptionPopup& popup, const int optionY, const std::function<void()>& requestUpdate) {
-    input.injectTouchDown(400, optionY);
+  void touchPopup(OptionPopup& popup, const int row, const std::function<void()>& requestUpdate) {
+    const Rect box = rowAt(popup, row);
+    input.injectTouchDown(400, box.y + box.height / 2);
     ASSERT_TRUE(popup.handleInput(input, requestUpdate));
-    input.injectTouchRelease(400, optionY);
+    input.injectTouchRelease(400, box.y + box.height / 2);
     ASSERT_TRUE(popup.handleInput(input, requestUpdate));
   }
 
@@ -42,12 +50,12 @@ TEST(OptionPopup, ConsecutiveTouchSelectionsDoNotLoseSecondRelease) {
     });
   });
 
-  touch.touchPopup(popup, 250, [] {});
+  touch.touchPopup(popup, 0, [] {});
   EXPECT_EQ(firstSelections, 1);
   EXPECT_EQ(secondSelections, 0);
   ASSERT_TRUE(popup.isActive());
 
-  touch.touchPopup(popup, 250, [] {});
+  touch.touchPopup(popup, 0, [] {});
   EXPECT_EQ(firstSelections, 1);
   EXPECT_EQ(secondSelections, 1);
   EXPECT_FALSE(popup.isActive());
@@ -58,22 +66,32 @@ TEST(OptionPopup, MenuAndSortDecorationsDoNotLeakToNextPopup) {
   OptionPopup popup;
   const char* options[] = {"First", "Second"};
 
-  popup.show("Sort", options, 2, 0, [](const int) {});
+  popup.show("Sort", options, 2, 1, [](const int) {});
   popup.setDividerAfterOption(0);
   popup.render(renderer);
-  EXPECT_EQ(renderer.lineCount(), 1);
-  EXPECT_EQ(renderer.triangleCount(), 0);
+  EXPECT_EQ(GUI.getLastCurrentIndex(), 1);
+  EXPECT_EQ(GUI.getLastDividerAfter(), 0);
 
   popup.show("Menu", options, 2, 0, [](const int) {});
-  popup.setSelectionArrow(true);
+  popup.setActions();
   popup.render(renderer);
-  EXPECT_EQ(renderer.lineCount(), 1);
-  EXPECT_EQ(renderer.triangleCount(), 1);
+  EXPECT_EQ(GUI.getLastCurrentIndex(), -1);
+  EXPECT_EQ(GUI.getLastDividerAfter(), -1);
 
   popup.show("Other", options, 2, 0, [](const int) {});
   popup.render(renderer);
-  EXPECT_EQ(renderer.lineCount(), 1);
-  EXPECT_EQ(renderer.triangleCount(), 1);
+  EXPECT_EQ(GUI.getLastCurrentIndex(), 0);
+}
+
+TEST(OptionPopup, SheetSitsOnTheButtonHints) {
+  GfxRenderer renderer;
+  OptionPopup popup;
+  const char* options[] = {"One", "Two"};
+  popup.show("Sheet", options, 2, 0, [](const int) {});
+  popup.render(renderer);
+  const Rect box = GUI.getLastSheet().sheet;
+  EXPECT_EQ(box.y + box.height, renderer.getScreenHeight() - 40);
+  EXPECT_EQ(box.width, renderer.getScreenWidth());
 }
 
 TEST(OptionPopup, PowerConfirmSelectionSuppressesItsPowerRelease) {
@@ -120,7 +138,7 @@ TEST(OptionPopup, DisabledTouchOptionDoesNotSelect) {
   popup.show("Sync & Transfer", options, 1, 0, [&](const int) { ++selections; });
   popup.setDisabledOptions({true});
 
-  touch.touchPopup(popup, 250, [] {});
+  touch.touchPopup(popup, 0, [] {});
   EXPECT_EQ(selections, 0);
   EXPECT_TRUE(popup.isActive());
 }
@@ -175,20 +193,22 @@ TEST(OptionPopup, SwipeMovesByAVisiblePage) {
   for (int i = 0; i < 25; ++i) options.push_back(std::to_string(i));
   popup.show("Long popup", options, 0, [&](const int index) { selectedIndex = index; });
 
+  popup.render(renderer);
+  const int page = static_cast<int>(GUI.getLastSheet().rows.size());
   input.injectSwipe(MappedInputManager::SwipeDir::Up);
   EXPECT_TRUE(popup.handleInput(input, [] {}));
   popup.render(renderer);
-  EXPECT_EQ(GUI.getLastFirstOptionIndex(), 10);
-  touch.touchPopup(popup, 80, [] {});
-  EXPECT_EQ(selectedIndex, 10);
+  EXPECT_EQ(GUI.getLastFirstOptionIndex(), page);
+  touch.touchPopup(popup, 0, [] {});
+  EXPECT_EQ(selectedIndex, page);
 
   popup.show("Long popup", options, 24, [&](const int index) { selectedIndex = index; });
   input.injectSwipe(MappedInputManager::SwipeDir::Down);
   EXPECT_TRUE(popup.handleInput(input, [] {}));
   popup.render(renderer);
-  EXPECT_EQ(GUI.getLastFirstOptionIndex(), 5);
-  touch.touchPopup(popup, 80, [] {});
-  EXPECT_EQ(selectedIndex, 5);
+  EXPECT_EQ(GUI.getLastFirstOptionIndex(), 25 - page * 2);
+  touch.touchPopup(popup, 0, [] {});
+  EXPECT_EQ(selectedIndex, 25 - page * 2);
 }
 
 TEST(OptionPopup, SwipeDoesNotHighlightTheTouchDownOption) {
@@ -203,7 +223,9 @@ TEST(OptionPopup, SwipeDoesNotHighlightTheTouchDownOption) {
 
   // The second visible row is a tentative touch target. Do not redraw it as
   // selected until the contact completes as a tap rather than a swipe.
-  input.injectTouchDown(400, 116);
+  const Rect second = rowAt(popup, 1);
+  const int page = static_cast<int>(GUI.getLastSheet().rows.size());
+  input.injectTouchDown(400, second.y + second.height / 2);
   EXPECT_TRUE(popup.handleInput(input, [] {}));
   popup.render(renderer);
   EXPECT_EQ(GUI.getLastSelectedIndex(), 0);
@@ -212,7 +234,7 @@ TEST(OptionPopup, SwipeDoesNotHighlightTheTouchDownOption) {
   EXPECT_TRUE(popup.handleInput(input, [] {}));
   popup.render(renderer);
   EXPECT_EQ(GUI.getLastSelectedIndex(), 0);
-  EXPECT_EQ(GUI.getLastFirstOptionIndex(), 10);
+  EXPECT_EQ(GUI.getLastFirstOptionIndex(), page);
 }
 
 TEST(OptionPopup, SwipeKeepsDisabledDestinationUnselectableWithoutWrapping) {
@@ -226,18 +248,20 @@ TEST(OptionPopup, SwipeKeepsDisabledDestinationUnselectableWithoutWrapping) {
   std::vector<std::string> options;
   for (int i = 0; i < 25; ++i) options.push_back(std::to_string(i));
   popup.show("Long popup", options, 0, [&](const int index) { selectedIndex = index; });
+  popup.render(renderer);
+  const int page = static_cast<int>(GUI.getLastSheet().rows.size());
   std::vector<bool> disabled(25, false);
-  disabled[10] = true;
+  disabled[static_cast<size_t>(page)] = true;
   popup.setDisabledOptions(std::move(disabled));
 
   input.injectSwipe(MappedInputManager::SwipeDir::Up);
   EXPECT_TRUE(popup.handleInput(input, [] {}));
-  touch.touchPopup(popup, 80, [] {});
+  touch.touchPopup(popup, 0, [] {});
   EXPECT_EQ(selectedIndex, -1);
   EXPECT_TRUE(popup.isActive());
 
-  touch.touchPopup(popup, 116, [] {});
-  EXPECT_EQ(selectedIndex, 11);
+  touch.touchPopup(popup, 1, [] {});
+  EXPECT_EQ(selectedIndex, page + 1);
 }
 
 }  // namespace

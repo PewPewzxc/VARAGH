@@ -11,6 +11,7 @@
 #include "MappedInputManager.h"
 #include "components/TouchActionButtons.h"
 #include "components/UIScale.h"
+#include "components/UIThemeTokens.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/ButtonNavigator.h"
@@ -74,7 +75,9 @@ class OptionPopup {
     popupNote = Note();
     confirmationMode = true;
     dividerAfterOption = -1;
-    selectionArrow = false;
+    actionMenu = false;
+    icons.clear();
+    switches.clear();
     activate(currentIndex);
   }
 
@@ -98,7 +101,6 @@ class OptionPopup {
   }
 
   void setDividerAfterOption(const int index) { dividerAfterOption = index; }
-  void setSelectionArrow(const bool enabled) { selectionArrow = enabled; }
 
   void show(const char* titleStr, const std::vector<std::string>& options, int currentIndex,
             std::function<void(int)> onSelect, Note note = Note()) {
@@ -132,9 +134,9 @@ class OptionPopup {
       touchDownOptionIndex = -1;
       touchDownTarget = TouchTarget::None;
       const auto& hitLayout = getLayout(input.getRenderer());
-      for (int i = 0; i < static_cast<int>(hitLayout.options.size()); i++) {
-        if (contains(hitLayout.options[i], tx, ty)) {
-          const int optionIndex = hitLayout.firstOptionIndex + i;
+      for (int i = 0; i < static_cast<int>(hitLayout.rows.size()); i++) {
+        if (contains(hitLayout.rows[i], tx, ty)) {
+          const int optionIndex = hitLayout.first + i;
           if (isDisabled(optionIndex)) break;
           touchDownOptionIndex = optionIndex;
           touchDownTarget = TouchTarget::Option;
@@ -149,12 +151,12 @@ class OptionPopup {
         touchDownTarget = TouchTarget::Save;
         return true;
       }
-      if (dismissOnOutsideTouchDown && !contains(hitLayout.dialog, tx, ty)) {
+      if (dismissOnOutsideTouchDown && !contains(hitLayout.sheet, tx, ty)) {
         input.suppressCurrentTouchContact();
         cancel(input, requestUpdate, false);
         return true;
       }
-      if (confirmationMode && !contains(hitLayout.dialog, tx, ty)) {
+      if (confirmationMode && !contains(hitLayout.sheet, tx, ty)) {
         touchDownTarget = TouchTarget::Outside;
       }
       return true;
@@ -170,7 +172,7 @@ class OptionPopup {
         confirm(input, requestUpdate, false);
         return true;
       }
-      if (touchDownTarget == TouchTarget::Outside && !contains(hitLayout.dialog, tx, ty)) {
+      if (touchDownTarget == TouchTarget::Outside && !contains(hitLayout.sheet, tx, ty)) {
         cancel(input, requestUpdate, false);
         return true;
       }
@@ -180,9 +182,9 @@ class OptionPopup {
         selectTouchOption(input, requestUpdate);
         return true;
       }
-      for (int i = 0; i < static_cast<int>(hitLayout.options.size()); i++) {
-        if (contains(hitLayout.options[i], tx, ty)) {
-          const int optionIndex = hitLayout.firstOptionIndex + i;
+      for (int i = 0; i < static_cast<int>(hitLayout.rows.size()); i++) {
+        if (contains(hitLayout.rows[i], tx, ty)) {
+          const int optionIndex = hitLayout.first + i;
           if (!isDisabled(optionIndex)) {
             selectedIndex = optionIndex;
             selectTouchOption(input, requestUpdate);
@@ -191,7 +193,7 @@ class OptionPopup {
         }
       }
       // Taps on the dialog chrome (title, padding) keep the popup open; taps outside dismiss it
-      if (contains(hitLayout.dialog, tx, ty)) return true;
+      if (contains(hitLayout.sheet, tx, ty)) return true;
       cancel(input, requestUpdate, false);
       return true;
     }
@@ -199,10 +201,10 @@ class OptionPopup {
     const auto swipe = input.wasSwipe();
     if (swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Down) {
       const auto& hitLayout = getLayout(input.getRenderer());
-      const int visibleCount = static_cast<int>(hitLayout.options.size());
+      const int visibleCount = static_cast<int>(hitLayout.rows.size());
       if (visibleCount < count) {
         const int delta = swipe == MappedInputManager::SwipeDir::Up ? visibleCount : -visibleCount;
-        const int next = std::clamp(hitLayout.firstOptionIndex + delta, 0, count - visibleCount);
+        const int next = std::clamp(hitLayout.first + delta, 0, count - visibleCount);
         if (next != firstOptionIndex) {
           firstOptionIndex = next;
           layoutValid = false;
@@ -215,7 +217,7 @@ class OptionPopup {
     }
 
     const auto& buttonLayout = getLayout(input.getRenderer());
-    const int visibleCount = static_cast<int>(buttonLayout.options.size());
+    const int visibleCount = static_cast<int>(buttonLayout.rows.size());
     const auto movePrevious = [&](const bool page) {
       if (confirmationMode && footerFocused) {
         footerFocused = false;
@@ -282,28 +284,30 @@ class OptionPopup {
 
   void render(const GfxRenderer& renderer) const {
     if (!active) return;
-    const auto& renderLayout = getLayout(renderer);
-    GUI.drawOptionPopup(renderer, title.c_str(), ownedStrings, selectedIndex, confirmationMode, tr(STR_CANCEL),
-                        tr(STR_SAVE), footerFocused, primaryOptionIndex, popupNote.boldLabel, popupNote.body,
-                        disabledOptions, renderLayout.firstOptionIndex);
-    const int visibleIndex = dividerAfterOption - renderLayout.firstOptionIndex;
-    if (visibleIndex >= 0 && visibleIndex + 1 < static_cast<int>(renderLayout.options.size())) {
-      const auto& row = renderLayout.options[visibleIndex];
-      const auto& next = renderLayout.options[visibleIndex + 1];
-      const int y = (row.y + row.height + next.y) / 2;
-      const int inset = UITheme::getInstance().getMetrics().optionPopupInnerPadding;
-      renderer.drawLine(renderLayout.dialog.x + inset, y, renderLayout.dialog.x + renderLayout.dialog.width - inset, y);
-    }
-    const int selectedVisibleIndex = selectedIndex - renderLayout.firstOptionIndex;
-    if (selectionArrow && selectedVisibleIndex >= 0 &&
-        selectedVisibleIndex < static_cast<int>(renderLayout.options.size())) {
-      const auto& row = renderLayout.options[selectedVisibleIndex];
-      const int x = row.x + 8;
-      const int y = row.y + row.height / 2;
-      const int xs[] = {x, x, x + 9};
-      const int ys[] = {y - 6, y + 6, y};
-      renderer.fillPolygon(xs, ys, 3, UITheme::getInstance().getMetrics().optionPopupSelectionLight);
-    }
+    const auto& sheet = getLayout(renderer);
+    OptionSheetState state;
+    // The grey row is only for buttons; a finger needs no cursor.
+    state.focused = freeink::ui::focusRowsVisible() ? selectedIndex : -1;
+    state.current = actionMenu || confirmationMode || primaryOptionIndex >= 0 ? -1 : currentOption;
+    state.primary = primaryOptionIndex;
+    state.dividerAfter = dividerAfterOption;
+    state.saveFocused = footerFocused;
+    state.disabled = &disabledOptions;
+    state.icons = &icons;
+    state.switches = &switches;
+    state.cancelLabel = tr(STR_CANCEL);
+    state.saveLabel = tr(STR_SAVE);
+    GUI.drawOptionPopup(renderer, sheet, ownedStrings, state);
+  }
+
+  // Rows that turn something on or off show a switch: -1 none, 0 off, 1 on.
+  void setSwitches(std::vector<int8_t> rowSwitches) { switches = std::move(rowSwitches); }
+
+  // A list of things to do rather than values to choose: no tick, and one icon per row.
+  void setActions(std::vector<const freeink::Icon*> rowIcons = {}) {
+    actionMenu = true;
+    icons = std::move(rowIcons);
+    layoutValid = false;
   }
 
   bool isActive() const { return active; }
@@ -313,122 +317,74 @@ class OptionPopup {
   }
 
  private:
-  struct Layout {
-    Rect dialog{0, 0, 0, 0};
-    std::vector<Rect> options;
-    Rect cancel{0, 0, 0, 0};
-    Rect save{0, 0, 0, 0};
-    TouchActionButtons::Layout footer;
-    int firstOptionIndex = 0;
-  };
-
   enum class TouchTarget : uint8_t { None, Option, Cancel, Save, Outside };
 
   // Text measurement is expensive and wasScreenTouchDown() is level-triggered, so the
   // layout is computed once per show() and cached rather than rebuilt every loop().
-  const Layout& getLayout(const GfxRenderer& renderer) const {
+  const OptionSheet& getLayout(const GfxRenderer& renderer) const {
     if (layoutValid) return layout;
 
     const auto& metrics = UITheme::getInstance().getMetrics();
-    const auto pageWidth = renderer.getScreenWidth();
-    const auto pageHeight = renderer.getScreenHeight();
+    const int pageWidth = renderer.getScreenWidth();
+    const int bottom = renderer.getScreenHeight() - metrics.buttonHintsHeight;
     const int optionFontId = uiScaleSpec().bodyFontId;
     const bool touch = gpio.hasTouch();
-    const EpdFontFamily::Style optionStyle =
-        metrics.optionPopupOptionFontBold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
-
-    const bool touchActionStyle = touch && primaryOptionIndex >= 0 && ownedStrings.size() == 2;
-    const int itemSpacing = touchActionStyle ? TouchActionButtons::kDefaultGap : metrics.optionPopupItemSpacing;
-    const int innerPadding = metrics.optionPopupInnerPadding;
-    const int selectionHPadding = metrics.optionPopupSelectionHPadding;
-    const int selectionVPadding = metrics.optionPopupSelectionVPadding;
-
-    const int optionLineHeight = renderer.getLineHeight(optionFontId);
-    const int titleLineHeight = renderer.getLineHeight(UI_12_FONT_ID);
-    const int noteLineHeight = renderer.getLineHeight(UI_10_FONT_ID);
-    const int noteHeight = popupNote.visible() ? noteLineHeight * 2 + metrics.optionPopupTitleGap : 0;
-    const int rowHeight =
-        touchActionStyle ? TouchActionButtons::kDefaultHeight : optionLineHeight + selectionVPadding * 2;
-
-    int maxTextWidth = renderer.getTextWidth(UI_12_FONT_ID, title.c_str(), EpdFontFamily::BOLD);
-    for (size_t i = 0; i < ownedStrings.size(); ++i) {
-      const auto& opt = ownedStrings[i];
-      const auto style = primaryOptionIndex == static_cast<int>(i) ? EpdFontFamily::BOLD : optionStyle;
-      const int width = renderer.getTextWidth(optionFontId, opt.c_str(), style);
-      if (width > maxTextWidth) maxTextWidth = width;
-    }
-    if (popupNote.visible()) {
-      const int noteLabelWidth = renderer.getTextWidth(UI_10_FONT_ID, popupNote.boldLabel, EpdFontFamily::BOLD);
-      const int noteBodyWidth = renderer.getTextWidth(UI_10_FONT_ID, popupNote.body);
-      const int noteWidth = noteLabelWidth + renderer.getSpaceWidth(UI_10_FONT_ID) + noteBodyWidth;
-      maxTextWidth = std::max(maxTextWidth, noteWidth);
-    }
-
     const int optionCount = static_cast<int>(ownedStrings.size());
+    constexpr int side = 24;
     constexpr int footerHeight = 56;
     const int footerSpace = confirmationMode ? footerHeight : 0;
-    const int maxDialogH = std::max(
-        rowHeight + titleLineHeight + metrics.optionPopupTitleGap + noteHeight + innerPadding * 2 + footerSpace,
-        pageHeight - metrics.buttonHintsHeight - metrics.optionPopupDialogSideMargin * 2);
-    const int dialogW = std::min((maxTextWidth + innerPadding * 2 + selectionHPadding * 2 + metrics.scrollBarWidth +
-                                  metrics.scrollBarRightOffset + selectionHPadding) *
-                                     12 / 10,
-                                 pageWidth - metrics.optionPopupDialogSideMargin * 2);
-    const int titleContentWidth = std::max(1, dialogW - innerPadding * 2);
-    const int maxTitleLines = std::max(
-        1, (maxDialogH - innerPadding * 2 - metrics.optionPopupTitleGap - noteHeight - rowHeight - footerSpace) /
-               titleLineHeight);
-    const auto titleLines =
-        renderer.wrappedText(UI_12_FONT_ID, title.c_str(), titleContentWidth, maxTitleLines, EpdFontFamily::BOLD);
-    const int titleHeight = static_cast<int>(titleLines.size()) * titleLineHeight;
-    const int maxListHeight = std::max(rowHeight, maxDialogH - innerPadding * 2 - titleHeight -
-                                                      metrics.optionPopupTitleGap - noteHeight - footerSpace);
-    const int rowStep = rowHeight + itemSpacing;
-    const int visibleCount = std::max(1, std::min(optionCount, (maxListHeight + itemSpacing) / rowStep));
-    const int safeSelectedIndex = std::clamp(selectedIndex, 0, optionCount - 1);
-    const int centeredStart = std::clamp(safeSelectedIndex - visibleCount / 2, 0, optionCount - visibleCount);
-    const int visibleStart =
-        firstOptionIndex < 0 ? centeredStart : std::clamp(firstOptionIndex, 0, optionCount - visibleCount);
-    const int listHeight = rowHeight * visibleCount + itemSpacing * (visibleCount - 1);
-    const bool hasHiddenOptions = visibleCount < optionCount;
-    const int scrollBarGutter =
-        hasHiddenOptions ? metrics.scrollBarWidth + metrics.scrollBarRightOffset + selectionHPadding : 0;
-    const int contentHeight = titleHeight + metrics.optionPopupTitleGap + noteHeight + listHeight;
-    const int dialogH = contentHeight + innerPadding * 2 + footerSpace;
-    const int dialogX = (pageWidth - dialogW) / 2;
-    const int dialogY = (pageHeight - dialogH) / 2;
-    const int itemRectX = dialogX + innerPadding;
-    const int itemRectW = std::max(1, dialogW - innerPadding * 2 - scrollBarGutter);
-    const int firstItemY = dialogY + innerPadding + titleHeight + metrics.optionPopupTitleGap + noteHeight;
 
-    layout.dialog = Rect{dialogX, dialogY, dialogW, dialogH};
-    layout.firstOptionIndex = visibleStart;
-    firstOptionIndex = visibleStart;
-    layout.footer = TouchActionButtons::Layout();
-    if (confirmationMode) {
-      const int footerY = dialogY + dialogH - footerSpace;
-      const bool showCancelButton = gpio.hasTouch();
-      layout.cancel = showCancelButton ? Rect{dialogX, footerY, dialogW / 2, footerHeight} : Rect();
-      layout.save = showCancelButton ? Rect{dialogX + dialogW / 2, footerY, dialogW - dialogW / 2, footerHeight}
-                                     : Rect{dialogX, footerY, dialogW, footerHeight};
-    } else {
-      layout.cancel = Rect();
-      layout.save = Rect();
+    layout = OptionSheet();
+    layout.bigButtons = touch && primaryOptionIndex >= 0 && optionCount == 2;
+
+    const int textWidth = std::max(1, pageWidth - side * 2);
+    layout.titleLines =
+        renderer.wrappedText(UI_12_FONT_ID, title.c_str(), textWidth, 4, EpdFontFamily::BOLD);
+    if (popupNote.visible()) {
+      const std::string note = std::string(popupNote.boldLabel) + " " + popupNote.body;
+      layout.noteLines = renderer.wrappedText(UI_10_FONT_ID, note.c_str(), textWidth, 2);
     }
-    layout.options.clear();
-    layout.options.reserve(visibleCount);
-    if (touchActionStyle && visibleCount == 2) {
-      const auto actions =
-          TouchActionButtons::vertical(Rect{itemRectX, firstItemY, itemRectW, listHeight}, 2, rowHeight, itemSpacing);
-      const int primaryOffset = primaryOptionIndex - visibleStart;
-      const int secondaryOffset = primaryOffset == 0 ? 1 : 0;
-      layout.options.resize(2);
-      layout.options[primaryOffset] = actions.buttons[0];
-      layout.options[secondaryOffset] = actions.buttons[1];
-    } else {
-      for (int i = 0; i < visibleCount; i++) {
-        layout.options.push_back(Rect{itemRectX, firstItemY + i * (rowHeight + itemSpacing), itemRectW, rowHeight});
-      }
+    const int headHeight = 20 + static_cast<int>(layout.titleLines.size()) * renderer.getLineHeight(UI_12_FONT_ID) +
+                           static_cast<int>(layout.noteLines.size()) * renderer.getLineHeight(UI_10_FONT_ID) +
+                           (layout.noteLines.empty() ? 18 : 22);
+
+    const bool hasIcons = std::any_of(icons.begin(), icons.end(), [](const freeink::Icon* i) { return i != nullptr; });
+    layout.textX = hasIcons ? side + 52 : side;
+
+    const int rowHeight = layout.bigButtons ? TouchActionButtons::kDefaultHeight
+                                            : std::max<int>(renderer.getLineHeight(optionFontId) + 16,
+                                                            touch ? uiTouchRowHeight() : 44);
+    const int gap = layout.bigButtons ? TouchActionButtons::kDefaultGap : 0;
+    const int edge = layout.bigButtons ? 16 : 0;  // air above and below the buttons
+    // Leave a strip of the screen behind, so the sheet still reads as one.
+    const int listRoom = std::max(rowHeight, bottom - 60 - headHeight - footerSpace - edge * 2);
+    // A list of values never grows over the whole screen; the bar at its side says there is more.
+    constexpr int maxValueRows = 7;
+    const int fitting = (listRoom + gap) / (rowHeight + gap);
+    const int room = actionMenu || confirmationMode ? fitting : std::min(fitting, maxValueRows);
+    const int visible = std::max(1, std::min(optionCount, room));
+    const int selected = std::clamp(selectedIndex, 0, std::max(0, optionCount - 1));
+    const int centered = std::clamp(selected - visible / 2, 0, optionCount - visible);
+    const int first = firstOptionIndex < 0 ? centered : std::clamp(firstOptionIndex, 0, optionCount - visible);
+    const int listHeight = rowHeight * visible + gap * (visible - 1) + edge * 2;
+    const int sheetHeight = headHeight + listHeight + footerSpace;
+    layout.sheet = Rect{0, bottom - sheetHeight, pageWidth, sheetHeight};
+    layout.first = first;
+    firstOptionIndex = first;
+
+    const int firstRowY = layout.sheet.y + headHeight + edge;
+    const int rowX = layout.bigButtons ? side : 0;
+    for (int i = 0; i < visible; i++) {
+      layout.rows.push_back(Rect{rowX, firstRowY + i * (rowHeight + gap), pageWidth - rowX * 2, rowHeight});
+    }
+    // The main button goes on top; Cancel stays at the bottom, away from a double tap.
+    if (layout.bigButtons && visible == 2 && primaryOptionIndex == 1) std::swap(layout.rows[0], layout.rows[1]);
+
+    if (confirmationMode) {
+      const int footerY = bottom - footerHeight;
+      layout.cancel = touch ? Rect{0, footerY, pageWidth / 2, footerHeight} : Rect();
+      layout.save = touch ? Rect{pageWidth / 2, footerY, pageWidth - pageWidth / 2, footerHeight}
+                          : Rect{0, footerY, pageWidth, footerHeight};
     }
     layoutValid = true;
     return layout;
@@ -456,9 +412,12 @@ class OptionPopup {
   bool skipPostSelectionUpdate_ = false;
   int primaryOptionIndex = -1;
   int dividerAfterOption = -1;
-  bool selectionArrow = false;
   ButtonNavigator buttonNavigator;
-  mutable Layout layout;
+  std::vector<const freeink::Icon*> icons;
+  bool actionMenu = false;
+  std::vector<int8_t> switches;
+  int currentOption = -1;
+  mutable OptionSheet layout;
   mutable bool layoutValid = false;
 
   void activate(int currentIndex) {
@@ -484,6 +443,7 @@ class OptionPopup {
     } else {
       selectedIndex = currentIndex;
     }
+    currentOption = currentIndex;
     active = true;
   }
 
@@ -494,7 +454,9 @@ class OptionPopup {
     onCancelCallback = nullptr;
     primaryOptionIndex = -1;
     dividerAfterOption = -1;
-    selectionArrow = false;
+    actionMenu = false;
+    icons.clear();
+    switches.clear();
   }
 
   void activateSelection(MappedInputManager& input, const std::function<void()>& requestUpdate,

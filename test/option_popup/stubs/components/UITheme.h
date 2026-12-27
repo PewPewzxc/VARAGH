@@ -9,19 +9,21 @@ class GfxRenderer;
 class ThemeStub {
  public:
   void drawButtonHints(const GfxRenderer&, const char*, const char*, const char*, const char*, bool) const {}
-  void drawOptionPopup(const GfxRenderer&, const char*, const std::vector<std::string>&, const int selectedIndex, bool,
-                       const char*, const char*, bool, int, const char*, const char*, const std::vector<bool>&,
-                       const int firstOptionIndex) const {
-    lastSelectedIndex = selectedIndex;
-    lastFirstOptionIndex = firstOptionIndex;
+  void drawOptionPopup(const GfxRenderer&, const OptionSheet& sheet, const std::vector<std::string>&,
+                       const OptionSheetState& state) const {
+    lastSheet = sheet;
+    lastState = state;
   }
 
-  int getLastSelectedIndex() const { return lastSelectedIndex; }
-  int getLastFirstOptionIndex() const { return lastFirstOptionIndex; }
+  const OptionSheet& getLastSheet() const { return lastSheet; }
+  int getLastSelectedIndex() const { return lastState.focused; }
+  int getLastFirstOptionIndex() const { return lastSheet.first; }
+  int getLastCurrentIndex() const { return lastState.current; }
+  int getLastDividerAfter() const { return lastState.dividerAfter; }
 
  private:
-  mutable int lastSelectedIndex = -1;
-  mutable int lastFirstOptionIndex = -1;
+  mutable OptionSheet lastSheet;
+  mutable OptionSheetState lastState;
 };
 
 class UITheme {

@@ -22,6 +22,8 @@ class HalFrontlight {
   // Warm/cool mix, 0 = cool .. 100 = warm. No-op on single-channel boards.
   void setWarmth(uint8_t warmPercent);
   void setOn(bool on);
+  // Like setOn(), for a switch the user presses: the light comes up or dies down over ~0.45 s.
+  void fadeOn(bool on);
 
   uint8_t brightness() const { return lastBrightness; }
   uint8_t warmth() const { return manager.colorTemperature(); }
@@ -35,6 +37,10 @@ class HalFrontlight {
   // the on/off state separate so toggling restores the previous level.
   uint8_t lastBrightness = 60;
   bool lit = false;
+  volatile int fadeStep = -1;  // -1: no fade running
+  void* fadeTimer = nullptr;
+  static void fadeTick(void* self);
+  void stopFade();
 
   static HalFrontlight instance;
 };

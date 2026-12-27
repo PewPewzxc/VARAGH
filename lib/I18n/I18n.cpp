@@ -35,12 +35,12 @@ const char* I18n::get(StrId id) const {
 
   // Use generated helper function - no hardcoded switch needed!
   LangStrings lang = getLanguageStrings(_language);
-  if (_packData && _language == _packLanguage) lang = {_packData, _packOffsets};
+  if (_packData && _language == _packLanguage) lang = {_packData, _packOffsets, 0};
 
   // If bit 15 of the offset is set, apply the offset to the English lookup table
   const uint16_t off = lang.offsets[index];
   if (off & 0x8000) return STRINGS_EN_DATA + (off & 0x7FFF);
-  return lang.data + off;
+  return lang.data + (static_cast<size_t>(off) << lang.shift);
 }
 
 void I18n::setLanguage(Language lang) {

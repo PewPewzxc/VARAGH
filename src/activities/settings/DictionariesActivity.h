@@ -40,6 +40,7 @@ class DictionariesActivity final : public Activity {
   void openPicker(Row row);
   void openAddLanguage();
   void removeLanguage(int index);
+  void confirmRemoveLanguage(int index);
   void toggleWifi();
 
   std::vector<CardDictionary> dictionaries;

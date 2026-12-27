@@ -424,6 +424,33 @@ bool DictionaryDefinitionActivity::modalContains(const int x, const int y) const
 // Layout helpers — shared setup
 // ---------------------------------------------------------------------------
 
+// With a selection to keep in view the box takes at most 58% of an upright screen, on
+// the side with more room; without one (no page to read behind it) it stays centred.
+int DictionaryDefinitionActivity::modalMaxHeight() const {
+  const auto metrics = UITheme::getInstance().getMetrics();
+  const int margin = metrics.optionPopupDialogSideMargin;
+  const int screen = renderer.getScreenHeight();
+  const int full = screen - metrics.buttonHintsHeight - metrics.verticalSpacing - margin * 2;
+  if (selectionBottom_ < 0) return full;
+  const int room = std::max(full - selectionBottom_, selectionTop_ - margin * 2);
+  // A sideways page is only 480 px tall: there the box may use all the room beside the words.
+  const int cap = renderer.getScreenWidth() > screen ? full : screen * 58 / 100;
+  // Never so short that the meaning cannot be read, even if that covers some of the page.
+  const int fourLines = metrics.optionPopupInnerPadding * 2 + renderer.getLineHeight(getDefinitionFontId()) +
+                        metrics.optionPopupTitleGap + 4 * getLineHeight() + dictionaryFooterHeight();
+  return std::min(full, std::max(fourLines, std::clamp(room, screen * 2 / 5, cap)));
+}
+
+int DictionaryDefinitionActivity::modalTopFor(const int height) const {
+  const auto metrics = UITheme::getInstance().getMetrics();
+  const int margin = metrics.optionPopupDialogSideMargin;
+  const int screen = renderer.getScreenHeight();
+  if (selectionBottom_ < 0) return (screen - height) / 2;
+  const int bottomLimit = screen - metrics.buttonHintsHeight - metrics.verticalSpacing - margin;
+  const bool below = bottomLimit - selectionBottom_ >= selectionTop_ - margin;
+  return below ? bottomLimit - height : margin;
+}
+
 void DictionaryDefinitionActivity::wrapText() {
   isWordSelectMode = false;
   navigator.reset();
@@ -457,8 +484,8 @@ void DictionaryDefinitionActivity::wrapText() {
     // occupy one side, but symmetrical gutters keep the modal centered.
     modalX_ = hintGutterWidth + dialogMargin;
     modalWidth_ = renderer.getScreenWidth() - modalX_ * 2;
-    modalHeight_ = renderer.getScreenHeight() - bottomArea - dialogMargin * 2;
-    modalY_ = (renderer.getScreenHeight() - modalHeight_) / 2;
+    modalHeight_ = modalMaxHeight();
+    modalY_ = modalTopFor(modalHeight_);
 
     const int innerPadding = metrics.optionPopupInnerPadding;
     leftPadding = modalX_ + innerPadding;
@@ -658,16 +685,16 @@ void DictionaryDefinitionActivity::prepareDefinitionFontAdvances() {
 
 void DictionaryDefinitionActivity::sizeModalForCurrentPage() {
   const auto metrics = UITheme::getInstance().getMetrics();
-  const int dialogMargin = metrics.optionPopupDialogSideMargin;
-  const int maxHeight =
-      renderer.getScreenHeight() - metrics.buttonHintsHeight - metrics.verticalSpacing - dialogMargin * 2;
+  const int maxHeight = modalMaxHeight();
   const int visibleLines = std::max(1, static_cast<int>(layoutLines.size()));
   const int titleLineHeight = renderer.getLineHeight(getDefinitionFontId());
   const int footerHeight = dictionaryFooterHeight();
   const int contentHeight = metrics.optionPopupInnerPadding * 2 + titleLineHeight + metrics.optionPopupTitleGap +
                             visibleLines * getLineHeight() + footerHeight;
 
-  const int desiredHeight = std::min(maxHeight, contentHeight);
+  // A short entry still gets a box big enough to read comfortably beside the page.
+  const int minHeight = selectionBottom_ < 0 ? 0 : renderer.getScreenHeight() * 2 / 5;
+  const int desiredHeight = std::min(maxHeight, std::max(minHeight, contentHeight));
   const int retainedHeight = modalSessionHeight_;
   if (retainedHeight > 0 && desiredHeight > retainedHeight) {
     // The new outer frame erases the old black border. A clean waveform keeps
@@ -676,7 +703,7 @@ void DictionaryDefinitionActivity::sizeModalForCurrentPage() {
   }
   modalSessionHeight_ = std::max(retainedHeight, desiredHeight);
   modalHeight_ = modalSessionHeight_;
-  modalY_ = (renderer.getScreenHeight() - modalHeight_) / 2;
+  modalY_ = modalTopFor(modalHeight_);
   bodyStartY = modalY_ + metrics.optionPopupInnerPadding + titleLineHeight + metrics.optionPopupTitleGap;
   LOG_DBG("DICT", "Modal height desired=%d retained=%d final=%d", desiredHeight, retainedHeight, modalHeight_);
 }
@@ -1151,7 +1178,7 @@ bool DictionaryDefinitionActivity::handleTouchDictionaryLookup() {
     touchDictionaryLookupHandled_ = false;
     return false;
   }
-  if (touchDictionaryLookupHandled_ || heldMs < SETTINGS.getWordSelectHoldMs()) {
+  if (touchDictionaryLookupHandled_ || heldMs < SETTINGS.getHoldMs()) {
     return false;
   }
   touchDictionaryLookupHandled_ = true;

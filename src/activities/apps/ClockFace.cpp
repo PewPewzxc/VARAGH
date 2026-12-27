@@ -1,7 +1,9 @@
 #include "ClockFace.h"
 
+#include <DateFormatting.h>
 #include <HalClock.h>
 #include <I18n.h>
+#include <Utf8.h>
 
 #include <algorithm>
 #include <cmath>
@@ -174,10 +176,12 @@ void drawWeekNumber(const GfxRenderer& renderer, const int y, const calmath::Dat
 }  // namespace
 
 void loadOptions(Options& options) {
+  // The calendar is one setting for the whole reader (Settings > Date & Time).
+  options.persianDate = SETTINGS.calendarType != CrossPointSettings::CALENDAR_GREGORIAN;
+  options.gregorianDate = SETTINGS.calendarType != CrossPointSettings::CALENDAR_PERSIAN;
   uint8_t bytes[8];
   if (!gameui::readSave(kSavePath, bytes, sizeof(bytes)) || memcmp(bytes, kFileMagic, 4) != 0) return;
   options.face = bytes[4] < kFaceCount ? bytes[4] : Digital;
-  options.persianDate = bytes[5] != 0;
   options.weekStart = bytes[6] < kWeekStartCount ? bytes[6] : Monday;
   options.weekNumber = bytes[7] != 0;
 }
@@ -196,8 +200,34 @@ void saveOptions(const Options& options) {
 
 const char* monthName(const int month) { return month >= 1 && month <= 12 ? I18N.get(kMonthNames[month - 1]) : ""; }
 
+namespace {
+// Dates everywhere use the menu language's months. Abbreviated = its first three
+// letters ("Okt", "Mär"); Persian month names are never cut.
+void localMonthName(const int month, const bool shortForm, char* out, const size_t size) {
+  const char* name = monthName(month);
+  size_t bytes = strlen(name);
+  if (shortForm && I18N.getLanguage() != Language::FA) {
+    auto* p = reinterpret_cast<const unsigned char*>(name);
+    for (int i = 0; i < 3 && *p; ++i) utf8NextCodepoint(&p);
+    bytes = static_cast<size_t>(reinterpret_cast<const char*>(p) - name);
+  }
+  snprintf(out, size, "%.*s", static_cast<int>(bytes), name);
+}
+const bool monthNamesRegistered = (translatedMonthName = &localMonthName, true);
+}  // namespace
+
 const char* weekdayName(const int weekday) {
   return weekday >= 0 && weekday <= 6 ? I18N.get(kWeekdayNames[weekday]) : "";
+}
+
+int drawBigTime(const GfxRenderer& renderer, const int top, const calmath::DateTime& time) {
+  drawTime(renderer, Digital, top, time);
+  return 8 + kLargeDigits.rows;
+}
+
+int compactTimeHeight() { return kMediumDigits.rows; }
+void drawCompactTime(const GfxRenderer& renderer, const int top, const calmath::DateTime& time) {
+  drawTime(renderer, Analog, top + 6, time);  // any face but Digital draws the middle size
 }
 
 bool now(calmath::DateTime& out) {
@@ -258,11 +288,14 @@ void drawApp(const GfxRenderer& renderer, const Options& options, const int top,
     drawTime(renderer, face, top, time);
   }
 
+  const calmath::Date first = options.gregorianDate ? time.date : calmath::toPersian(time.date);
   char line[96];
   snprintf(line, sizeof(line), tr(STR_CLOCK_DATE_FORMAT), weekdayName(calmath::weekday(time.date)),
-           static_cast<int>(time.date.day), monthName(time.date.month), static_cast<int>(time.date.year));
+           static_cast<int>(first.day),
+           options.gregorianDate ? monthName(first.month) : calmath::persianMonthName(first.month),
+           static_cast<int>(first.year));
   gameui::fittedText(renderer, {12, layout.dateY, width - 24, 34}, line);
-  if (options.persianDate) {
+  if (options.persianDate && options.gregorianDate) {
     persianDateText(time.date, line, sizeof(line));
     gameui::centredText(renderer, UI_10_FONT_ID, {0, layout.dateY + 34, width, 28}, line);
   }

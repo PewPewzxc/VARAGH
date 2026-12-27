@@ -57,4 +57,7 @@ class HighlightsHubActivity final : public Activity {
   UiApp app;
   std::atomic<bool> uiReady{false};
   SwipeRowActions swipeActions;
+  bool menuHeld = false;
+  void showCategoryMenu(int row);
+  void confirmDeleteCategory(int row);
 };

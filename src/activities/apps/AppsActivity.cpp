@@ -8,6 +8,7 @@
 #include <memory>
 
 #include "CheckersActivity.h"
+#include "CrossPointSettings.h"
 #include "ChessActivity.h"
 #include "ClockActivity.h"
 #include "GoActivity.h"
@@ -165,18 +166,6 @@ void drawClockIcon(const GfxRenderer& renderer, const int x, const int y) {
   gameui::digitText(renderer, digits, day, x + kIconSize / 2, y + 30 + (kIconSize - 30 - digits.rows) / 2, 4);
 }
 
-void drawSwitch(const GfxRenderer& renderer, const int x, const int y, const bool on) {
-  constexpr int width = 66;
-  constexpr int height = 36;
-  if (on) {
-    renderer.fillRoundedRect(x, y, width, height, height / 2, Color::Black);
-    gameui::disc(renderer, x + width - height / 2, y + height / 2, 13, false);
-  } else {
-    renderer.drawRoundedRect(x, y, width, height, 2, height / 2, true);
-    gameui::disc(renderer, x + height / 2, y + height / 2, 12, true);
-  }
-}
-
 // The names the app screens give themselves, in the order of AppId.
 constexpr const char* kActivityNames[] = {"Wordle", "Sudoku", "Chess", "Checkers", "Clock", "TicTacToe", "Go"};
 
@@ -317,21 +306,33 @@ gameui::Box AppsActivity::settingsButtonFor(const AppId app) const {
 
 void AppsActivity::changeClockSetting(const int row) {
   switch (row) {
-    case FaceRow:
+    case FaceRow: {
+      std::vector<std::string> faces = {tr(STR_CLOCK_FACE_DIGITAL), tr(STR_CLOCK_FACE_ANALOG)};
       // The face with Persian days needs the Persian date on.
-      do {
-        clockOptions.face = static_cast<uint8_t>((clockOptions.face + 1) % clockface::kFaceCount);
-      } while (clockOptions.face == clockface::PersianDays && !clockOptions.persianDate);
-      break;
+      if (clockOptions.persianDate) faces.emplace_back(tr(STR_CLOCK_FACE_PERSIAN));
+      optionPopup.show(StrId::STR_CLOCK_FACE, faces, clockOptions.shownFace(), [this](const int selected) {
+        clockOptions.face = static_cast<uint8_t>(selected);
+        clockface::saveOptions(clockOptions);
+      });
+      return;
+    }
     case PersianRow:
-      clockOptions.persianDate = !clockOptions.persianDate;
-      if (!clockOptions.persianDate && clockOptions.face == clockface::PersianDays) {
-        clockOptions.face = clockface::Digital;
-      }
-      break;
-    case WeekStartRow:
-      clockOptions.weekStart = static_cast<uint8_t>((clockOptions.weekStart + 1) % clockface::kWeekStartCount);
-      break;
+      optionPopup.show(StrId::STR_CALENDAR, {tr(STR_CAL_GREGORIAN), tr(STR_CAL_PERSIAN), tr(STR_CAL_BOTH)},
+                       SETTINGS.calendarType, [this](const int selected) {
+                         SETTINGS.calendarType = static_cast<uint8_t>(selected);
+                         SETTINGS.saveToFile();
+                         clockface::loadOptions(clockOptions);
+                       });
+      return;
+    case WeekStartRow: {
+      std::vector<std::string> days = {clockface::weekdayName(0), clockface::weekdayName(5),
+                                       clockface::weekdayName(6)};
+      optionPopup.show(StrId::STR_CLOCK_WEEK_START, days, clockOptions.weekStart, [this](const int selected) {
+        clockOptions.weekStart = static_cast<uint8_t>(selected);
+        clockface::saveOptions(clockOptions);
+      });
+      return;
+    }
     default:
       clockOptions.weekNumber = !clockOptions.weekNumber;
       break;
@@ -371,6 +372,7 @@ void AppsActivity::open(const AppId app) {
 }
 
 void AppsActivity::loop() {
+  if (optionPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
   if (TouchHeaderBackButton::wasTapped(mappedInput, renderer) ||
       mappedInput.wasReleased(MappedInputManager::Button::Back)) {
     if (mode != Mode::Tiles) {
@@ -516,7 +518,7 @@ void AppsActivity::drawManage() const {
     renderer.drawText(UI_12_FONT_ID, label.x, gameui::centredTextY(renderer, UI_12_FONT_ID, label), names[app], true,
                       EpdFontFamily::BOLD);
     if (hidden(app)) gameui::fade(renderer, label);
-    drawSwitch(renderer, row.x + row.w - 66 - 22, row.y + (row.h - 36) / 2, !hidden(app));
+    gameui::pillSwitch(renderer, row.x + row.w - 22, row.y + row.h / 2, !hidden(app));
     if (app == Clock) gameui::button(renderer, clockSettingsBox, tr(STR_SETTINGS_SHORT), false);
     if (app == Sudoku) gameui::button(renderer, sudokuSettingsBox, tr(STR_SETTINGS_SHORT), false);
   }
@@ -536,17 +538,22 @@ void AppsActivity::drawClockSettings() const {
   const int firstDay = clockOptions.weekStart == clockface::Saturday
                            ? 5
                            : (clockOptions.weekStart == clockface::Sunday ? 6 : 0);
-  const char* labels[kClockRowCount] = {tr(STR_CLOCK_FACE), tr(STR_CLOCK_PERSIAN_DATE), tr(STR_CLOCK_WEEK_START),
+  const char* labels[kClockRowCount] = {tr(STR_CLOCK_FACE), tr(STR_CALENDAR), tr(STR_CLOCK_WEEK_START),
                                         tr(STR_CLOCK_WEEK_NUMBER)};
-  const char* values[kClockRowCount] = {faces[clockOptions.shownFace()],
-                                        clockOptions.persianDate ? tr(STR_STATE_ON) : tr(STR_STATE_OFF),
-                                        clockface::weekdayName(firstDay),
-                                        clockOptions.weekNumber ? tr(STR_STATE_ON) : tr(STR_STATE_OFF)};
+  // nullptr = an on/off row, shown as a switch.
+  const char* calendars[] = {tr(STR_CAL_GREGORIAN), tr(STR_CAL_PERSIAN), tr(STR_CAL_BOTH)};
+  const char* values[kClockRowCount] = {faces[clockOptions.shownFace()], calendars[SETTINGS.calendarType % 3],
+                                        clockface::weekdayName(firstDay), nullptr};
+  const bool switches[kClockRowCount] = {false, false, false, clockOptions.weekNumber != 0};
   for (int row = 0; row < kClockRowCount; ++row) {
     const gameui::Box& box = clockRows[row];
     renderer.drawRoundedRect(box.x, box.y, box.w, box.h, 2, 12, true);
     renderer.drawText(UI_12_FONT_ID, box.x + 24, gameui::centredTextY(renderer, UI_12_FONT_ID, box), labels[row], true,
                       EpdFontFamily::BOLD);
+    if (values[row] == nullptr) {
+      gameui::pillSwitch(renderer, box.x + box.w - 24, box.y + box.h / 2, switches[row]);
+      continue;
+    }
     renderer.drawText(UI_10_FONT_ID, box.x + box.w - 24 - renderer.getTextWidth(UI_10_FONT_ID, values[row]),
                       gameui::centredTextY(renderer, UI_10_FONT_ID, box), values[row]);
   }
@@ -582,7 +589,7 @@ void AppsActivity::drawSudokuSettings() const {
     renderer.drawText(SMALL_FONT_ID, box.x + 24,
                       gameui::centredTextY(renderer, SMALL_FONT_ID, {box.x, box.y + 46, box.w, 28}),
                       renderer.truncatedText(SMALL_FONT_ID, descriptions[option], textWidth).c_str());
-    drawSwitch(renderer, box.x + box.w - 66 - 22, box.y + (box.h - 36) / 2, sudokuOptions.on[option]);
+    gameui::pillSwitch(renderer, box.x + box.w - 22, box.y + box.h / 2, sudokuOptions.on[option]);
     bottom = box.y + box.h;
   }
   int y = bottom + 14;
@@ -599,6 +606,7 @@ void AppsActivity::drawSudokuSettings() const {
 }
 
 void AppsActivity::render(RenderLock&&) {
+  if (optionPopup.processRender(renderer, mappedInput)) return;
   layout();
   renderer.clearScreen();
   const char* title = mode == Mode::ClockSettings    ? tr(STR_CLOCK_SETTINGS)

@@ -511,6 +511,7 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
   doc["language"] = (language < getLanguageCount()) ? LANGUAGE_CODES[language] : "EN";
   if (keyboardLayouts != 0) doc["keyboardLayouts"] = keyboardLayouts;
   doc["tiltPageTurnDirectionSchema"] = TILT_DIRECTION_SCHEMA_CURRENT;
+  doc["designRules"] = 1;
   doc["indexingMethodSchema"] = INDEXING_METHOD_SCHEMA_CURRENT;
   doc["clockDateHasBeenSynced"] = clockDateHasBeenSynced;
   doc["screenInverted"] = screenInverted;
@@ -762,6 +763,13 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
       homeButtonDoubleTapAction = HOME_BUTTON_TOGGLE_FRONTLIGHT;
       needsResave = true;
     }
+  }
+
+  // VARAGH design rules (2026-12): the Home key goes Home. Moved once for settings saved before that;
+  // Settings > Controls > Home Button can set it back to one step back.
+  if (doc["designRules"].isNull()) {
+    if (homeButtonTapAction == HOME_BUTTON_BACK_HOME) homeButtonTapAction = HOME_BUTTON_HOME;
+    needsResave = true;
   }
 
   if (doc["fileBrowserDisplay"].isNull()) {

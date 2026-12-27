@@ -7,6 +7,7 @@
 
 #include "activities/Activity.h"
 #include "components/OptionPopup.h"
+#include "components/SwipeRowActions.h"
 #include "util/ButtonNavigator.h"
 
 /**
@@ -48,4 +49,8 @@ class OpdsServerListActivity final : public Activity {
 
   int getItemCount() const;
   void handleSelection();
+  SwipeRowActions swipeActions;
+  bool isServerRow(int row) const;
+  void showServerMenu(int row);
+  void confirmDelete(int row);
 };

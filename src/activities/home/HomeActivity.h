@@ -61,6 +61,7 @@ class HomeActivity final : public Activity {
   bool minimalMenuOpen = false;
   bool minimalSuppressInitialFrontRelease = false;
   bool homeBookSwapLongPressHandled = false;
+  bool bookHoldHandled = false;
   bool quickActionsLongPowerHandled = false;
   int minimalMenuIndex = 0;
   int minimalHomeNavIndex = -1;
@@ -142,6 +143,8 @@ class HomeActivity final : public Activity {
   int getHighlightedBookIndex() const;
   int getVisibleRecentBookCount() const;
   bool canSwapHomeBook() const;
+  bool handleBookHold();
+  void openBookMenu(int index, bool ignoreInitialConfirmRelease);
   void showNextRecentBookOnHome();
   void updateHighlightedBookContext(bool allowChapterTitleRead = true);
   void loadRecentBooks(int maxBooks);

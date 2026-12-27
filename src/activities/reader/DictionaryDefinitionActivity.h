@@ -61,6 +61,11 @@ class DictionaryDefinitionActivity final : public Activity {
   // opens (a flashcard chosen before the word was looked up: the card needs the
   // meaning this popup has).
   void addToCategoryOnEnter(const uint16_t categoryId) { addToCategoryOnEnter_ = categoryId; }
+  // Where the looked-up words sit on the page behind: the box opens on the other side.
+  void setSelectionSpan(const int top, const int bottom) {
+    selectionTop_ = top;
+    selectionBottom_ = bottom;
+  }
   void onEnter() override;
   void onExit() override;
   void loop() override;
@@ -105,6 +110,11 @@ class DictionaryDefinitionActivity final : public Activity {
   int modalY_ = 0;
   int modalWidth_ = 0;
   int modalHeight_ = 0;
+  int selectionTop_ = -1;
+  int selectionBottom_ = -1;
+  // Tallest box allowed, and where a box of that height goes.
+  int modalMaxHeight() const;
+  int modalTopFor(int height) const;
   // Chained definitions may grow this frame but never shrink it. Keeping old
   // modal pixels covered avoids a reader-background redraw and the associated
   // reader/dictionary SD-font swap for ordinary lookup chaining.

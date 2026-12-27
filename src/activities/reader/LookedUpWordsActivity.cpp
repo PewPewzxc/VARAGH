@@ -213,7 +213,7 @@ void LookedUpWordsActivity::loop() {
 
   // Long press Confirm: open the delete confirmation at the hold threshold.
   if (mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
-      mappedInput.getHeldTime() >= Dictionary::LONG_PRESS_MS) {
+      mappedInput.getHeldTime() >= SETTINGS.getHoldMs()) {
     showDeleteConfirmation(true);
     return;
   }

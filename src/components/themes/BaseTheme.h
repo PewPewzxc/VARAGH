@@ -22,6 +22,8 @@ struct Rect {
   explicit Rect(int x = 0, int y = 0, int width = 0, int height = 0) : x(x), y(y), width(width), height(height) {}
 };
 
+#include "components/OptionSheet.h"
+
 struct TabInfo {
   const char* label;
   bool selected;
@@ -310,12 +312,8 @@ class BaseTheme {
   // renderer.waitRefreshComplete() and cleanupGrayscaleWithFrameBuffer() before anything else is drawn.
   virtual Rect drawPopup(const GfxRenderer& renderer, const char* message, bool preserveBackdrop = false,
                          bool async = false) const;
-  virtual void drawOptionPopup(const GfxRenderer& renderer, const char* title, const std::vector<std::string>& options,
-                               int selectedIndex, bool showConfirmationFooter = false,
-                               const char* cancelLabel = nullptr, const char* saveLabel = nullptr,
-                               bool saveFocused = false, int primaryOptionIndex = -1, const char* noteLabel = nullptr,
-                               const char* noteBody = nullptr, const std::vector<bool>& disabledOptions = {},
-                               int firstOptionIndex = -1) const;
+  virtual void drawOptionPopup(const GfxRenderer& renderer, const OptionSheet& sheet,
+                               const std::vector<std::string>& options, const OptionSheetState& state) const;
   virtual void fillPopupProgress(const GfxRenderer& renderer, const Rect& layout, const int progress) const;
   // title is borrowed and must stay alive for the call; pass nullptr or "" for none.
   virtual void drawReaderStatusBar(GfxRenderer& renderer, ReaderStatusBarPosition position,

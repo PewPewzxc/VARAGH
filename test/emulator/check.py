@@ -110,6 +110,13 @@ def run(reader, name, steps, bless):
     out.mkdir(parents=True)
     (out / "steps.txt").write_text("\n".join(steps) + "\n")
     shutil.copyfile(card(), out / "card.img")  # own copy: eink-qemu locks a card while it reads it
+    if reader == "x3":
+        # eink-qemu stretches key presses (60 ms asked was read as up to 460 ms by the reader's own
+        # clock), so a quick OK could count as a 450 ms hold. The test card asks for the 1 s hold.
+        (out / "crossink-settings.json").write_text('{"wordSelectHold": 3}')
+        put = sh(QEMU, "sd", "put", out / "card.img", out / "crossink-settings.json", "--to", "/.crosspoint")
+        if put.returncode:
+            return True, f"FAIL {reader}/{name}: card settings: {put.stderr.strip()[-200:]}"
     saved = os.environ.get("VARAGH_EMU_FIRMWARE")  # a saved firmware.bin, to test while another build runs
     firmware = [saved, "--partitions", REPO / "partitions.csv"] if saved else [REPO / ".pio/build" / build]
     r = sh(QEMU, "run", *firmware, "--machine", machine, *extra, "--sd", out / "card.img", "--sd-in-place",

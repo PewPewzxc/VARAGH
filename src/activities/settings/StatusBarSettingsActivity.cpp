@@ -381,6 +381,7 @@ void StatusBarSettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
         row.value = thicknessLabel(config.progressBarThickness);
       }
     }
+    row.picker = view != View::Root || i == 2;
     items.push_back(row);
   }
   fui::ListProps props;

@@ -93,16 +93,12 @@ void ControlsOptionsActivity::rebuildSettingsList() {
   sideButtonSettings.clear();
   controlCenterSettings.clear();
   tapsGesturesSettings.clear();
-  twoFingerSwipeSettings.clear();
-  edgeGestureSettings.clear();
 
   const auto allSettings = getSettingsList();
   settings = buildControlsSettingsParentList(allSettings);
   powerSettings = buildControlsPowerSettingsList(allSettings);
   homeButtonSettings = buildControlsHomeButtonSettingsList(allSettings);
   tapsGesturesSettings = buildControlsTapsGesturesSettingsList(allSettings);
-  twoFingerSwipeSettings = buildControlsTwoFingerSwipeSettingsList(allSettings);
-  edgeGestureSettings = buildControlsEdgeGestureSettingsList(allSettings);
   controlCenterSettings = buildControlsControlCenterSettingsList(allSettings);
 #if CROSSINK_APP_CAP_TOUCH
   if (!gpio.hasTouch()) {
@@ -134,12 +130,6 @@ void ControlsOptionsActivity::setCurrentSettings() {
     case SettingAction::ControlsTapsGestures:
       currentSettings = &tapsGesturesSettings;
       break;
-    case SettingAction::ControlsTwoFingerSwipe:
-      currentSettings = &twoFingerSwipeSettings;
-      break;
-    case SettingAction::ControlsEdgeGestures:
-      currentSettings = &edgeGestureSettings;
-      break;
     case SettingAction::ControlsControlCenter:
       currentSettings = &controlCenterSettings;
       break;
@@ -162,10 +152,6 @@ StrId ControlsOptionsActivity::activeSubmenuTitleId() const {
       return StrId::STR_SIDE_BUTTONS;
     case SettingAction::ControlsTapsGestures:
       return StrId::STR_TAPS_AND_GESTURES;
-    case SettingAction::ControlsTwoFingerSwipe:
-      return StrId::STR_TWO_FINGER_SWIPE;
-    case SettingAction::ControlsEdgeGestures:
-      return StrId::STR_EDGE_GESTURES;
     case SettingAction::ControlsControlCenter:
       return StrId::STR_CC_CONTROL_CENTER;
     default:
@@ -204,7 +190,7 @@ void ControlsOptionsActivity::moveSelection(bool forward) {
 }
 
 bool ControlsOptionsActivity::currentSettingUsesOptionMenu(const SettingInfo& setting) const {
-  return setting.type == SettingType::ENUM && setting.valuePtr != nullptr && settingEnumOptionCount(setting) > 2;
+  return setting.type == SettingType::ENUM && setting.valuePtr != nullptr && settingEnumOptionCount(setting) > 1;
 }
 
 void ControlsOptionsActivity::openEnumOptionPicker(const SettingInfo& setting) {
@@ -428,6 +414,7 @@ void ControlsOptionsActivity::buildOptionsScreen(UiApp::ScreenType& screen) {
     item.label = isSectionHeader ? uiListSectionHeaderLabel(values[i], sectionLabel)
                                  : (directionIcon ? "" : I18N.get(setting.nameId));
     item.icon = directionIcon;
+    if (!isSectionHeader && values[i].empty() && settingOpensScreen(setting)) values[i] = ">";
     if (!isSectionHeader && !values[i].empty()) item.value = values[i].c_str();
     item.isHeader = isSectionHeader;
     item.toggle = !isSectionHeader && setting.type == SettingType::TOGGLE;
@@ -436,6 +423,8 @@ void ControlsOptionsActivity::buildOptionsScreen(UiApp::ScreenType& screen) {
       item.value = nullptr;
     }
     item.actionValue = static_cast<int16_t>(i);
+    item.opens = item.value != nullptr && settingOpensScreen(setting);
+    item.picker = item.value != nullptr && settingPicksValue(setting);
     items.push_back(item);
   }
 

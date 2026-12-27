@@ -1,4 +1,7 @@
 #include "HomeActivity.h"
+#include "BookActions.h"
+#include "components/icons/varaghIcons.h"
+#include "components/DeskHome.h"
 
 #include <Bitmap.h>
 #include <Epub.h>
@@ -348,6 +351,62 @@ int findMenuActionIndex(const HomeMenuEntries& items, HomeMenuAction action) {
     }
   }
   return -1;
+}
+
+bool isDeskTheme() {
+  return static_cast<CrossPointSettings::UI_THEME>(SETTINGS.uiTheme) == CrossPointSettings::UI_THEME::DESK;
+}
+
+struct DeskTile {
+  HomeMenuAction action;
+  const char* label;
+  const freeink::Icon* icon;
+};
+
+// The tiles chosen in Display > Desk Tiles, without the ones that have nothing to open. Settings is
+// always reachable: it takes the last place if it was left out.
+std::vector<DeskTile> deskTiles(const HomeMenuEntries& available) {
+  std::vector<DeskTile> tiles;
+  bool hasSettings = false;
+  for (int slot = 0; slot < CrossPointSettings::DESK_TILE_SLOTS; ++slot) {
+    DeskTile tile{HomeMenuAction::Settings, nullptr, nullptr};
+    switch (SETTINGS.deskTile(slot)) {
+      case CrossPointSettings::DESK_FILES:
+        tile = {HomeMenuAction::BrowseFiles, tr(STR_DESK_FILES), &icon_v_folder_32};
+        break;
+      case CrossPointSettings::DESK_LIBRARY:
+        tile = {HomeMenuAction::Library, tr(STR_LIBRARY), &icon_v_library_32};
+        break;
+      case CrossPointSettings::DESK_HIGHLIGHTS:
+        tile = {HomeMenuAction::Bookmarks, tr(STR_HIGHLIGHTS_HUB), &icon_v_highlight_32};
+        break;
+      case CrossPointSettings::DESK_APPS:
+        tile = {HomeMenuAction::Apps, tr(STR_APPS), &icon_v_apps_32};
+        break;
+      case CrossPointSettings::DESK_TRANSFER:
+        tile = {HomeMenuAction::FileTransfer, tr(STR_DESK_TRANSFER), &icon_v_transfer_32};
+        break;
+      case CrossPointSettings::DESK_SETTINGS:
+        tile = {HomeMenuAction::Settings, tr(STR_SETTINGS_TITLE), &icon_v_gear_32};
+        break;
+      case CrossPointSettings::DESK_STATS:
+        tile = {HomeMenuAction::ReadingStats, tr(STR_DESK_STATS), &icon_v_stats_32};
+        break;
+      case CrossPointSettings::DESK_OPDS:
+        tile = {HomeMenuAction::OpdsBrowser, "OPDS", &icon_v_radio_tower_32};
+        break;
+      default:
+        continue;
+    }
+    if (findMenuActionIndex(available, tile.action) < 0) continue;
+    hasSettings = hasSettings || tile.action == HomeMenuAction::Settings;
+    tiles.push_back(tile);
+  }
+  if (!hasSettings) {
+    if (tiles.size() == CrossPointSettings::DESK_TILE_SLOTS) tiles.pop_back();
+    tiles.push_back({HomeMenuAction::Settings, tr(STR_SETTINGS_TITLE), &icon_v_gear_32});
+  }
+  return tiles;
 }
 
 bool isMinimalTheme() {
@@ -1038,6 +1097,18 @@ void HomeActivity::onEnter() {
     }
   }
 
+  if (isDeskTheme()) {
+    selectorIndex = 0;
+    if (initialMenuItem != HomeMenuItem::NONE) {
+      const auto tiles = deskTiles(buildHomeMenuItems(hasOpdsServers, hasReadingStats, hasBookmarks, hasClippings));
+      for (int i = 0; i < static_cast<int>(tiles.size()); ++i) {
+        if (tiles[i].action == homeActionForInitialMenuItem(initialMenuItem)) {
+          selectorIndex = (recentBooks.empty() ? 0 : 1) + i;
+        }
+      }
+    }
+  }
+
   if (isCarouselTheme && hasValidCarouselDiskCache(recentBooks, renderer, getHighlightedBookIndex())) {
     preRenderCarouselFrames();
   }
@@ -1554,6 +1625,64 @@ RequestUpdateResult HomeActivity::requestUpdateAndWait() {
   return Activity::requestUpdateAndWait();
 }
 
+// Holding a book (finger, or OK with the book selected) opens its menu, as in Files and Library.
+bool HomeActivity::handleBookHold() {
+  if (recentBooks.empty() || minimalMenuOpen) return false;
+  if (bookHoldHandled) {
+    if (!mappedInput.isPressed(MappedInputManager::Button::Confirm)) bookHoldHandled = false;
+    return true;
+  }
+
+  const int bookCount = getVisibleRecentBookCount();
+  int held = -1;
+  if (coverGridUi) {
+#if CROSSINK_APP_CAP_TOUCH
+    int x = 0;
+    int y = 0;
+    if (mappedInput.isScreenTouchLongPress(x, y, SETTINGS.getHoldMs())) {
+      const auto* target = coverGridUi->app.interactionAt(static_cast<int16_t>(x), static_cast<int16_t>(y));
+      if (target && target->value >= 0 && target->value < bookCount) {
+        mappedInput.suppressCurrentTouchContact();
+        openBookMenu(target->value, false);
+        return true;
+      }
+    }
+#endif
+  } else if (mappedInput.wasCoverHeld(held)) {
+    openBookMenu(std::clamp(held, 0, static_cast<int>(recentBooks.size()) - 1), false);
+    return true;
+  }
+
+  // The Minimal look has no selected book for the buttons to hold.
+  if (!usesMinimalHomeInteraction() && selectorIndex >= 0 && selectorIndex < bookCount &&
+      mappedInput.isPressed(MappedInputManager::Button::Confirm) && mappedInput.getHeldTime() >= SETTINGS.getHoldMs()) {
+    bookHoldHandled = true;
+    openBookMenu(selectorIndex, true);
+    return true;
+  }
+  return false;
+}
+
+void HomeActivity::openBookMenu(const int index, const bool ignoreInitialConfirmRelease) {
+  if (index < 0 || index >= static_cast<int>(recentBooks.size())) return;
+  BookActions::MenuHost host{renderer, mappedInput,
+                             [this](std::unique_ptr<Activity>&& child, ActivityResultHandler handler) {
+                               startActivityForResult(
+                                   std::move(child), [this, handler = std::move(handler)](const ActivityResult& result) {
+                                     {
+                                       RenderLock lock;
+                                       handler(result);
+                                     }
+                                     bookHoldHandled = false;
+                                     invalidateCoverCache();
+                                     requestUpdate();
+                                   });
+                             },
+                             // A book changed: Home is built again from the card.
+                             [] { activityManager.goHome(); }};
+  BookActions::showMenu(host, recentBooks[index], /*includeRemoveFromRecents=*/true, ignoreInitialConfirmRelease);
+}
+
 void HomeActivity::loop() {
   if (quickActionsLongPowerHandled) {
     if (!mappedInput.isPressed(MappedInputManager::Button::Power)) {
@@ -1572,7 +1701,10 @@ void HomeActivity::loop() {
 
   if (quickActionsPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
 
-  if (liveClockTicker.due() && SETTINGS.shouldShowClockOutsideReader() && !quickActionsPopup.isActive()) {
+  if (handleBookHold()) return;
+
+  if (liveClockTicker.due(isDeskTheme()) && (SETTINGS.shouldShowClockOutsideReader() || isDeskTheme()) &&
+      !quickActionsPopup.isActive()) {
     requestUpdate();  // a fast refresh only moves the clock pixels that changed
   }
 
@@ -1945,13 +2077,13 @@ void HomeActivity::loop() {
   };
 
   if (homeBookSwapLongPressHandled) {
-    if (!mappedInput.isPressed(MappedInputManager::Button::Confirm)) {
+    if (!mappedInput.isPressed(MappedInputManager::Button::Back)) {
       homeBookSwapLongPressHandled = false;
     }
     return;
   }
 
-  if (!isCarousel && canSwapHomeBook() && mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
+  if (!isCarousel && canSwapHomeBook() && mappedInput.isPressed(MappedInputManager::Button::Back) &&
       mappedInput.getHeldTime() >= HOME_BOOK_SWAP_LONG_PRESS_MS) {
     homeBookSwapLongPressHandled = true;
     showNextRecentBookOnHome();
@@ -1961,6 +2093,43 @@ void HomeActivity::loop() {
   if (static_cast<CrossPointSettings::UI_THEME>(SETTINGS.uiTheme) == CrossPointSettings::UI_THEME::LYRA &&
       mappedInput.hasTouch() && canSwapHomeBook() && mappedInput.wasSwipe() == MappedInputManager::SwipeDir::Left) {
     showNextRecentBookOnHome();
+    return;
+  }
+
+  if (isDeskTheme()) {
+    const auto tiles = deskTiles(buildHomeMenuItems(hasOpdsServers, hasReadingStats, hasBookmarks, hasClippings));
+    const int bookSlot = recentBooks.empty() ? 0 : 1;
+    const int total = bookSlot + static_cast<int>(tiles.size());
+    int touched = -1;
+    if (mappedInput.wasItemTapped(touched) && touched >= 0 && touched < static_cast<int>(tiles.size())) {
+      selectorIndex = bookSlot + touched;
+      activateHomeMenuAction(tiles[touched].action);
+      return;
+    }
+    if (bookSlot && mappedInput.wasCoverTapped(touched)) {
+      onSelectBook(recentBooks[0].path);
+      return;
+    }
+    if (mappedInput.hasTouch() && canSwapHomeBook() && mappedInput.wasSwipe() == MappedInputManager::SwipeDir::Left) {
+      showNextRecentBookOnHome();
+      return;
+    }
+    // Left and Right walk through everything; Up and Down jump a row of tiles.
+    const auto move = [this, total](const int step) {
+      selectorIndex = (selectorIndex + step % total + total) % total;
+      requestUpdate();
+    };
+    buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Left}, [&] { move(-1); });
+    buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Right}, [&] { move(1); });
+    buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Up}, [&] { move(-3); });
+    buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Down}, [&] { move(3); });
+    if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+      if (selectorIndex < bookSlot) {
+        onSelectBook(recentBooks[0].path);
+      } else if (selectorIndex - bookSlot < static_cast<int>(tiles.size())) {
+        activateHomeMenuAction(tiles[selectorIndex - bookSlot].action);
+      }
+    }
     return;
   }
 
@@ -2237,6 +2406,31 @@ void HomeActivity::render(RenderLock&&) {
     }
   }
 
+  if (isDeskTheme()) {
+    renderer.clearScreen();
+    GUI.drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.homeTopPadding}, nullptr);
+    deskhome::Model model;
+    if (!recentBooks.empty()) {
+      model.book = &recentBooks[0];
+      model.coverPath = recentBooks[0].coverBmpPath.empty()
+                            ? std::string{}
+                            : UITheme::getCoverThumbPath(recentBooks[0].coverBmpPath, metrics.homeCoverHeight);
+      model.percent = currentBookProgressPercent;
+    }
+    for (const auto& tile :
+         deskTiles(buildHomeMenuItems(hasOpdsServers, hasReadingStats, hasBookmarks, hasClippings))) {
+      model.tiles.push_back({tile.label, tile.icon});
+    }
+    // The frame is only for buttons; a finger needs no cursor.
+    model.selected = freeink::ui::focusRowsVisible() ? selectorIndex + (model.book ? 0 : 1) : -1;
+    deskhome::draw(renderer, model, metrics.topPadding + 36, pageHeight - metrics.buttonHintsHeight - 16);
+    const auto labels = mappedInput.mapLabels("", tr(STR_SELECT), tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT));
+    GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+    firstRenderDone = true;
+    displayHomeBuffer();
+    return;
+  }
+
   if (coverGridUi) {
     renderer.clearScreen();
     coverGridUi->setSelection(selectorIndex);
@@ -2281,7 +2475,7 @@ void HomeActivity::render(RenderLock&&) {
       const auto menuItems = buildMinimalMenuItems(hasOpdsServers, hasReadingStats, hasBookmarks, hasClippings);
       GUI.drawButtonMenu(
           renderer, Rect{0, metrics.homeTopPadding, pageWidth, pageHeight - metrics.homeTopPadding},
-          static_cast<int>(menuItems.size()), minimalMenuIndex,
+          static_cast<int>(menuItems.size()), freeink::ui::focusRowsVisible() ? minimalMenuIndex : -1,
           [&menuItems](int index) { return menuItems[index].label; },
           [&menuItems](int index) { return menuItems[index].icon; });
       if (showMinimalHomeButtonHints(mappedInput)) {
@@ -2419,7 +2613,12 @@ void HomeActivity::render(RenderLock&&) {
   coverRectH = homeCoverTileHeight;
 
   GUI.drawRecentBookCover(renderer, Rect{0, metrics.homeTopPadding, pageWidth, homeCoverTileHeight}, recentBooks,
-                          selectorIndex, coverRendered, coverBufferStored, bufferRestored,
+                          // The carousel needs the index to choose the centre book.
+                          freeink::ui::focusRowsVisible() || static_cast<CrossPointSettings::UI_THEME>(SETTINGS.uiTheme) ==
+                                                                 CrossPointSettings::UI_THEME::LYRA_CAROUSEL
+                              ? selectorIndex
+                              : -1,
+                          coverRendered, coverBufferStored, bufferRestored,
                           std::bind(&HomeActivity::storeCoverBuffer, this),
                           hasAnyBookStats(currentBookStats) ? &currentBookStats : nullptr, currentBookProgressPercent);
 
@@ -2429,7 +2628,7 @@ void HomeActivity::render(RenderLock&&) {
 
   const bool isCarouselTheme =
       static_cast<CrossPointSettings::UI_THEME>(SETTINGS.uiTheme) == CrossPointSettings::UI_THEME::LYRA_CAROUSEL;
-  const int menuSelectedIndex = isCarouselTheme && mappedInput.hasTouchHardware()
+  const int menuSelectedIndex = !freeink::ui::focusRowsVisible()
                                     ? -1
                                     : selectorIndex - getHomeMenuSelectionOffset(recentBooks);
   GUI.drawButtonMenu(

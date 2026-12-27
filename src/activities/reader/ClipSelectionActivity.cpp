@@ -21,7 +21,6 @@
 namespace {
 
 constexpr int CLIP_SELECTION_FALLBACK_FONT_ID = UI_12_FONT_ID;
-constexpr unsigned long TOUCH_CLIP_HOLD_MS = 500;
 
 bool hasEmSpace(const char* text) { return text[0] == '\xe2' && text[1] == '\x80' && text[2] == '\x83'; }
 
@@ -317,7 +316,7 @@ void ClipSelectionActivity::loop() {
       confirmSelection();
       return;
     }
-  } else if (mappedInput.isScreenTouchLongPress(touchX, touchY, TOUCH_CLIP_HOLD_MS) &&
+  } else if (mappedInput.isScreenTouchLongPress(touchX, touchY, SETTINGS.getHoldMs()) &&
              selectWordAtPoint(touchX, touchY)) {
     if (startMarkIdx == -1) startMarkIdx = cursorIdx;
     touchDragSelecting = true;

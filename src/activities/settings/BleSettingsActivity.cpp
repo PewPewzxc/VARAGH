@@ -9,6 +9,7 @@
 
 #include "CrossPointSettings.h"
 #include "MappedInputManager.h"
+#include "activities/util/ConfirmationActivity.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
 #include "components/UIThemeTokens.h"
@@ -28,7 +29,6 @@ constexpr StrId MAP_LABELS[] = {StrId::STR_NEXT_PAGE,       StrId::STR_PREV_PAGE
                                 StrId::STR_BT_READER_MENU};
 static_assert(std::size(MAP_ACTIONS) == std::size(MAP_LABELS));
 constexpr uint32_t SCAN_MS = 15000;
-constexpr unsigned long CLEAR_HOLD_MS = 700;
 }  // namespace
 
 BleSettingsActivity::BleSettingsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
@@ -56,8 +56,9 @@ void BleSettingsActivity::loop() {
   }
   // Holding Confirm on a mapping row clears it (touch: a long press on the row).
   if (view == View::Mapping && mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
-      mappedInput.getHeldTime() >= CLEAR_HOLD_MS && learnAction == bleturner::Action::None && learnNote == nullptr) {
-    clearMapping(selectedIndex);
+      mappedInput.getHeldTime() >= SETTINGS.getHoldMs() && learnAction == bleturner::Action::None && learnNote == nullptr) {
+    confirmClearMapping(selectedIndex);
+    return;
   }
   if (uiReady) {
     const auto snapshot = touchSnapshotFrom(mappedInput);
@@ -68,7 +69,7 @@ void BleSettingsActivity::loop() {
     }
   }
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) &&
-      mappedInput.getHeldTime() < CLEAR_HOLD_MS) {
+      mappedInput.getHeldTime() < SETTINGS.getHoldMs()) {
     activate(selectedIndex);
     return;
   }
@@ -244,7 +245,7 @@ void BleSettingsActivity::onRowEvent(const fui::ActionEvent& event, void* user) 
   self->selectedIndex = event.value;
   self->app.clearTapFlash();
   if (event.longPress) {
-    if (self->view == View::Mapping) self->clearMapping(event.value);
+    if (self->view == View::Mapping) self->confirmClearMapping(event.value);
     return;
   }
   self->activate(event.value);
@@ -377,6 +378,16 @@ void BleSettingsActivity::keepLearned(const bool hold) {
   learnSinceMs = millis();
   learnAction = bleturner::Action::None;
   learnNote = tr(STR_BT_MAPPING_SAVED);
+}
+
+void BleSettingsActivity::confirmClearMapping(const int index) {
+  if (index < 0 || index >= static_cast<int>(std::size(MAP_ACTIONS)) || learnAction != bleturner::Action::None) return;
+  startActivityForResult(
+      std::make_unique<ConfirmationActivity>(renderer, mappedInput, tr(STR_CLEAR_BUTTON), rows[index].label, true),
+      [this, index](const ActivityResult& result) {
+        if (!result.isCancelled) clearMapping(index);
+        requestUpdate();
+      });
 }
 
 void BleSettingsActivity::clearMapping(const int index) {

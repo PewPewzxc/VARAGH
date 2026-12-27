@@ -13,6 +13,7 @@
 #include "SettingsList.h"
 #include "SilentRestart.h"
 #include "activities/settings/FontSelectionActivity.h"
+#include "activities/settings/SettingsActivity.h"
 #include "activities/settings/StatusBarSettingsActivity.h"
 #if CROSSINK_SCALABLE_FONTS
 #include "activities/settings/TtfRenderOptionsActivity.h"
@@ -289,7 +290,7 @@ void ReaderOptionsActivity::moveSelection(bool forward) {
 
 bool ReaderOptionsActivity::currentSettingUsesOptionMenu(const SettingInfo& setting) const {
   return setting.nameId != StrId::STR_FONT_FAMILY && setting.type == SettingType::ENUM &&
-         settingEnumOptionCount(setting) > 2 &&
+         settingEnumOptionCount(setting) > 1 &&
          (setting.valuePtr != nullptr || (setting.valueGetter && setting.valueSetter));
 }
 
@@ -531,13 +532,18 @@ void ReaderOptionsActivity::toggleCurrentSetting() {
       openScreenMarginPicker(setting);
       return;
     }
-    const int8_t cur = SETTINGS.*(setting.valuePtr);
-    if (cur + setting.valueRange.step > setting.valueRange.max) {
-      SETTINGS.*(setting.valuePtr) = setting.valueRange.min;
-    } else {
-      SETTINGS.*(setting.valuePtr) = cur + setting.valueRange.step;
-    }
-    settingsDirty = true;
+    const auto range = setting.valueRange;
+    const auto valuePtr = setting.valuePtr;
+    if (range.step == 0) return;
+    std::vector<std::string> options;
+    for (int value = range.min; value <= range.max; value += range.step) options.push_back(std::to_string(value));
+    optionPopup.show(setting.nameId, options, (SETTINGS.*valuePtr - range.min) / range.step,
+                     [this, valuePtr, range](const int selected) {
+                       SETTINGS.*valuePtr = static_cast<uint8_t>(range.min + selected * range.step);
+                       persistReaderSettings();
+                       requestUpdate();
+                     });
+    requestUpdate();
   } else if (setting.type == SettingType::ACTION) {
     if (setting.action == SettingAction::DownloadFonts) {
       if (settingsDirty) {
@@ -782,6 +788,7 @@ void ReaderOptionsActivity::buildOptionsScreen(UiApp::ScreenType& screen) {
     fui::ListItem item;
     item.label =
         isSectionHeader ? uiListSectionHeaderLabel(values[i], I18N.get(setting.nameId)) : I18N.get(setting.nameId);
+    if (!isSectionHeader && values[i].empty() && settingOpensScreen(setting)) values[i] = ">";
     if (!isSectionHeader && !values[i].empty()) item.value = values[i].c_str();
     item.isHeader = isSectionHeader;
     item.toggle = !isSectionHeader && setting.type == SettingType::TOGGLE;
@@ -790,6 +797,8 @@ void ReaderOptionsActivity::buildOptionsScreen(UiApp::ScreenType& screen) {
       item.value = nullptr;
     }
     item.actionValue = static_cast<int16_t>(i);
+    item.opens = item.value != nullptr && settingOpensScreen(setting);
+    item.picker = item.value != nullptr && settingPicksValue(setting);
     items.push_back(item);
   }
 

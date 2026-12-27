@@ -15,7 +15,7 @@ ConfirmationActivity::ConfirmationActivity(GfxRenderer& renderer, MappedInputMan
       autoCancelMs(autoCancelMs) {
   popupTitle.reserve(heading.size() + body.size() + 1);
   popupTitle = heading;
-  if (!heading.empty() && !body.empty()) {
+  if (!heading.empty() && !body.empty() && heading.back() != ' ') {
     popupTitle += ' ';
   }
   popupTitle += body;

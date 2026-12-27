@@ -1,0 +1,7 @@
+# Long-press a word high, middle and low on the page, tap Look Up: the dictionary box must never cover the word
+@browse wait-screen wait:2 @row2 wait-log:reader\senter wait:8
+touch:100,181:900 wait-screen wait:2 touch:70,108 wait:6 shot:y181 swipe:2,500,240,500 wait:4
+touch:300,289:900 wait-screen wait:2 touch:70,216 wait:6 shot:y289 swipe:2,500,240,500 wait:4
+touch:190,469:900 wait-screen wait:2 touch:70,396 wait:6 shot:y469 swipe:2,500,240,500 wait:4
+touch:190,577:900 wait-screen wait:2 touch:70,504 wait:6 shot:y577 swipe:2,500,240,500 wait:4
+touch:200,685:900 wait-screen wait:2 touch:70,612 wait:6 shot:y685 swipe:2,500,240,500 wait:4

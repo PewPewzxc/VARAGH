@@ -290,6 +290,7 @@ void TtfRenderOptionsActivity::buildOptionsScreen(UiApp::ScreenType& screen) {
     item.toggle = rows_[i] == Row::StemDarkening;
     item.toggleChecked = profile_.stemDarkening;
     if (item.toggle) item.value = nullptr;
+    item.picker = item.value != nullptr && rows_[i] != Row::Reset;
     item.actionValue = static_cast<int16_t>(i);
     items.push_back(item);
   }

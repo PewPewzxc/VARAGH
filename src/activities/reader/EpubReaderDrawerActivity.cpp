@@ -1062,6 +1062,7 @@ void EpubReaderDrawerActivity::buildRootRows(UiApp::ScreenType& screen) {
     props.action = ACTION_ROW;
     props.valueId = static_cast<int16_t>(top + i);
     props.drawChevron = rowShowsNavigationCaret(row);
+    props.drawPicker = !props.drawChevron && props.value != nullptr;
     props.labelText = screen.theme().bodyText;
     props.valueText = screen.theme().smallText;
     if (buttonDevice) props.minTouchSize = rowHeight;
@@ -1098,6 +1099,7 @@ void EpubReaderDrawerActivity::buildSimplePane(UiApp::ScreenType& screen) {
     props.action = ACTION_ROW;
     props.valueId = static_cast<int16_t>(i);
     props.drawChevron = rowShowsNavigationCaret(rows[i]);
+    props.drawPicker = !props.drawChevron && props.value != nullptr;
     props.labelText = screen.theme().bodyText;
     props.valueText = screen.theme().smallText;
     if (buttonDevice) props.minTouchSize = rowHeight;
@@ -1515,6 +1517,7 @@ void EpubReaderDrawerActivity::buildTtfRenderingPane(UiApp::ScreenType& screen) 
     itemWindow[static_cast<size_t>(i)].toggle = rowIsToggle(row);
     itemWindow[static_cast<size_t>(i)].toggleChecked = rowToggleValue(row);
     if (itemWindow[static_cast<size_t>(i)].toggle) itemWindow[static_cast<size_t>(i)].value = nullptr;
+    itemWindow[static_cast<size_t>(i)].picker = itemWindow[static_cast<size_t>(i)].value != nullptr;
   }
   props.items = itemWindow.data();
   props.count = static_cast<uint16_t>(std::max(0, drawCount));
@@ -1705,12 +1708,8 @@ void EpubReaderDrawerActivity::activateRow(const RowId row) {
     case RowId::Alignment:
     case RowId::Images:
     case RowId::RenderMode:
-      showEnumOptions(row);
-      return;
     case RowId::IndexingMethod:
-      draft.indexingMethod = static_cast<uint8_t>((draft.indexingMethod + 1) % CrossPointSettings::INDEXING_METHOD_COUNT);
-      markSettingChanged(ReaderSettingsChangeMask::Relayout);
-      requestUpdate();
+      showEnumOptions(row);
       return;
     case RowId::Spacing:
       openPane(ReaderDrawerPane::Spacing);
@@ -1719,10 +1718,10 @@ void EpubReaderDrawerActivity::activateRow(const RowId row) {
       openPane(ReaderDrawerPane::Margins);
       return;
     case RowId::SelectChapter:
-      closeAndReturn(false, EpubReaderMenuAction::SELECT_CHAPTER, !mappedInput.hasTouchHardware());
+      closeAndReturn(false, EpubReaderMenuAction::SELECT_CHAPTER, true);
       return;
     case RowId::FindInBook:
-      closeAndReturn(false, EpubReaderMenuAction::FIND_IN_BOOK, !mappedInput.hasTouchHardware());
+      closeAndReturn(false, EpubReaderMenuAction::FIND_IN_BOOK, true);
       return;
     case RowId::GoToPercent:
       openPane(ReaderDrawerPane::Percent);
@@ -1854,7 +1853,9 @@ void EpubReaderDrawerActivity::activateRow(const RowId row) {
     default:
       return;
   }
-  closeAndReturn(false, action, !mappedInput.hasTouchHardware());
+  const bool opensScreen = action == EpubReaderMenuAction::LOOKUP_HISTORY ||
+                           action == EpubReaderMenuAction::VIEW_CLIPPINGS || action == EpubReaderMenuAction::DISPLAY_QR;
+  closeAndReturn(false, action, opensScreen || !mappedInput.hasTouchHardware());
 }
 
 void EpubReaderDrawerActivity::toggleSetting(const RowId row) {
@@ -1955,6 +1956,12 @@ void EpubReaderDrawerActivity::showEnumOptions(const RowId row) {
       labels = {tr(STR_RENDER_MODE_CROSSINK_DEFAULT), tr(STR_RENDER_MODE_BALANCED), tr(STR_RENDER_MODE_LIGHT)};
       raw = {0, 1, 2};
       currentRaw = draft.epubRenderMode;
+      break;
+    case RowId::IndexingMethod:
+      title = StrId::STR_INDEXING_METHOD;
+      labels = {tr(STR_INDEXING_INCREMENTAL), tr(STR_INDEXING_FULL_SECTION), tr(STR_INDEXING_AUTOMATIC)};
+      raw = {0, 1, 2};
+      currentRaw = draft.indexingMethod;
       break;
     case RowId::DictionaryFontFamily: {
       title = StrId::STR_FONT_FAMILY;
@@ -2078,6 +2085,10 @@ void EpubReaderDrawerActivity::selectEnumOption(const int index) {
       break;
     case RowId::RenderMode:
       draft.epubRenderMode = value;
+      markSettingChanged(ReaderSettingsChangeMask::Relayout);
+      break;
+    case RowId::IndexingMethod:
+      draft.indexingMethod = value;
       markSettingChanged(ReaderSettingsChangeMask::Relayout);
       break;
     case RowId::DictionaryFontFamily:

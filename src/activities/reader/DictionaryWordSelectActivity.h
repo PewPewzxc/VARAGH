@@ -187,6 +187,16 @@ class DictionaryWordSelectActivity final : public Activity {
   int suspendedSelectionX_ = -1;
   int suspendedSelectionY_ = -1;
 
+  // The words being looked up, one box per line: they stay marked on the page behind
+  // the dictionary box, which is placed away from them.
+  struct SelectionMark {
+    int16_t left, top, right;
+  };
+  static constexpr int kMaxSelectionMarks = 8;
+  SelectionMark selectionMarks_[kMaxSelectionMarks]{};
+  uint8_t selectionMarkCount_ = 0;
+  void rememberSelection();
+
   bool skipLoopDelay() override { return controller.skipLoopDelay(); }
 
   // Force the next render() to take the full-repaint path. Used after the lookup controller

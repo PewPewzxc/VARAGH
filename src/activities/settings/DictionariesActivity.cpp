@@ -1,5 +1,7 @@
 #include "DictionariesActivity.h"
 
+#include "components/UIScale.h"
+
 #include <HalPowerManager.h>
 #include <I18n.h>
 
@@ -19,7 +21,6 @@ constexpr int kSide = 20;
 constexpr int kChipHeight = 40;
 constexpr int kChipGap = 10;
 constexpr int kRowHeight = 58;
-constexpr unsigned long kRemoveHoldMs = 800;
 
 // Keep Wi-Fi on next to a book only where the memory allows it (as before).
 constexpr bool kWifiRowShown = HalPowerManager::LOW_POWER_FREQ >= 80;
@@ -208,6 +209,7 @@ void DictionariesActivity::openAddLanguage() {
     }
     requestUpdate();
   });
+  popup.setActions();
   requestUpdate();
 }
 
@@ -219,6 +221,17 @@ void DictionariesActivity::removeLanguage(const int index) {
   SETTINGS.saveToFile();
   selected = 0;
   requestUpdate();
+}
+
+void DictionariesActivity::confirmRemoveLanguage(const int index) {
+  const auto chosen = chosenLanguages();
+  if (chosen.size() <= 1 || index >= static_cast<int>(chosen.size())) return;
+  startActivityForResult(std::make_unique<ConfirmationActivity>(renderer, mappedInput, tr(STR_CLEAR_BUTTON),
+                                                                onlinedict::nativeName(chosen[index]), true),
+                         [this, index](const ActivityResult& result) {
+                           if (!result.isCancelled) removeLanguage(index);
+                           requestUpdate();
+                         });
 }
 
 void DictionariesActivity::toggleWifi() {
@@ -279,13 +292,13 @@ void DictionariesActivity::loop() {
   int x = 0;
   int y = 0;
   // Hold a language to remove it.
-  if (mappedInput.isScreenTouchLongPress(x, y, kRemoveHoldMs)) {
+  if (mappedInput.isScreenTouchLongPress(x, y, SETTINGS.getHoldMs())) {
     if (!longPressHandled) {
       for (int i = 0; i < languages; ++i) {
         if (!chipBoxes[i].contains(x, y)) continue;
         longPressHandled = true;
         mappedInput.suppressCurrentTouchContact();
-        removeLanguage(i);
+        confirmRemoveLanguage(i);
         return;
       }
     }
@@ -333,12 +346,18 @@ void DictionariesActivity::render(RenderLock&&) {
   }
 
   const auto drawRow = [&](const gameui::Box& box, const char* label, const char* value) {
-    const int textY = box.y + (box.h - renderer.getLineHeight(UI_12_FONT_ID)) / 2;
-    renderer.drawText(UI_12_FONT_ID, kSide + 8, textY, label);
-    const int labelW = renderer.getTextWidth(UI_12_FONT_ID, label);
+    const int textY = box.y + (box.h - renderer.getLineHeight(uiScaleSpec().bodyFontId)) / 2;
+    renderer.drawText(uiScaleSpec().bodyFontId, kSide + 8, textY, label);
+    const int labelW = renderer.getTextWidth(uiScaleSpec().bodyFontId, label);
     const int chevronX = width - kSide - 8;
-    renderer.drawLine(chevronX - 6, box.y + box.h / 2 - 7, chevronX, box.y + box.h / 2, 2, true);
-    renderer.drawLine(chevronX, box.y + box.h / 2, chevronX - 6, box.y + box.h / 2 + 7, 2, true);
+    // Up/down: these rows pick a value (the same mark as the shared lists).
+    // 10 px wide, so a long value keeps the room it had beside the old arrow.
+    const int markX = chevronX - 5;
+    const int cy = box.y + box.h / 2;
+    renderer.drawLine(markX - 5, cy - 3, markX, cy - 8, 2, true);
+    renderer.drawLine(markX, cy - 8, markX + 5, cy - 3, 2, true);
+    renderer.drawLine(markX - 5, cy + 3, markX, cy + 8, 2, true);
+    renderer.drawLine(markX, cy + 8, markX + 5, cy + 3, 2, true);
     const std::string shown =
         renderer.truncatedText(UI_10_FONT_ID, value, chevronX - 18 - (kSide + 8 + labelW + 16));
     const int valueW = renderer.getTextWidth(UI_10_FONT_ID, shown.c_str());
@@ -369,14 +388,10 @@ void DictionariesActivity::render(RenderLock&&) {
   if (kWifiRowShown) {
     const gameui::Box& box = rowBoxes[KeepWifi];
     renderer.drawText(SMALL_FONT_ID, kSide + 8, box.y - 26, tr(STR_DICT_SECTION_ONLINE), true, EpdFontFamily::BOLD);
-    renderer.drawText(UI_12_FONT_ID, kSide + 8, box.y + (box.h - renderer.getLineHeight(UI_12_FONT_ID)) / 2,
+    renderer.drawText(uiScaleSpec().bodyFontId, kSide + 8, box.y + (box.h - renderer.getLineHeight(uiScaleSpec().bodyFontId)) / 2,
                       tr(STR_KEEP_WIFI_IN_BOOKS));
-    // A switch like the other settings: knob right and filled when on.
-    const bool on = SETTINGS.onlineDictWifiAlwaysOn != 0;
-    const int sx = width - kSide - 8 - 40;
-    const int sy = box.y + box.h / 2 - 10;
-    renderer.drawRect(sx, sy, 40, 20, 2, true);
-    renderer.fillRect(on ? sx + 22 : sx + 3, sy + 3, 15, 14, true);
+    // The same switch as every other screen.
+    gameui::pillSwitch(renderer, width - kSide - 8, box.y + box.h / 2, SETTINGS.onlineDictWifiAlwaysOn != 0);
   }
 
   int y = hintY;

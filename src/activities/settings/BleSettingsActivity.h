@@ -60,6 +60,7 @@ class BleSettingsActivity final : public Activity {
   void stepLearning();
   void keepLearned(bool hold);
   void clearMapping(int index);
+  void confirmClearMapping(int index);
 
   static void listScreen(UiApp::ScreenType& screen, void* user);
   static void onRowEvent(const freeink::ui::ActionEvent& event, void* user);

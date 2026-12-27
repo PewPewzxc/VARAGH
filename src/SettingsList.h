@@ -589,7 +589,7 @@ inline SettingInfo buildSideButtonActionSetting(const StrId nameId, uint8_t Cros
 // can use it directly; mutable device UI lists use getSettingsList(), which
 // returns an owned copy and can add SD-card font and dictionary options.
 // Four edge gesture entries are compiled only for touch devices.
-inline constexpr size_t BASE_SETTINGS_CAPACITY = 104 + (CROSSINK_APP_CAP_TOUCH ? 4 : 0);
+inline constexpr size_t BASE_SETTINGS_CAPACITY = 105 + (CROSSINK_APP_CAP_TOUCH ? 4 : 0);
 
 inline std::vector<SettingInfo> buildBaseSettingsList() {
   {  // this block only keeps the indentation CrossInk has, for easy merges
@@ -609,7 +609,8 @@ inline std::vector<SettingInfo> buildBaseSettingsList() {
     add(SettingInfo::Toggle(StrId::STR_QUICK_RESUME_TIMEOUT, &CrossPointSettings::quickResumeSleepScreen,
                             "quickResumeSleepScreen", StrId::STR_CAT_DISPLAY));
     add(SettingInfo::Enum(StrId::STR_HIDE_BATTERY, &CrossPointSettings::hideBatteryPercentage,
-                          {StrId::STR_NEVER, StrId::STR_IN_READER, StrId::STR_ALWAYS}, "hideBatteryPercentage",
+                          {StrId::STR_SHOWN_EVERYWHERE, StrId::STR_SHOWN_OUTSIDE_BOOKS, StrId::STR_NEVER},
+                          "hideBatteryPercentage",
                           StrId::STR_CAT_DISPLAY));
     add(SettingInfo::Enum(StrId::STR_HIDE_CLOCK, &CrossPointSettings::hideClock,
                           {StrId::STR_NEVER, StrId::STR_IN_READER, StrId::STR_ALWAYS}, "hideClock",
@@ -618,6 +619,9 @@ inline std::vector<SettingInfo> buildBaseSettingsList() {
                                 CrossPointSettings::HIDE_CLOCK_ALWAYS}));
     add(SettingInfo::Toggle(StrId::STR_CLOCK_OUTSIDE_READER, &CrossPointSettings::showClockOutsideReader,
                             "showClockOutsideReader", StrId::STR_CAT_DISPLAY));
+    add(SettingInfo::Enum(StrId::STR_CALENDAR, &CrossPointSettings::calendarType,
+                          {StrId::STR_CAL_GREGORIAN, StrId::STR_CAL_PERSIAN, StrId::STR_CAL_BOTH}, "calendarType",
+                          StrId::STR_CAT_SYSTEM));
     add(SettingInfo::Enum(StrId::STR_REFRESH_FREQ, &CrossPointSettings::refreshFrequency,
                           {StrId::STR_PAGES_1, StrId::STR_PAGES_5, StrId::STR_PAGES_10, StrId::STR_PAGES_15,
                            StrId::STR_PAGES_30, StrId::STR_NEVER},
@@ -630,13 +634,33 @@ inline std::vector<SettingInfo> buildBaseSettingsList() {
     add(SettingInfo::Enum(StrId::STR_UI_THEME, &CrossPointSettings::uiTheme,
                           {StrId::STR_THEME_CLASSIC, StrId::STR_THEME_MINIMAL, StrId::STR_THEME_DASHBOARD,
                            StrId::STR_THEME_LYRA, StrId::STR_THEME_LYRA_EXTENDED, StrId::STR_THEME_LYRA_CAROUSEL,
-                           StrId::STR_THEME_ROUNDEDRAFF, StrId::STR_THEME_COVER_GRID},
+                           StrId::STR_THEME_ROUNDEDRAFF, StrId::STR_THEME_COVER_GRID, StrId::STR_THEME_DESK},
                           "uiTheme", StrId::STR_CAT_DISPLAY)
             .withEnumRawValues({CrossPointSettings::UI_THEME::CLASSIC, CrossPointSettings::UI_THEME::MINIMAL,
                                 CrossPointSettings::UI_THEME::DASHBOARD, CrossPointSettings::UI_THEME::LYRA,
                                 CrossPointSettings::UI_THEME::LYRA_3_COVERS,
                                 CrossPointSettings::UI_THEME::LYRA_CAROUSEL, CrossPointSettings::UI_THEME::ROUNDEDRAFF,
-                                CrossPointSettings::UI_THEME::COVER_GRID}));
+                                CrossPointSettings::UI_THEME::COVER_GRID, CrossPointSettings::UI_THEME::DESK}));
+    add(SettingInfo::Enum(StrId::STR_ROW_HEIGHT, &CrossPointSettings::compactRows,
+                          {StrId::STR_ROW_ROOMY, StrId::STR_ROW_COMPACT}, "compactRows", StrId::STR_CAT_DISPLAY));
+    {
+      const std::vector<StrId> deskChoices = {StrId::STR_CC_EMPTY,       StrId::STR_DESK_FILES,   StrId::STR_LIBRARY,
+                                              StrId::STR_HIGHLIGHTS_HUB, StrId::STR_APPS,         StrId::STR_DESK_TRANSFER,
+                                              StrId::STR_SETTINGS_TITLE, StrId::STR_DESK_STATS,   StrId::STR_OPDS_BROWSER};
+      static_assert(CrossPointSettings::DESK_TILE_COUNT == 9, "keep deskChoices in enum order");
+      add(SettingInfo::Enum(StrId::STR_DESK_TILE_1, &CrossPointSettings::deskTile1, deskChoices, "deskTile1",
+                            StrId::STR_CAT_DISPLAY));
+      add(SettingInfo::Enum(StrId::STR_DESK_TILE_2, &CrossPointSettings::deskTile2, deskChoices, "deskTile2",
+                            StrId::STR_CAT_DISPLAY));
+      add(SettingInfo::Enum(StrId::STR_DESK_TILE_3, &CrossPointSettings::deskTile3, deskChoices, "deskTile3",
+                            StrId::STR_CAT_DISPLAY));
+      add(SettingInfo::Enum(StrId::STR_DESK_TILE_4, &CrossPointSettings::deskTile4, deskChoices, "deskTile4",
+                            StrId::STR_CAT_DISPLAY));
+      add(SettingInfo::Enum(StrId::STR_DESK_TILE_5, &CrossPointSettings::deskTile5, deskChoices, "deskTile5",
+                            StrId::STR_CAT_DISPLAY));
+      add(SettingInfo::Enum(StrId::STR_DESK_TILE_6, &CrossPointSettings::deskTile6, deskChoices, "deskTile6",
+                            StrId::STR_CAT_DISPLAY));
+    }
     add(SettingInfo::Enum(StrId::STR_UI_SCALE, &CrossPointSettings::uiScale, {StrId::STR_SMALL, StrId::STR_LARGE},
                           "uiScale", StrId::STR_CAT_DISPLAY)
             .withEnumRawValues({CrossPointSettings::UI_SCALE_SMALL, CrossPointSettings::UI_SCALE_LARGE}));
@@ -1276,6 +1300,8 @@ inline void addSettingByName(std::vector<SettingInfo>& target, const std::vector
 inline void addSettingByKey(std::vector<SettingInfo>& target, const std::vector<SettingInfo>& allSettings,
                             const char* key);
 
+inline bool hasSettingByName(const std::vector<SettingInfo>& allSettings, StrId nameId);
+
 inline std::vector<SettingInfo> buildReaderSettingsParentList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> readerSettings;
   readerSettings.reserve(18);
@@ -1411,49 +1437,33 @@ inline std::vector<SettingInfo> buildControlsControlCenterSettingsList(const std
   return settings;
 }
 
-inline std::vector<SettingInfo> buildControlsTapsGesturesSettingsList(const std::vector<SettingInfo>& allSettings) {
+// touchLock adds "Turn off touch": Settings only, not the menu inside a book.
+inline std::vector<SettingInfo> buildControlsTapsGesturesSettingsList(const std::vector<SettingInfo>& allSettings,
+                                                                      const bool touchLock = false) {
   std::vector<SettingInfo> settings;
-  const bool hasPinch = hasSettingByName(allSettings, StrId::STR_PINCH_FONT_RESIZE);
-  const bool hasRotation = hasSettingByName(allSettings, StrId::STR_TWO_FINGER_ROTATION);
-  const bool hasTwoFingerSwipe = hasSettingByName(allSettings, StrId::STR_TWO_FINGER_SWIPE_UP);
-  const bool hasEdgeGestures = hasSettingByName(allSettings, StrId::STR_LEFT_EDGE_UP);
-  settings.reserve(4 + (hasPinch ? 1u : 0u) + (hasRotation ? 1u : 0u) + (hasTwoFingerSwipe ? 1u : 0u) +
-                   (hasEdgeGestures ? 1u : 0u));
+  settings.reserve(18);
   addSettingByName(settings, allSettings, StrId::STR_NEXT_PAGE);
   addSettingByName(settings, allSettings, StrId::STR_PREV_PAGE);
   addSettingByName(settings, allSettings, StrId::STR_RTL_MIRROR_PAGE_TURNS);
-  if (hasPinch) addSettingByName(settings, allSettings, StrId::STR_PINCH_FONT_RESIZE);
-  if (hasRotation) addSettingByName(settings, allSettings, StrId::STR_TWO_FINGER_ROTATION);
+  addSettingByName(settings, allSettings, StrId::STR_PINCH_FONT_RESIZE);
+  addSettingByName(settings, allSettings, StrId::STR_TWO_FINGER_ROTATION);
   addSettingByName(settings, allSettings, StrId::STR_TAP_HIDE_STATUS_BAR);
-  if (hasTwoFingerSwipe) {
-    settings.push_back(SettingInfo::Submenu(StrId::STR_TWO_FINGER_SWIPE, SettingAction::ControlsTwoFingerSwipe));
+  if (touchLock) addSettingByName(settings, allSettings, StrId::STR_DISABLE_TOUCHSCREEN);
+  if (hasSettingByName(allSettings, StrId::STR_TWO_FINGER_SWIPE_UP)) {
+    settings.push_back(SettingInfo::SectionHeader(StrId::STR_TWO_FINGER_SWIPE));
+    for (const StrId id : {StrId::STR_TWO_FINGER_SWIPE_UP, StrId::STR_TWO_FINGER_SWIPE_DOWN,
+                           StrId::STR_TWO_FINGER_SWIPE_LEFT, StrId::STR_TWO_FINGER_SWIPE_RIGHT}) {
+      addSettingByName(settings, allSettings, id);
+    }
   }
-  if (hasEdgeGestures) {
-    settings.push_back(SettingInfo::Submenu(StrId::STR_EDGE_GESTURES, SettingAction::ControlsEdgeGestures));
+  if (hasSettingByName(allSettings, StrId::STR_LEFT_EDGE_UP)) {
+    settings.push_back(SettingInfo::SectionHeader(StrId::STR_LEFT_EDGE));
+    addSettingByName(settings, allSettings, StrId::STR_LEFT_EDGE_UP);
+    addSettingByName(settings, allSettings, StrId::STR_LEFT_EDGE_DOWN);
+    settings.push_back(SettingInfo::SectionHeader(StrId::STR_RIGHT_EDGE));
+    addSettingByName(settings, allSettings, StrId::STR_RIGHT_EDGE_UP);
+    addSettingByName(settings, allSettings, StrId::STR_RIGHT_EDGE_DOWN);
   }
-  return settings;
-}
-
-inline std::vector<SettingInfo> buildControlsTwoFingerSwipeSettingsList(const std::vector<SettingInfo>& allSettings) {
-  std::vector<SettingInfo> settings;
-  settings.reserve(4);
-  addSettingByName(settings, allSettings, StrId::STR_TWO_FINGER_SWIPE_UP);
-  addSettingByName(settings, allSettings, StrId::STR_TWO_FINGER_SWIPE_DOWN);
-  addSettingByName(settings, allSettings, StrId::STR_TWO_FINGER_SWIPE_LEFT);
-  addSettingByName(settings, allSettings, StrId::STR_TWO_FINGER_SWIPE_RIGHT);
-  return settings;
-}
-
-inline std::vector<SettingInfo> buildControlsEdgeGestureSettingsList(const std::vector<SettingInfo>& allSettings) {
-  std::vector<SettingInfo> settings;
-  if (!hasSettingByName(allSettings, StrId::STR_LEFT_EDGE_UP)) return settings;
-  settings.reserve(6);
-  settings.push_back(SettingInfo::SectionHeader(StrId::STR_LEFT_EDGE));
-  addSettingByName(settings, allSettings, StrId::STR_LEFT_EDGE_UP);
-  addSettingByName(settings, allSettings, StrId::STR_LEFT_EDGE_DOWN);
-  settings.push_back(SettingInfo::SectionHeader(StrId::STR_RIGHT_EDGE));
-  addSettingByName(settings, allSettings, StrId::STR_RIGHT_EDGE_UP);
-  addSettingByName(settings, allSettings, StrId::STR_RIGHT_EDGE_DOWN);
   return settings;
 }
 
@@ -1510,34 +1520,37 @@ inline std::vector<SettingInfo> buildControlsSideButtonSettingsList(const std::v
   return settings;
 }
 
+inline std::vector<SettingInfo> buildDisplayFrontlightSettingsList(const std::vector<SettingInfo>& allSettings);
+
+// Settings > Screen & Light: one page with titles.
 inline std::vector<SettingInfo> buildGroupedDisplaySettingsList(const std::vector<SettingInfo>& allSettings) {
-  std::vector<SettingInfo> displaySettings;
-  displaySettings.reserve(10);
-
-  auto addDisplaySetting = [&](StrId nameId) {
-    const auto it = std::find_if(allSettings.begin(), allSettings.end(),
-                                 [nameId](const auto& setting) { return setting.nameId == nameId; });
-    if (it != allSettings.end()) {
-      displaySettings.push_back(*it);
-    }
-  };
-
-  displaySettings.push_back(SettingInfo::Submenu(StrId::STR_DISPLAY_SLEEP_SCREEN, SettingAction::DisplaySleepScreen));
+  std::vector<SettingInfo> settings;
+  settings.reserve(20);
+  settings.push_back(SettingInfo::SectionHeader(StrId::STR_SEC_LOOK));
+  addSettingByName(settings, allSettings, StrId::STR_UI_THEME);
+  settings.push_back(SettingInfo::Submenu(StrId::STR_DESK_TILES, SettingAction::DisplayDeskTiles));
+  addSettingByName(settings, allSettings, StrId::STR_NIGHT_MODE);
+  addSettingByName(settings, allSettings, StrId::STR_UI_SCALE);
+  if (gpio.hasTouch()) addSettingByName(settings, allSettings, StrId::STR_ROW_HEIGHT);
+  settings.push_back(SettingInfo::SectionHeader(StrId::STR_SEC_SCREEN));
+  addSettingByName(settings, allSettings, StrId::STR_REFRESH_FREQ);
+  addSettingByName(settings, allSettings, StrId::STR_HIDE_BATTERY);
+  addSettingByName(settings, allSettings, StrId::STR_SUNLIGHT_FADING_FIX);
+  addSettingByName(settings, allSettings, StrId::STR_FAST_SCREEN_LINK);
   if (Frontlight.present()) {
-    displaySettings.push_back(SettingInfo::Submenu(StrId::STR_FRONTLIGHT, SettingAction::DisplayFrontlight));
+    settings.push_back(SettingInfo::SectionHeader(StrId::STR_FRONTLIGHT));
+    for (auto& setting : buildDisplayFrontlightSettingsList(allSettings)) settings.push_back(std::move(setting));
   }
-  addDisplaySetting(StrId::STR_HIDE_BATTERY);
-  if (halClock.isAvailable()) {
-    addDisplaySetting(StrId::STR_CLOCK_OUTSIDE_READER);
-  }
-  addDisplaySetting(StrId::STR_REFRESH_FREQ);
-  addDisplaySetting(StrId::STR_NIGHT_MODE);
-  addDisplaySetting(StrId::STR_UI_THEME);
-  addDisplaySetting(StrId::STR_UI_SCALE);
-  addDisplaySetting(StrId::STR_SUNLIGHT_FADING_FIX);
-  addDisplaySetting(StrId::STR_FAST_SCREEN_LINK);
+  return settings;
+}
 
-  return displaySettings;
+inline std::vector<SettingInfo> buildDisplayDeskTilesSettingsList(const std::vector<SettingInfo>& allSettings) {
+  std::vector<SettingInfo> settings;
+  settings.reserve(CrossPointSettings::DESK_TILE_SLOTS);
+  for (const char* key : {"deskTile1", "deskTile2", "deskTile3", "deskTile4", "deskTile5", "deskTile6"}) {
+    addSettingByKey(settings, allSettings, key);
+  }
+  return settings;
 }
 
 inline std::vector<SettingInfo> buildDisplayFrontlightSettingsList(const std::vector<SettingInfo>& allSettings) {
@@ -1564,9 +1577,10 @@ inline std::vector<SettingInfo> buildDisplayFrontlightSettingsList(const std::ve
   return settings;
 }
 
+// Settings > Sleep.
 inline std::vector<SettingInfo> buildDisplaySleepSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> sleepSettings;
-  sleepSettings.reserve(4);
+  sleepSettings.reserve(6);
 
   auto addSleepSetting = [&](StrId nameId, StrId displayNameId) {
     const auto it = std::find_if(allSettings.begin(), allSettings.end(),
@@ -1577,12 +1591,111 @@ inline std::vector<SettingInfo> buildDisplaySleepSettingsList(const std::vector<
     }
   };
 
+  addSleepSetting(StrId::STR_TIME_TO_SLEEP, StrId::STR_TIME_TO_SLEEP);
   addSleepSetting(StrId::STR_SLEEP_SCREEN, StrId::STR_SLEEP_SCREEN_WALLPAPER);
   addSleepSetting(StrId::STR_SLEEP_COVER_MODE, StrId::STR_SLEEP_COVER_MODE_SHORT);
   addSleepSetting(StrId::STR_SLEEP_COVER_FILTER, StrId::STR_SLEEP_COVER_FILTER_SHORT);
   addSleepSetting(StrId::STR_QUICK_RESUME_TIMEOUT, StrId::STR_QUICK_RESUME_TIMEOUT);
+  addSleepSetting(StrId::STR_CUSTOM_BOOTSCREEN, StrId::STR_CUSTOM_BOOTSCREEN);
 
   return sleepSettings;
+}
+
+// "Show Clock" is one choice made of two things: the clock in the header outside books, and a
+// clock place in the book's status bar.
+inline SettingInfo buildShowClockSetting() {
+  return SettingInfo::DynamicEnum(
+      StrId::STR_SHOW_CLOCK,
+      {StrId::STR_SHOWN_EVERYWHERE, StrId::STR_SHOWN_IN_BOOKS, StrId::STR_SHOWN_OUTSIDE_BOOKS, StrId::STR_NEVER},
+      []() -> uint8_t {
+        const bool books = SETTINGS.shouldShowClockInReader();
+        const bool outside = SETTINGS.shouldShowClockOutsideReader();
+        return books ? (outside ? 0 : 1) : (outside ? 2 : 3);
+      },
+      [](const uint8_t choice) {
+        SETTINGS.showClockOutsideReader = choice == 0 || choice == 2;
+        const bool books = choice < 2;
+        if (books == SETTINGS.shouldShowClockInReader()) return;
+        if (!books) {
+          for (auto* bar : {&SETTINGS.topReaderStatusBar, &SETTINGS.bottomReaderStatusBar}) {
+            std::replace(bar->slots.begin(), bar->slots.end(), ReaderStatusBarItem::Clock, ReaderStatusBarItem::Empty);
+          }
+          return;
+        }
+        auto& slots = SETTINGS.topReaderStatusBar.slots;
+        auto at = slots.begin() + ReaderStatusBarConfig::CENTER;
+        if (*at != ReaderStatusBarItem::Empty) at = std::find(slots.begin(), slots.end(), ReaderStatusBarItem::Empty);
+        if (at == slots.end()) at = slots.begin() + ReaderStatusBarConfig::CENTER;
+        *at = ReaderStatusBarItem::Clock;
+      });
+}
+
+// Settings > Date & Time. The calendar applies everywhere a date shows.
+inline std::vector<SettingInfo> buildDateTimeSettingsList(const std::vector<SettingInfo>& allSettings) {
+  std::vector<SettingInfo> settings;
+  settings.reserve(11);
+  addSettingByName(settings, allSettings, StrId::STR_CALENDAR);
+  addSettingByName(settings, allSettings, StrId::STR_DATE_FORMAT);
+  addSettingByName(settings, allSettings, StrId::STR_DATE_SEPARATOR);
+  if (halClock.isAvailable()) {
+    addSettingByName(settings, allSettings, StrId::STR_CLOCK_FORMAT);
+    settings.push_back(buildShowClockSetting());
+    addSettingByName(settings, allSettings, StrId::STR_LIVE_CLOCK);
+    addSettingByName(settings, allSettings, StrId::STR_CLOCK_AUTO_ZONE);
+    addSettingByName(settings, allSettings, StrId::STR_CLOCK_UTC_OFFSET);
+    addSettingByName(settings, allSettings, StrId::STR_CLOCK_DST);
+    settings.push_back(SettingInfo::Action(StrId::STR_CLOCK_SYNC_NOW, SettingAction::ClockSync));
+  }
+  return settings;
+}
+
+// Settings > Reading: text, page and book.
+inline std::vector<SettingInfo> buildReadingSettingsList(const std::vector<SettingInfo>& allSettings) {
+  std::vector<SettingInfo> settings;
+  settings.reserve(22);
+  settings.push_back(SettingInfo::Action(StrId::STR_FONT_AND_SIZE, SettingAction::ReaderFontOptions));
+  settings.push_back(SettingInfo::Submenu(StrId::STR_READER_PAGE_LAYOUT, SettingAction::ReaderPageLayout));
+  settings.push_back(SettingInfo::Action(StrId::STR_STATUS_BARS, SettingAction::CustomiseStatusBar));
+  settings.push_back(SettingInfo::SectionHeader(StrId::STR_SEC_TEXT));
+  for (const StrId id : {StrId::STR_DICTIONARY_FONT, StrId::STR_DICTIONARY_FONT_SIZE, StrId::STR_WORD_SPACING,
+                         StrId::STR_LETTER_SPACING, StrId::STR_TEXT_AA, StrId::STR_SINGLE_REFRESH_TEXT,
+                         StrId::STR_TEXT_DARKNESS, StrId::STR_SD_FONT_SIZE_RANGE}) {
+    addSettingByName(settings, allSettings, id);
+  }
+  settings.push_back(SettingInfo::SectionHeader(StrId::STR_SEC_BOOK));
+  for (const StrId id : {StrId::STR_PUBLISHER_PAGE_NUMBERS, StrId::STR_EMBEDDED_STYLE, StrId::STR_IMAGES,
+                         StrId::STR_FOCUS_READING, StrId::STR_GUIDE_READING, StrId::STR_FOOTNOTE_POPUP,
+                         StrId::STR_INDEXING_METHOD}) {
+    addSettingByName(settings, allSettings, id);
+  }
+  return settings;
+}
+
+// Settings > Reading > Page Layout, with the margins on the same page.
+inline std::vector<SettingInfo> buildSettingsPageLayoutList(const std::vector<SettingInfo>& allSettings) {
+  auto settings = buildReaderPageLayoutSettingsList(allSettings);
+  settings.erase(std::remove_if(settings.begin(), settings.end(),
+                                [](const SettingInfo& s) { return s.action == SettingAction::ScreenMargin; }),
+                 settings.end());
+  settings.push_back(SettingInfo::SectionHeader(StrId::STR_SCREEN_MARGIN));
+  addSettingByName(settings, allSettings, StrId::STR_TOP_BOTTOM);
+  addSettingByName(settings, allSettings, StrId::STR_LEFT_RIGHT);
+  return settings;
+}
+
+// Settings > Language & Dictionaries.
+inline std::vector<SettingInfo> buildLanguageSettingsList(const std::vector<SettingInfo>& allSettings) {
+  std::vector<SettingInfo> settings;
+  settings.reserve(10);
+  settings.push_back(SettingInfo::Action(StrId::STR_LANGUAGE, SettingAction::Language));
+  settings.push_back(SettingInfo::Action(StrId::STR_KEYBOARD_LAYOUTS, SettingAction::KeyboardLayouts));
+  settings.push_back(SettingInfo::Action(StrId::STR_DICTIONARIES, SettingAction::Dictionaries));
+  for (const StrId id : {StrId::STR_TAP_TO_LOOK_UP, StrId::STR_WORD_HOLD_ACTION, StrId::STR_WORD_SELECT_HOLD,
+                         StrId::STR_LOOK_IN_OTHER_DICTS, StrId::STR_ONLINE_WIFI_ALWAYS}) {
+    addSettingByName(settings, allSettings, id);
+  }
+  settings.push_back(SettingInfo::Action(StrId::STR_WORD_LIST_FILE, SettingAction::SaveWordList));
+  return settings;
 }
 
 // Network group: connections and online services.
@@ -1593,38 +1706,28 @@ inline std::vector<SettingInfo> buildNetworkSettingsList() {
           SettingInfo::Action(StrId::STR_OPDS_SERVERS, SettingAction::OPDSBrowser)};
 }
 
+// Settings > Device.
 inline std::vector<SettingInfo> buildGeneralSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
-  settings.reserve(15);
+  settings.reserve(4);
   addSettingByName(settings, allSettings, StrId::STR_DEVICE_NAME);
-  addSettingByName(settings, allSettings, StrId::STR_TIME_TO_SLEEP);
-  addSettingByName(settings, allSettings, StrId::STR_CUSTOM_BOOTSCREEN);
-  settings.push_back(SettingInfo::Action(StrId::STR_LANGUAGE, SettingAction::Language));
-  settings.push_back(SettingInfo::Action(StrId::STR_KEYBOARD_LAYOUTS, SettingAction::KeyboardLayouts));
-  if (halClock.isAvailable()) {
-    addSettingByName(settings, allSettings, StrId::STR_CLOCK_FORMAT);
-    addSettingByName(settings, allSettings, StrId::STR_LIVE_CLOCK);
-    addSettingByName(settings, allSettings, StrId::STR_CLOCK_AUTO_ZONE);
-    addSettingByName(settings, allSettings, StrId::STR_CLOCK_UTC_OFFSET);
-    addSettingByName(settings, allSettings, StrId::STR_CLOCK_DST);
-    addSettingByName(settings, allSettings, StrId::STR_DATE_FORMAT);
-    addSettingByName(settings, allSettings, StrId::STR_DATE_SEPARATOR);
-    settings.push_back(SettingInfo::Action(StrId::STR_CLOCK_SYNC_NOW, SettingAction::ClockSync));
-  }
   settings.push_back(SettingInfo::Action(StrId::STR_CHECK_UPDATES, SettingAction::CheckForUpdates));
   settings.push_back(SettingInfo::Action(StrId::STR_SD_FIRMWARE_UPDATE, SettingAction::SdFirmwareUpdate));
+  settings.push_back(SettingInfo::Action(StrId::STR_CLEAR_READING_CACHE, SettingAction::ClearCache));
   return settings;
 }
 
+// Settings > Library.
 inline std::vector<SettingInfo> buildSystemFilesCacheSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
-  settings.reserve(6);
+  settings.reserve(7);
   addSettingByName(settings, allSettings, StrId::STR_SHOW_HIDDEN_FILES);
   addSettingByName(settings, allSettings, StrId::STR_HIDE_FILE_EXTENSION);
   addSettingByName(settings, allSettings, StrId::STR_FILE_BROWSER_DISPLAY);
+  addSettingByName(settings, allSettings, StrId::STR_LIBRARY_USE_METADATA);
   addSettingByName(settings, allSettings, StrId::STR_REMOVE_READ_FROM_RECENTS);
   addSettingByName(settings, allSettings, StrId::STR_MOVE_FINISHED_TO_READ);
-  settings.push_back(SettingInfo::Action(StrId::STR_CLEAR_READING_CACHE, SettingAction::ClearCache));
+  settings.push_back(SettingInfo::Submenu(StrId::STR_READING_STATS, SettingAction::SystemGlobalStats));
   return settings;
 }
 
@@ -1637,19 +1740,14 @@ inline std::vector<SettingInfo> buildFileBrowserSettingsList(const std::vector<S
   return settings;
 }
 
+// Settings > Library > Reading Stats.
 inline std::vector<SettingInfo> buildSystemReadingStatsSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
-  settings.reserve(3);
+  settings.reserve(6);
   addSettingByName(settings, allSettings, StrId::STR_TRACK_READING_STATS);
   if (!SETTINGS.shouldTrackReadingStats()) return settings;
-  settings.push_back(SettingInfo::Submenu(StrId::STR_ALL_TIME_STATS, SettingAction::SystemGlobalStats));
   addSettingByName(settings, allSettings, StrId::STR_IDLE_TIME_THRESHOLD);
-  return settings;
-}
-
-inline std::vector<SettingInfo> buildSystemGlobalStatsSettingsList(const std::vector<SettingInfo>& allSettings) {
-  std::vector<SettingInfo> settings;
-  settings.reserve(3);
+  settings.push_back(SettingInfo::SectionHeader(StrId::STR_ALL_TIME_STATS));
   if (halClock.isAvailable()) {
     addSettingByName(settings, allSettings, StrId::STR_AUTO_BACKUP_STATS);
   }

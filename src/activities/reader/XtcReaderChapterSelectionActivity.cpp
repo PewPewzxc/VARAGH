@@ -161,6 +161,7 @@ void XtcReaderChapterSelectionActivity::buildChapterScreen(UiApp::ScreenType& sc
   props.items = itemWindow.data();
   props.count = static_cast<uint16_t>(loaded);
   props.selectedIndex = selectorIndex - topIndex;
+  props.keepSelection = true;  // marks the current choice
   props.action = ACTION_ROW;
   props.inputMask = fui::InputTouch;
   props.topIndex = 0;

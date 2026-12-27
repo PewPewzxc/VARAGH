@@ -437,6 +437,15 @@ def compute_character_set(translations: Dict[str, List[str]], lang_index: int) -
 # ---------------------------------------------------------------------------
 
 
+def offset_shift(translations: Dict[str, List[str]], lang_idx: int) -> int:
+    """0 while a language's own strings fit 15-bit byte offsets, else 1: every string
+    then starts on an even byte and the offset counts pairs (64 KB instead of 32)."""
+    if lang_idx == 0:
+        return 0
+    own = {v[lang_idx] for v in translations.values() if v[lang_idx] != v[0]}
+    return 0 if sum(len(s.encode("utf-8")) + 1 for s in own) <= 0x7FFF else 1
+
+
 def generate_keys_header(
     languages: List[str],
     language_names: List[str],
@@ -507,6 +516,7 @@ def generate_keys_header(
     lines.append("struct LangStrings {")
     lines.append("  const char* data;")
     lines.append("  const uint16_t* offsets;")
+    lines.append("  uint8_t shift;  // own-language offsets are in units of 1 << shift bytes")
     lines.append("};")
     lines.append("")
 
@@ -518,12 +528,13 @@ def generate_keys_header(
     for code in compiled:
         lines.append(f"    case Language::{code}:")
         lines.append(
-            f"      return {{i18n_strings::STRINGS_{code}_DATA, i18n_strings::OFFSETS_{code}}};"
+            f"      return {{i18n_strings::STRINGS_{code}_DATA, i18n_strings::OFFSETS_{code}, "
+            f"{offset_shift(translations, languages.index(code))}}};"
         )
     first_code = languages[0]
     lines.append("    default:")
     lines.append(
-        f"      return {{i18n_strings::STRINGS_{first_code}_DATA, i18n_strings::OFFSETS_{first_code}}};"
+        f"      return {{i18n_strings::STRINGS_{first_code}_DATA, i18n_strings::OFFSETS_{first_code}, 0}};"
     )
     lines.append("  }")
     lines.append("}")
@@ -701,14 +712,23 @@ def generate_strings_cpp(
             offsets = []
             current_offset = 0
             blob_strings = []
+            seen: Dict[str, int] = {}  # repeated translations share one copy, as in the packs
+            shift = offset_shift(translations, lang_idx)
             for i, (s, en_s) in enumerate(zip(lang_strings, en_strings)):
                 if s == en_s:
                     offsets.append(en_offsets[i] | 0x8000)
+                elif s in seen:
+                    offsets.append(seen[s])
                 else:
-                    offsets.append(current_offset)
-                    current_offset += len(s.encode("utf-8")) + 1
+                    seen[s] = current_offset >> shift
+                    offsets.append(current_offset >> shift)
+                    size = len(s.encode("utf-8")) + 1
+                    current_offset += size
                     blob_strings.append(s)
-            if current_offset > 0x7FFF:
+                    if shift and size % 2:
+                        blob_strings.append("")  # one padding byte
+                        current_offset += 1
+            if current_offset >> shift > 0x7FFF:
                 raise ValueError(
                     f"Language {code}: blob size ({current_offset} bytes) exceeds "
                     "15-bit offset limit (32767)"

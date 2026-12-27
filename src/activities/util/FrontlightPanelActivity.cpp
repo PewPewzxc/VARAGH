@@ -55,20 +55,19 @@ constexpr int CC_CARD_TOP = 34;
 constexpr int CC_CARD_SIDE = 12;
 constexpr int CC_CARD_PAD = 22;
 constexpr int CC_CARD_RADIUS = 28;
-constexpr int CC_LIGHT_H = 84;
-constexpr int CC_KNOB_W = 72;  // round knob; "100%" in UI_10 bold is 58 px
-constexpr int CC_STEP_D = 52;   // round - / + buttons beside the light slider
+// Both sliders are the same: a name and number line, then - icon, track, icon, +.
+constexpr int CC_SLIDER_H = 44;
+constexpr int CC_LABEL_GAP = 4;
+constexpr int CC_KNOB_D = 34;
+constexpr int CC_STEP_D = 40;  // round - / + buttons beside the sliders
 constexpr int CC_STEP_GAP = 8;
-constexpr int CC_SMALL_STEP_D = 40;  // - / + beside the warmth slider
-constexpr int CC_TRACK_H = 12;  // thin track under both knobs
-constexpr int CC_WARM_KNOB_D = 34;
-constexpr int CC_WARMTH_GAP = 18;
-constexpr int CC_WARMTH_H = 40;
+constexpr int CC_TRACK_H = 12;  // thin track under the knobs
+constexpr int CC_SLIDER_GAP = 16;
 constexpr int CC_ICON = 24;
 constexpr int CC_BUTTONS_GAP = 26;
 constexpr int CC_PILL_W = 92;
 constexpr int CC_PILL_H = 60;
-constexpr int CC_ROW_PITCH = 104;  // pill + label + gap
+constexpr int CC_ROW_PITCH = 112;  // pill + two lines of label + gap
 constexpr int CC_GRABBER_BAND = 24;
 
 const freeink::Icon* controlButtonIcon(const uint8_t button, const bool on) {
@@ -195,7 +194,7 @@ void FrontlightPanelActivity::onBrightnessEvent(const fui::ActionEvent& event, v
   const uint8_t next =
       self->context.showReaderDetails
           ? percentFromPermille(event.dragPermille)
-          : lightPercentFromPermille(travelPermille(event.dragPermille, self->lightSliderW, CC_KNOB_W));
+          : lightPercentFromPermille(travelPermille(event.dragPermille, self->lightSliderW, CC_KNOB_D));
   if (next != self->brightness) {
     self->brightness = next;
     Frontlight.setBrightness(next);
@@ -214,7 +213,7 @@ void FrontlightPanelActivity::onWarmthEvent(const fui::ActionEvent& event, void*
   if (event.dragPermille < 0) return;
   const uint8_t next = percentFromPermille(self->context.showReaderDetails
                                                ? event.dragPermille
-                                               : travelPermille(event.dragPermille, self->warmthSliderW, CC_WARM_KNOB_D));
+                                               : travelPermille(event.dragPermille, self->warmthSliderW, CC_KNOB_D));
   if (next == self->warmth) return;
   self->warmth = next;
   Frontlight.setWarmth(next);
@@ -278,7 +277,7 @@ void FrontlightPanelActivity::adjustWarmth(const int delta) {
 
 void FrontlightPanelActivity::toggleLight() {
   lightOn = !lightOn;
-  Frontlight.setOn(lightOn);
+  Frontlight.fadeOn(lightOn);
   requestUpdate();
 }
 
@@ -351,6 +350,7 @@ void FrontlightPanelActivity::openSyncDialog() {
                    });
   optionPopup.setDisabledOptions({!canSyncBookProgress, !canSyncBookProgress, !canSendBook});
   optionPopup.setCancelCallback([this] { closeSyncDialog(); });
+  optionPopup.setActions({&icon_v_sync_32, &icon_v_transfer_32, &icon_v_transfer_32});
   requestUpdate();
 }
 
@@ -626,7 +626,7 @@ void FrontlightPanelActivity::drawHeader() {
   const int headerHeight = TouchHeaderBackButton::height(metrics, mappedInput);
   const Rect header{0, metrics.topPadding, renderer.getScreenWidth(), headerHeight};
 
-  char date[16] = {};
+  char date[64] = {};
   const char* title = context.showReaderDetails ? "" : tr(STR_FRONTLIGHT);
   int titleFontId = UI_12_FONT_ID;
   if (context.showReaderDetails) {
@@ -775,8 +775,9 @@ int FrontlightPanelActivity::controlButtonCount() const {
 }
 
 int FrontlightPanelActivity::controlCenterBottom() const {
-  int y = CC_CARD_TOP + CC_CARD_PAD + CC_LIGHT_H;
-  if (Frontlight.hasColorTemperature()) y += CC_WARMTH_GAP + CC_WARMTH_H;
+  const int block = renderer.getLineHeight(UI_10_FONT_ID) + CC_LABEL_GAP + CC_SLIDER_H;
+  int y = CC_CARD_TOP + CC_CARD_PAD + block;
+  if (Frontlight.hasColorTemperature()) y += CC_SLIDER_GAP + block;
   // The card is only as tall as the rows of buttons it shows (none, one or two).
   const int rows = (controlButtonCount() + 3) / 4;
   if (rows > 0) y += CC_BUTTONS_GAP + CC_ROW_PITCH * rows - 10;  // a row's label ends 10 px before the next pitch
@@ -853,77 +854,56 @@ void FrontlightPanelActivity::buildControlCenter(UiApp::ScreenType& screen) {
   screen.frame().hit(drawerHandleRect, ACTION_DISMISS, 0, fui::InputTouch);
   renderer.fillRoundedRect(width / 2 - 24, cardBottom - 14, 48, 5, 2, Color::Black);
 
-  // Light: round - and + buttons for exact steps, between them a big
-  // capsule, dark grey up to the knob, the percent in the knob.
+  // Brightness and warmth, built the same way. The number has its own place
+  // on the line above, so it never meets the knob.
   const int left = x0 + CC_CARD_PAD;
   const int right = x1 - CC_CARD_PAD;
+  const int labelH = renderer.getLineHeight(UI_10_FONT_ID);
   int y = CC_CARD_TOP + CC_CARD_PAD;
-  const int stepCy = y + CC_LIGHT_H / 2;
-  for (const int side : {-1, +1}) {
-    const int bx = side < 0 ? left : right - CC_STEP_D;
-    renderer.fillRoundedRect(bx, stepCy - CC_STEP_D / 2, CC_STEP_D, CC_STEP_D, CC_STEP_D / 2, Color::White);
-    renderer.drawRoundedRect(bx, stepCy - CC_STEP_D / 2, CC_STEP_D, CC_STEP_D, 2, CC_STEP_D / 2, true);
-    target.bitmap(fui::Rect{static_cast<int16_t>(bx + (CC_STEP_D - CC_ICON) / 2),
-                            static_cast<int16_t>(stepCy - CC_ICON / 2), CC_ICON, CC_ICON},
-                  fui::bitmapFromIcon(side < 0 ? icon_v_minus_24 : icon_v_plus_24), fui::BitmapMode::Center);
-    screen.frame().hit(fui::Rect{static_cast<int16_t>(bx - 6), static_cast<int16_t>(y),
-                                 static_cast<int16_t>(CC_STEP_D + 12), CC_LIGHT_H},
-                       ACTION_BRIGHTNESS_STEP, static_cast<int16_t>(side), fui::InputTouch);
-  }
-  const int sliderL = left + CC_STEP_D + CC_STEP_GAP;
-  const int sliderR = right - CC_STEP_D - CC_STEP_GAP;
-  const int travelStart = sliderL + CC_KNOB_W / 2;
-  const int travelEnd = sliderR - CC_KNOB_W / 2;
-  const uint8_t shown = brightness;
-  const int knobX = travelStart + (travelEnd - travelStart) * lightPermilleFromPercent(shown) / 1000;
-  drawThinSlider(sliderL, sliderR, stepCy, knobX, CC_KNOB_W);
-  char percent[8];
-  std::snprintf(percent, sizeof(percent), "%u%%", static_cast<unsigned>(shown));
-  // UI_10 bold keeps "100%" (58 px) inside the 72 px knob.
-  const int textW = renderer.getTextWidth(UI_10_FONT_ID, percent, EpdFontFamily::BOLD);
-  renderer.drawText(UI_10_FONT_ID, knobX - textW / 2, y + (CC_LIGHT_H - renderer.getLineHeight(UI_10_FONT_ID)) / 2,
-                    percent, true, EpdFontFamily::BOLD);
-  // The whole slider takes drags, the knob's overhang at either end too.
-  lightSliderW = sliderR - sliderL;
-  screen.frame().hit(fui::Rect{static_cast<int16_t>(sliderL), static_cast<int16_t>(y),
-                               static_cast<int16_t>(lightSliderW), CC_LIGHT_H},
-                     ACTION_BRIGHTNESS, 0, fui::InputTouch | fui::InputDrag);
-  y += CC_LIGHT_H;
-
-  // Warmth: - and + at the ends, then cold (snowflake) and warm (flame).
-  if (Frontlight.hasColorTemperature()) {
-    y += CC_WARMTH_GAP;
-    const int midY = y + CC_WARMTH_H / 2;
-    const int stepInset = (CC_STEP_D - CC_SMALL_STEP_D) / 2;  // centred under the light's - / +
+  const auto addSlider = [&](const char* name, const uint8_t value, const int permille, const freeink::Icon& low,
+                             const freeink::Icon& high, const fui::ActionId sliderAction,
+                             const fui::ActionId stepAction, int& sliderWidth) {
+    renderer.drawText(UI_10_FONT_ID, left + 4, y, name);
+    char percent[8];
+    std::snprintf(percent, sizeof(percent), "%u%%", static_cast<unsigned>(value));
+    renderer.drawText(UI_10_FONT_ID, right - 4 - renderer.getTextWidth(UI_10_FONT_ID, percent, EpdFontFamily::BOLD), y,
+                      percent, true, EpdFontFamily::BOLD);
+    y += labelH + CC_LABEL_GAP;
+    const int midY = y + CC_SLIDER_H / 2;
     for (const int side : {-1, +1}) {
-      const int bx = side < 0 ? left + stepInset : right - stepInset - CC_SMALL_STEP_D;
-      renderer.fillRoundedRect(bx, midY - CC_SMALL_STEP_D / 2, CC_SMALL_STEP_D, CC_SMALL_STEP_D, CC_SMALL_STEP_D / 2,
-                               Color::White);
-      renderer.drawRoundedRect(bx, midY - CC_SMALL_STEP_D / 2, CC_SMALL_STEP_D, CC_SMALL_STEP_D, 2,
-                               CC_SMALL_STEP_D / 2, true);
-      target.bitmap(fui::Rect{static_cast<int16_t>(bx + (CC_SMALL_STEP_D - CC_ICON) / 2),
+      const int bx = side < 0 ? left : right - CC_STEP_D;
+      renderer.fillRoundedRect(bx, midY - CC_STEP_D / 2, CC_STEP_D, CC_STEP_D, CC_STEP_D / 2, Color::White);
+      renderer.drawRoundedRect(bx, midY - CC_STEP_D / 2, CC_STEP_D, CC_STEP_D, 2, CC_STEP_D / 2, true);
+      target.bitmap(fui::Rect{static_cast<int16_t>(bx + (CC_STEP_D - CC_ICON) / 2),
                               static_cast<int16_t>(midY - CC_ICON / 2), CC_ICON, CC_ICON},
                     fui::bitmapFromIcon(side < 0 ? icon_v_minus_24 : icon_v_plus_24), fui::BitmapMode::Center);
-      screen.frame().hit(fui::Rect{static_cast<int16_t>(bx - 8), static_cast<int16_t>(y - 10),
-                                   static_cast<int16_t>(CC_SMALL_STEP_D + 16), static_cast<int16_t>(CC_WARMTH_H + 20)},
-                         ACTION_WARMTH_STEP, static_cast<int16_t>(side), fui::InputTouch);
+      screen.frame().hit(fui::Rect{static_cast<int16_t>(bx - 8), static_cast<int16_t>(y - 4),
+                                   static_cast<int16_t>(CC_STEP_D + 16), static_cast<int16_t>(CC_SLIDER_H + 8)},
+                         stepAction, static_cast<int16_t>(side), fui::InputTouch);
     }
-    const int coldX = left + CC_STEP_D + CC_STEP_GAP;
-    const int warmX = right - CC_STEP_D - CC_STEP_GAP - CC_ICON;
-    target.bitmap(fui::Rect{static_cast<int16_t>(coldX), static_cast<int16_t>(midY - CC_ICON / 2), CC_ICON, CC_ICON},
-                  fui::bitmapFromIcon(icon_v_snowflake_24), fui::BitmapMode::Center);
-    target.bitmap(fui::Rect{static_cast<int16_t>(warmX), static_cast<int16_t>(midY - CC_ICON / 2), CC_ICON, CC_ICON},
-                  fui::bitmapFromIcon(icon_v_flame_on_24), fui::BitmapMode::Center);
-    const int trackL = coldX + CC_ICON + 8;
-    const int trackR = warmX - 8;
+    const int lowX = left + CC_STEP_D + CC_STEP_GAP;
+    const int highX = right - CC_STEP_D - CC_STEP_GAP - CC_ICON;
+    target.bitmap(fui::Rect{static_cast<int16_t>(lowX), static_cast<int16_t>(midY - CC_ICON / 2), CC_ICON, CC_ICON},
+                  fui::bitmapFromIcon(low), fui::BitmapMode::Center);
+    target.bitmap(fui::Rect{static_cast<int16_t>(highX), static_cast<int16_t>(midY - CC_ICON / 2), CC_ICON, CC_ICON},
+                  fui::bitmapFromIcon(high), fui::BitmapMode::Center);
+    const int trackL = lowX + CC_ICON + 8;
+    const int trackR = highX - 8;
     // The knob covers each end of the track at 0 % and 100 %.
-    const int wx = trackL + CC_WARM_KNOB_D / 2 + (trackR - trackL - CC_WARM_KNOB_D) * warmth / 100;
-    drawThinSlider(trackL, trackR, midY, wx, CC_WARM_KNOB_D);
-    warmthSliderW = trackR - trackL;
-    screen.frame().hit(fui::Rect{static_cast<int16_t>(trackL), static_cast<int16_t>(y - 8),
-                                 static_cast<int16_t>(trackR - trackL), static_cast<int16_t>(CC_WARMTH_H + 16)},
-                       ACTION_WARMTH, 0, fui::InputTouch | fui::InputDrag);
-    y += CC_WARMTH_H;
+    drawThinSlider(trackL, trackR, midY, trackL + CC_KNOB_D / 2 + (trackR - trackL - CC_KNOB_D) * permille / 1000,
+                   CC_KNOB_D);
+    sliderWidth = trackR - trackL;
+    screen.frame().hit(fui::Rect{static_cast<int16_t>(trackL), static_cast<int16_t>(y - 4),
+                                 static_cast<int16_t>(sliderWidth), static_cast<int16_t>(CC_SLIDER_H + 8)},
+                       sliderAction, 0, fui::InputTouch | fui::InputDrag);
+    y += CC_SLIDER_H;
+  };
+  addSlider(tr(STR_BRIGHTNESS), brightness, lightPermilleFromPercent(brightness), icon_v_bulb_24, icon_v_bulb_on_24,
+            ACTION_BRIGHTNESS, ACTION_BRIGHTNESS_STEP, lightSliderW);
+  if (Frontlight.hasColorTemperature()) {
+    y += CC_SLIDER_GAP;
+    addSlider(tr(STR_WARMTH), warmth, warmth * 10, icon_v_snowflake_24, icon_v_flame_on_24, ACTION_WARMTH,
+              ACTION_WARMTH_STEP, warmthSliderW);
   }
 
   // Eight buttons in two rows: black when switched on, label underneath.
@@ -953,10 +933,14 @@ void FrontlightPanelActivity::buildControlCenter(UiApp::ScreenType& screen) {
                   fui::bitmapFromIcon(*icon), fui::BitmapMode::Center,
                   fui::Paint::solid(on ? fui::Color::White : fui::Color::Black));
     const auto style = on ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
-    const std::string label =
-        renderer.truncatedText(SMALL_FONT_ID, I18N.get(controlButtonLabel(button)), columnW - 4, style);
-    const int lw = renderer.getTextWidth(SMALL_FONT_ID, label.c_str(), style);
-    renderer.drawText(SMALL_FONT_ID, cx - lw / 2, top + CC_PILL_H + 6, label.c_str(), true, style);
+    // A long name takes a second line rather than losing its end.
+    const auto lines = renderer.wrappedText(SMALL_FONT_ID, I18N.get(controlButtonLabel(button)), columnW - 4, 2, style);
+    int lineY = top + CC_PILL_H + 6;
+    for (const auto& line : lines) {
+      const int lw = renderer.getTextWidth(SMALL_FONT_ID, line.c_str(), style);
+      renderer.drawText(SMALL_FONT_ID, cx - lw / 2, lineY, line.c_str(), true, style);
+      lineY += renderer.getLineHeight(SMALL_FONT_ID) - 2;
+    }
     if (enabled) {
       screen.frame().hit(fui::Rect{static_cast<int16_t>(cx - columnW / 2), static_cast<int16_t>(top - 4),
                                    static_cast<int16_t>(columnW), static_cast<int16_t>(CC_ROW_PITCH - 8)},

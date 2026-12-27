@@ -10,8 +10,12 @@
 #include <Memory.h>
 #include <Xtc.h>
 
+#include <LibraryBuilder.h>
 #include <cstdio>
 
+#include "../util/ConfirmationActivity.h"
+#include "../util/OptionSelectionActivity.h"
+#include "activities/ActivityManager.h"
 #include "BookmarkStore.h"
 #include "ClippingStore.h"
 #include "CrossPointSettings.h"
@@ -304,6 +308,133 @@ void drawToast(const GfxRenderer& renderer, const char* msg) {
   renderer.fillRect(toastX, toastY, toastW, toastH, true);
   renderer.drawText(UI_10_FONT_ID, toastX + toastPadX, toastY + toastPadY, msg, false);
   renderer.displayBuffer();
+}
+
+namespace {
+// A question first; the action only on Confirm.
+void ask(const MenuHost& host, const std::string& heading, const std::string& title, std::function<void()> yes) {
+  host.open(makeUniqueNoThrow<ConfirmationActivity>(host.renderer, host.input, heading, title),
+            [host, yes = std::move(yes)](const ActivityResult& answer) {
+              if (!answer.isCancelled) yes();
+              host.changed();
+            });
+}
+
+void say(const MenuHost& host, const char* message) {
+  drawToast(host.renderer, message);
+  delay(1000);
+}
+}  // namespace
+
+void confirmDelete(const MenuHost& host, const RecentBook& book) {
+  ask(host, std::string(tr(STR_DELETE)) + "? ", book.title, [path = book.path] {
+    clearFileMetadata(path);
+    if (!Storage.remove(path.c_str())) {
+      LOG_ERR("BKA", "Failed to delete file: %s", path.c_str());
+      return;
+    }
+    library::invalidateLibraryIndex();
+    RECENT_BOOKS.removeByPath(path);
+  });
+}
+
+void showMenu(const MenuHost& host, const RecentBook& book, const bool includeRemoveFromRecents,
+              const bool ignoreInitialConfirmRelease) {
+  std::vector<FileBrowserActionActivity::MenuItem> items =
+      buildBookActionItems(book.path, includeRemoveFromRecents);
+  if (canSendNearby(book.path)) items.push_back({FileBrowserAction::SendNearby, StrId::STR_SEND_NEARBY_BOOK});
+
+  host.open(
+      makeUniqueNoThrow<FileBrowserActionActivity>(host.renderer, host.input, book.title, std::move(items),
+                                                   ignoreInitialConfirmRelease),
+      [host, book](const ActivityResult& result) {
+        const auto* chosen = std::get_if<FileBrowserActionResult>(&result.data);
+        if (result.isCancelled || !chosen) return;
+
+        switch (static_cast<FileBrowserAction>(chosen->action)) {
+          case FileBrowserAction::ToggleBookStatsTracking: {
+            bool enabled = false;
+            if (!toggleBookStatsTracking(book.path, enabled)) {
+              const std::string error = std::string(tr(STR_TRACK_READING_STATS)) + " " + tr(STR_FAILED_LOWER);
+              drawToast(host.renderer, error.c_str());
+            }
+            host.changed();
+            return;
+          }
+          case FileBrowserAction::ReadingStats:
+            host.open(createReadingStatsActivity(host.renderer, host.input, book.path, book.title),
+                      [host](const ActivityResult&) { host.changed(); });
+            return;
+          case FileBrowserAction::Delete:
+            confirmDelete(host, book);
+            return;
+          case FileBrowserAction::DeleteCache:
+            ask(host, confirmationHeading(StrId::STR_DELETE_CACHE), book.title, [host, path = book.path] {
+              if (!clearBookCache(path)) {
+                LOG_ERR("BKA", "Failed to clear book cache for: %s", path.c_str());
+              } else {
+                say(host, tr(STR_BOOK_CACHE_DELETED));
+              }
+            });
+            return;
+          case FileBrowserAction::DeleteStats:
+            ask(host, confirmationHeading(StrId::STR_DELETE_BOOK_STATS), book.title, [host, path = book.path] {
+              if (!deleteBookStats(path)) {
+                LOG_ERR("BKA", "Failed to delete book stats for: %s", path.c_str());
+              } else {
+                say(host, tr(STR_BOOK_STATS_DELETED));
+              }
+            });
+            return;
+          case FileBrowserAction::ResetReaderSettings:
+            ask(host, confirmationHeading(StrId::STR_RESET_BOOK_READER_SETTINGS), book.title,
+                [host, path = book.path] {
+                  if (!resetBookReaderSettings(path)) {
+                    LOG_ERR("BKA", "Failed to reset reader settings for: %s", path.c_str());
+                  } else {
+                    say(host, tr(STR_BOOK_READER_SETTINGS_RESET));
+                  }
+                });
+            return;
+          case FileBrowserAction::Rate:
+            host.open(createRatingActivity(host.renderer, host.input, book.path, book.title, book.author),
+                      [host](const ActivityResult&) { host.changed(); });
+            return;
+          case FileBrowserAction::ToggleCompleted: {
+            bool completed = false;
+            if (toggleBookCompleted(book.path, book.title, completed)) {
+              say(host, completed ? tr(STR_MARKED_FINISHED) : tr(STR_MARKED_UNFINISHED));
+            }
+            host.changed();
+            return;
+          }
+          case FileBrowserAction::EpubRenderMode: {
+            const uint8_t current = epubRenderModeDisplayIndex(EpubReaderActivity::loadBookRenderMode(book.path));
+            host.open(makeUniqueNoThrow<OptionSelectionActivity>(host.renderer, host.input, "BookEpubRenderMode",
+                                                                 StrId::STR_EPUB_RENDER_MODE, epubRenderModeOptions(),
+                                                                 current),
+                      [host, path = book.path](const ActivityResult& picked) {
+                        const auto* selection = std::get_if<OptionSelectionResult>(&picked.data);
+                        if (!picked.isCancelled && selection &&
+                            !EpubReaderActivity::saveBookRenderMode(path,
+                                                                    epubRenderModeForDisplayIndex(selection->index))) {
+                          LOG_ERR("BKA", "Failed to save render mode for: %s", path.c_str());
+                        }
+                        host.changed();
+                      });
+            return;
+          }
+          case FileBrowserAction::RemoveFromRecents:
+            ask(host, tr(STR_REMOVE_FROM_RECENTS), book.title,
+                [path = book.path] { RECENT_BOOKS.removeByPath(path); });
+            return;
+          case FileBrowserAction::SendNearby:
+            activityManager.goToNearbyBookSend(book.path, false);
+            return;
+          default:  // file and picture actions never appear in a book's menu
+            return;
+        }
+      });
 }
 
 }  // namespace BookActions

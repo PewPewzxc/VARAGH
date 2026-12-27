@@ -113,6 +113,7 @@ EInkDisplay::RefreshMode convertRefreshMode(HalDisplay::RefreshMode mode) {
 }
 
 void HalDisplay::displayBuffer(HalDisplay::RefreshMode mode, bool turnOffScreen) {
+  if (refreshHeld()) return;
   const PanelTimer timer(panelTimeUs_);
   if (fullRefreshNext_) {
     fullRefreshNext_ = false;
@@ -146,6 +147,7 @@ void HalDisplay::setInverted(bool inverted) {
 }
 
 void HalDisplay::displayBufferAsync(HalDisplay::RefreshMode mode) {
+  if (refreshHeld()) return;
   const PanelTimer timer(panelTimeUs_);
   if (fullRefreshNext_) {
     fullRefreshNext_ = false;
@@ -186,6 +188,7 @@ HalDisplay::GrayscaleCapabilities HalDisplay::grayscaleCapabilities(GrayscaleMod
 bool HalDisplay::supportsAsyncGrayscaleBase() const { return grayscaleCapabilities().asyncBase; }
 
 bool HalDisplay::displayGrayscaleBase(GrayscaleMode mode, RefreshMode fallback, bool turnOffScreen) {
+  if (refreshHeld()) return true;
   const PanelTimer timer(panelTimeUs_);
   HalSpiBus::Lock spiLock;
   if (fullRefreshNext_) {
@@ -198,6 +201,7 @@ bool HalDisplay::displayGrayscaleBase(GrayscaleMode mode, RefreshMode fallback, 
 }
 
 void HalDisplay::refreshDisplay(HalDisplay::RefreshMode mode, bool turnOffScreen) {
+  if (refreshHeld()) return;
   const PanelTimer timer(panelTimeUs_);
   HalSpiBus::Lock spiLock;
 
@@ -231,11 +235,13 @@ uint8_t* HalDisplay::lendFrameBufferStorage(uint32_t* sizeOut) {
 void HalDisplay::returnFrameBufferStorage() { einkDisplay.returnBuildStorage(); }
 
 void HalDisplay::copyGrayscaleBuffers(const uint8_t* lsbBuffer, const uint8_t* msbBuffer) {
+  if (refreshHeld()) return;
   const PanelTimer timer(panelTimeUs_);
   einkDisplay.copyGrayscaleBuffers(lsbBuffer, msbBuffer);
 }
 
 void HalDisplay::displayGrayscaleBase(RefreshMode fallback, bool turnOffScreen) {
+  if (refreshHeld()) return;
   const PanelTimer timer(panelTimeUs_);
   if (fullRefreshNext_) {
     fullRefreshNext_ = false;
@@ -266,21 +272,25 @@ void HalDisplay::preconditionGrayscale(uint16_t x, uint16_t y, uint16_t w, uint1
 }
 
 void HalDisplay::copyGrayscaleLsbBuffers(const uint8_t* lsbBuffer) {
+  if (refreshHeld()) return;
   const PanelTimer timer(panelTimeUs_);
   einkDisplay.copyGrayscaleLsbBuffers(lsbBuffer);
 }
 
 void HalDisplay::copyGrayscaleMsbBuffers(const uint8_t* msbBuffer) {
+  if (refreshHeld()) return;
   const PanelTimer timer(panelTimeUs_);
   einkDisplay.copyGrayscaleMsbBuffers(msbBuffer);
 }
 
 void HalDisplay::cleanupGrayscaleBuffers(const uint8_t* bwBuffer) {
+  if (refreshHeld()) return;
   const PanelTimer timer(panelTimeUs_);
   einkDisplay.cleanupGrayscaleBuffers(bwBuffer);
 }
 
 void HalDisplay::displayGrayBuffer(bool turnOffScreen) {
+  if (refreshHeld()) return;
   const PanelTimer timer(panelTimeUs_);
   HalSpiBus::Lock spiLock;
   countGrayscale();
@@ -288,6 +298,7 @@ void HalDisplay::displayGrayBuffer(bool turnOffScreen) {
 }
 
 void HalDisplay::writeGrayscalePlaneStrip(bool lsbPlane, const uint8_t* rows, uint16_t yStart, uint16_t numRows) {
+  if (refreshHeld()) return;
   const PanelTimer timer(panelTimeUs_);
   HalSpiBus::Lock spiLock;
   einkDisplay.writeGrayscalePlaneStrip(lsbPlane ? EInkDisplay::GRAY_PLANE_LSB : EInkDisplay::GRAY_PLANE_MSB, rows,

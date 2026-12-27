@@ -341,6 +341,26 @@ void DictionaryWordSelectActivity::clearFrontButtonHintArea() {
   }
 }
 
+void DictionaryWordSelectActivity::rememberSelection() {
+  selectionMarkCount_ = 0;
+  int from = -1;
+  int to = -1;
+  if (!navigator.getLookupSelectionRange(from, to)) return;
+  if (from > to) std::swap(from, to);
+  for (int i = from; i <= to; ++i) {
+    const auto* word = navigator.getWordAt(i);
+    if (!word) continue;
+    const int16_t right = static_cast<int16_t>(word->screenX + word->width);
+    if (selectionMarkCount_ > 0 && selectionMarks_[selectionMarkCount_ - 1].top == word->screenY) {
+      auto& mark = selectionMarks_[selectionMarkCount_ - 1];
+      mark.left = std::min(mark.left, word->screenX);
+      mark.right = std::max(mark.right, right);
+    } else if (selectionMarkCount_ < kMaxSelectionMarks) {
+      selectionMarks_[selectionMarkCount_++] = {word->screenX, word->screenY, right};
+    }
+  }
+}
+
 void DictionaryWordSelectActivity::renderDefinitionBackground() {
   std::unique_ptr<Page> reloadedPage;
   const Page* backgroundPage = page.get();
@@ -363,6 +383,11 @@ void DictionaryWordSelectActivity::renderDefinitionBackground() {
   backgroundPage->render(renderer, SETTINGS.getReaderFontId(), marginLeft, marginTop, foregroundBlack);  // scan pass
   scope.endScanAndPrewarm();
   backgroundPage->render(renderer, SETTINGS.getReaderFontId(), marginLeft, marginTop, foregroundBlack);
+  const int lineHeight = renderer.getLineHeight(SETTINGS.getReaderFontId());
+  for (int i = 0; i < selectionMarkCount_; ++i) {
+    const auto& mark = selectionMarks_[i];
+    renderer.invertRect(mark.left - 2, mark.top - 1, mark.right - mark.left + 4, lineHeight + 2);
+  }
 }
 
 void DictionaryWordSelectActivity::renderDefinitionBackgroundCallback(void* context) {
@@ -863,6 +888,7 @@ void DictionaryWordSelectActivity::finishTouchSelection(std::string phrase, cons
     default:
       break;
   }
+  rememberSelection();
   controller.lookupOrPopup(phrase, wordCount);
   if (controller.isLookingUp()) captureClippingRequest();
 }
@@ -1050,6 +1076,7 @@ void DictionaryWordSelectActivity::runAskChoice(const int choice) {
   askOpen_ = false;
   forceFullRepaintOnNextRender();
   if (choice == 0) {
+    rememberSelection();
     controller.lookupOrPopup(askPhrase_, askWordCount_);
     if (controller.isLookingUp()) navigator.clearCompletedSelection();
   } else if (choice == 1) {
@@ -1090,6 +1117,7 @@ void DictionaryWordSelectActivity::finishTouchLookupOnCurrentPage(const std::str
   pendingClippingRequest_ = request;
   hasPendingClippingRequest_ = true;
   touchDragLookup_ = false;
+  rememberSelection();
   controller.lookupOrPopup(phrase, wordCount);
 }
 
@@ -1286,6 +1314,7 @@ void DictionaryWordSelectActivity::openAddTo(const std::string& text, const size
     // files the card. (From the not-found popup there is no meaning to be had.)
     if (known && from != AddToFrom::NotFoundPopup && category.type == HighlightFormat::CategoryType::Flashcards) {
       flashcardCategoryForLookup_ = categoryId;
+      rememberSelection();
       controller.lookupOrPopup(text, wordCount);
       if (controller.isLookingUp()) {
         navigator.clearCompletedSelection();
@@ -1384,6 +1413,11 @@ void DictionaryWordSelectActivity::loop() {
         if (flashcardCategoryForLookup_ != UINT16_MAX) {
           definition->addToCategoryOnEnter(flashcardCategoryForLookup_);
           flashcardCategoryForLookup_ = UINT16_MAX;
+        }
+        if (selectionMarkCount_ > 0) {
+          definition->setSelectionSpan(
+              selectionMarks_[0].top,
+              selectionMarks_[selectionMarkCount_ - 1].top + renderer.getLineHeight(SETTINGS.getReaderFontId()));
         }
         suspendWorkingSet();
         startActivityForResult(std::move(definition), [this](const ActivityResult& result) {

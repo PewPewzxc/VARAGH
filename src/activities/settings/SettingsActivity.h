@@ -26,6 +26,7 @@ enum class SettingAction {
   OPDSBrowser,
   DisplaySleepScreen,
   DisplayFrontlight,
+  DisplayDeskTiles,
   ReaderFontOptions,
   ReaderPageLayout,
   ScreenMargin,
@@ -224,6 +225,28 @@ inline bool settingShowsNavigationCaret(const SettingInfo& setting) {
          setting.action == SettingAction::QuickActions || setting.action == SettingAction::TtfRendering;
 }
 
+// Values with a screen of their own (a slider with a preview, or a time).
+inline bool settingValueHasScreen(const SettingInfo& setting) {
+  return setting.type == SettingType::VALUE &&
+         (setting.value16Ptr != nullptr || setting.valuePtr == &CrossPointSettings::wordSpacing ||
+          setting.valuePtr == &CrossPointSettings::lineHeightPercent ||
+          setting.valuePtr == &CrossPointSettings::screenMarginVertical ||
+          setting.valuePtr == &CrossPointSettings::screenMarginHorizontal ||
+          setting.valuePtr == &CrossPointSettings::readingIdleTimeThresholdUnits ||
+          setting.valuePtr == &CrossPointSettings::clockUtcOffsetQ);
+}
+
+// The mark at the end of a row tells what a tap does: arrow = another screen, up/down = the sheet of values.
+inline bool settingOpensScreen(const SettingInfo& setting) {
+  return settingShowsNavigationCaret(setting) || settingValueHasScreen(setting) ||
+         (setting.type == SettingType::ACTION && setting.action != SettingAction::Language) ||
+         setting.type == SettingType::STRING || setting.nameId == StrId::STR_FONT_FAMILY;
+}
+inline bool settingPicksValue(const SettingInfo& setting) {
+  return !settingOpensScreen(setting) && (setting.type == SettingType::ENUM || setting.type == SettingType::VALUE ||
+                                          setting.action == SettingAction::Language);
+}
+
 class SettingsActivity final : public Activity {
  public:
   enum class View : uint8_t { Root, FileBrowser };
@@ -239,11 +262,11 @@ class SettingsActivity final : public Activity {
   // Per-category settings derived from shared list + device-only actions
   std::vector<SettingInfo> displaySettings;
   std::vector<SettingInfo> displaySleepSettings;
-  std::vector<SettingInfo> displayFrontlightSettings;
+  std::vector<SettingInfo> dateTimeSettings;
+  std::vector<SettingInfo> displayDeskTileSettings;
   std::vector<SettingInfo> readerSettings;
-  std::vector<SettingInfo> readerFontSettings;
   std::vector<SettingInfo> readerPageLayoutSettings;
-  std::vector<SettingInfo> readerScreenMarginSettings;
+  std::vector<SettingInfo> languageSettings;
   std::vector<SettingInfo> controlsSettings;
   std::vector<SettingInfo> controlsPowerSettings;
   std::vector<SettingInfo> controlsHomeButtonSettings;
@@ -251,14 +274,11 @@ class SettingsActivity final : public Activity {
   std::vector<SettingInfo> controlsSideButtonSettings;
   std::vector<SettingInfo> controlsControlCenterSettings;
   std::vector<SettingInfo> controlsTapsGesturesSettings;
-  std::vector<SettingInfo> controlsTwoFingerSwipeSettings;
-  std::vector<SettingInfo> controlsEdgeGestureSettings;
   std::vector<SettingInfo> generalSettings;
   std::vector<SettingInfo> networkSettings;
   std::vector<SettingInfo> systemFilesCacheSettings;
   std::vector<SettingInfo> fileBrowserSettings;
   std::vector<SettingInfo> systemReadingStatsSettings;
-  std::vector<SettingInfo> systemGlobalStatsSettings;
   const std::vector<SettingInfo>* currentSettings = nullptr;
 
   bool preserveQuickResumeTimeoutOn = false;
@@ -302,12 +322,14 @@ class SettingsActivity final : public Activity {
   void openGroup(int group);
   void goBack();
   void buildGroupList(UiApp::ScreenType& screen);
+  void drawClockSample(UiApp::ScreenType& screen);
   void setCurrentSettingsForCategory();
   StrId activeSubmenuTitleId() const;
   void openSubmenu(SettingAction action);
   void closeSubmenu();
   bool currentSettingUsesOptionMenu(const SettingInfo& setting) const;
   void openEnumOptionPicker(const SettingInfo& setting);
+  void openValueOptionPicker(const SettingInfo& setting);
   void openScreenMarginPicker(const SettingInfo& setting);
   void openWordSpacingPicker();
   void openLanguagePicker();

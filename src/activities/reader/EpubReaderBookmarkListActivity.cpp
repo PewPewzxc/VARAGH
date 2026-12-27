@@ -103,7 +103,7 @@ void EpubReaderBookmarkListActivity::loop() {
     return;
   }
   if (!bookmarks.empty() && mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
-      mappedInput.getHeldTime() >= ReaderUtils::DELETE_HOLD_MS) {
+      mappedInput.getHeldTime() >= SETTINGS.getHoldMs()) {
     showBookmarkDeletePopup();
     return;
   }

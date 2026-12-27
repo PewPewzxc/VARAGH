@@ -40,7 +40,7 @@ constexpr StrId menuDescs[] = {StrId::STR_JOIN_DESC,     StrId::STR_CALIBRE_DESC
                                StrId::STR_AIRDROP_DESC,
 #endif
                                StrId::STR_RECEIVE_NEARBY_BOOK_DESC, StrId::STR_NEARBY_STATS_SYNC_DESC};
-constexpr UIIcon menuIcons[] = {UIIcon::Wifi,     UIIcon::Library, UIIcon::Hotspot, UIIcon::Transfer,
+constexpr UIIcon menuIcons[] = {UIIcon::Wifi,     UIIcon::Book, UIIcon::Hotspot, UIIcon::Transfer,
 #if CROSSPOINT_AIRDROP
                                 UIIcon::Transfer,
 #endif
@@ -53,7 +53,7 @@ constexpr StrId menuItems[] = {StrId::STR_JOIN_NETWORK, StrId::STR_CALIBRE_WIREL
                                StrId::STR_RECEIVE_NEARBY_BOOK, StrId::STR_NEARBY_STATS_SYNC};
 constexpr StrId menuDescs[] = {StrId::STR_JOIN_DESC, StrId::STR_CALIBRE_DESC, StrId::STR_HOTSPOT_DESC,
                                StrId::STR_RECEIVE_NEARBY_BOOK_DESC, StrId::STR_NEARBY_STATS_SYNC_DESC};
-constexpr UIIcon menuIcons[] = {UIIcon::Wifi, UIIcon::Library, UIIcon::Hotspot, UIIcon::Transfer, UIIcon::Transfer};
+constexpr UIIcon menuIcons[] = {UIIcon::Wifi, UIIcon::Book, UIIcon::Hotspot, UIIcon::Transfer, UIIcon::Transfer};
 #endif
 
 constexpr int ALL_MENU_ITEM_COUNT = sizeof(menuModes) / sizeof(menuModes[0]);

@@ -367,6 +367,7 @@ void DictionarySelectActivity::buildListScreen(UiApp::ScreenType& screen) {
   props.items = items.data();
   props.count = static_cast<uint16_t>(items.size());
   props.selectedIndex = static_cast<int16_t>(selectedIndex);
+  props.keepSelection = true;  // marks the current choice
   props.action = ACTION_ROW;
   props.inputMask = fui::InputTouch;
   props.valueInset = 8;

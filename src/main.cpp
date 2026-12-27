@@ -150,6 +150,7 @@ static ButtonShortcutController buttonShortcutController;
 static unsigned long lastX4ProHomeKeyTapAt = 0;
 static bool x4ProHomeKeyTapPending = false;
 static bool x4ProHomeKeySecondPress = false;
+static bool x4ProHomeKeyTapDone = false;  // the single tap already went Home
 // A held power button can span deep-sleep wake and the first main-loop frame.
 // Do not treat that wake gesture as an in-session shortcut until it has been released.
 static bool powerButtonReleasedSinceWake = false;
@@ -724,7 +725,7 @@ bool handleGlobalPowerButtonAction(const CrossPointSettings::SHORT_PWRBTN action
     case CrossPointSettings::SHORT_PWRBTN::TOGGLE_FRONTLIGHT: {
       if (!Frontlight.present()) return false;
       const bool lightOn = !Frontlight.isOn();
-      Frontlight.setOn(lightOn);
+      Frontlight.fadeOn(lightOn);
       SETTINGS.frontlightOn = lightOn ? 1 : 0;
       activityManager.persistGlobalSettings();
       LOG_INF("LIGHT", "Frontlight toggled %s by shortcut", lightOn ? "on" : "off");
@@ -887,22 +888,43 @@ void putTiltSensorToSleepForDeepSleep() {
 // VARAGH "Home" action. It repeats the Back step until the Home screen shows, so
 // every screen on the way closes through its own back route and saves what it
 // must; jumping straight to Home would skip that for the reader option screens.
+// The panel is held meanwhile, so the user sees one jump, not every step.
 constexpr uint8_t X4PRO_GO_HOME_MAX_STEPS = 12;
 constexpr unsigned long X4PRO_GO_HOME_TIMEOUT_MS = 4000;
 uint8_t x4ProGoHomeStepsLeft = 0;
+bool x4ProGoingHome = false;
 unsigned long x4ProGoHomeStartedAt = 0;
 
-void cancelX4ProGoHome() { x4ProGoHomeStepsLeft = 0; }
+void holdScreenForHome(const bool hold) {
+#ifndef SIMULATOR
+  display.holdRefresh(hold ? X4PRO_GO_HOME_TIMEOUT_MS : 0);
+#else
+  (void)hold;
+#endif
+}
+
+// Ends a Home jump, however it went, and shows where it got to.
+void cancelX4ProGoHome() {
+  if (!x4ProGoingHome) return;
+  x4ProGoingHome = false;
+  x4ProGoHomeStepsLeft = 0;
+  holdScreenForHome(false);
+  activityManager.requestUpdate();
+}
 
 void advanceX4ProGoHome() {
-  if (x4ProGoHomeStepsLeft == 0) return;
+  if (!x4ProGoingHome) return;
   if (activityManager.isHomeActivity() || millis() - x4ProGoHomeStartedAt > X4PRO_GO_HOME_TIMEOUT_MS) {
-    x4ProGoHomeStepsLeft = 0;
     mappedInputManager.clearDeferredHomeGesture();
+    cancelX4ProGoHome();
     return;
   }
   // The previous step has not been taken yet (a screen change is still pending).
   if (mappedInputManager.hasDeferredHomeGesture()) return;
+  if (x4ProGoHomeStepsLeft == 0) {
+    cancelX4ProGoHome();
+    return;
+  }
   --x4ProGoHomeStepsLeft;
   mappedInputManager.queueDeferredHomeGesture();
 }
@@ -916,10 +938,12 @@ bool executeX4ProHomeButtonAction(const uint8_t action,
       if (activityManager.isHomeActivity()) return false;
       x4ProGoHomeStepsLeft = X4PRO_GO_HOME_MAX_STEPS;
       x4ProGoHomeStartedAt = millis();
+      x4ProGoingHome = true;
+      holdScreenForHome(true);
       return true;
     case CrossPointSettings::HOME_BUTTON_TOGGLE_FRONTLIGHT: {
       const bool lightOn = !Frontlight.isOn();
-      Frontlight.setOn(lightOn);
+      Frontlight.fadeOn(lightOn);
       SETTINGS.frontlightOn = lightOn ? 1 : 0;
       activityManager.persistGlobalSettings();
       LOG_INF("LIGHT", "Frontlight toggled %s by Home key", lightOn ? "on" : "off");
@@ -1059,7 +1083,9 @@ bool handleX4ProHomeKeyShortcuts() {
     // A single-tap action must wait briefly so the reader does not navigate
     // away before a second capacitive-key tap can be recognized.
     x4ProHomeKeyTapPending = false;
-    if (SETTINGS.homeButtonTapAction == CrossPointSettings::HOME_BUTTON_BACK_HOME) {
+    if (x4ProHomeKeyTapDone) {
+      // Home was taken at the tap itself; only the wait for a second one ends here.
+    } else if (SETTINGS.homeButtonTapAction == CrossPointSettings::HOME_BUTTON_BACK_HOME) {
       // Keep reader menus and other overlays on their existing local Home route.
       mappedInputManager.queueDeferredHomeGesture();
     } else {
@@ -1084,6 +1110,13 @@ bool handleX4ProHomeKeyShortcuts() {
     lastX4ProHomeKeyTapAt = now;
     x4ProHomeKeyTapPending = true;
     x4ProHomeKeySecondPress = false;
+    // Outside a book, going Home loses nothing, so it does not wait; a second
+    // tap still does the double-tap action (the light).
+    x4ProHomeKeyTapDone =
+        SETTINGS.homeButtonTapAction == CrossPointSettings::HOME_BUTTON_HOME && !activityManager.isReaderActivity();
+    if (x4ProHomeKeyTapDone) {
+      executeX4ProHomeButtonAction(SETTINGS.homeButtonTapAction, QuickLockTrigger::HomeTap);
+    }
     return true;
   }
 

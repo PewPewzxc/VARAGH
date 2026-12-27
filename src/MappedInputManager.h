@@ -82,6 +82,7 @@ class MappedInputManager {
 #endif
 
   void update() const;
+  void updateFocusRows() const;
   void suppressNextBackRelease() { releaseSuppression.suppressBack(); }
   void suppressNextConfirmRelease() { releaseSuppression.suppressConfirm(); }
   void suppressNextPowerRelease() { releaseSuppression.suppressPower(); }
@@ -144,6 +145,8 @@ class MappedInputManager {
   bool wasTabTouchedDown(int& id) const;
   bool wasCoverTapped(int& id) const;
   bool wasCoverTouchedDown(int& id) const;
+  // A finger held on a book cover, for the hold length in settings.
+  bool wasCoverHeld(int& id) const;
   // Raw release edge, also true when the contact ended in a swipe or drag-off
   // (which wasScreenTapped never reports). InputSnapshot builders forward it
   // off-target so FreeInkUI routing clears its pressed-element state.
@@ -212,6 +215,7 @@ class MappedInputManager {
   constexpr bool wasTabTouchedDown(int&) const { return false; }
   constexpr bool wasCoverTapped(int&) const { return false; }
   constexpr bool wasCoverTouchedDown(int&) const { return false; }
+  constexpr bool wasCoverHeld(int&) const { return false; }
   constexpr bool wasScreenTouchReleased() const { return false; }
   constexpr bool wasTapInRect(int, int, int, int) const { return false; }
   constexpr bool wasListItemTapped(int&, int, int, int, int, bool) const { return false; }

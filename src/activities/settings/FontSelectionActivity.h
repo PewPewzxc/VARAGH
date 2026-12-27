@@ -1,64 +1,64 @@
 #pragma once
 
-#include <FreeInkApp.h>
 #include <FreeInkUIGfxRenderer.h>
 #include <SdCardFontRegistry.h>
 
-#include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 #include "activities/Activity.h"
+#include "components/OptionPopup.h"
 #include "components/themes/BaseTheme.h"
 #include "util/ButtonNavigator.h"
 
+// Font & Size: a sample in the reading font above the size, the line spacing and
+// the list of fonts. Every tap applies at once, so the sample shows the result.
 class FontSelectionActivity final : public Activity {
  public:
   explicit FontSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                  const SdCardFontRegistry* registry);
 
   void onEnter() override;
-  void onExit() override;
   void loop() override;
   void render(RenderLock&&) override;
 
  private:
-  void handleSelection();
-  void activateSelected();
-  void selectDownloadedBitter();
-  int getFontIdForPreview(int index) const;
-  void renderPreviewPane(int top, int height, int fontId, const char* fontName) const;
-
   struct FontEntry {
     std::string name;
     bool isBuiltin;
     uint8_t settingIndex;
   };
+  enum Row : int { SizeRow = 0, SpacingRow = 1, FirstFontRow = 2 };
+
+  void buildFontList();
+  int currentFontIndex() const;
+  void activateRow(int row);
+  void selectFont(int index);
+  std::vector<uint8_t> pointSizes() const;
+  void setPointSize(uint8_t size);
+  void stepSize(int delta);
+  void stepSpacing(int delta);
+  void openSizeSheet();
+  void openSpacingSheet();
+  void selectDownloadedBitter();
+
+  int rowCount() const { return FirstFontRow + static_cast<int>(fonts_.size()) + (showGetMore_ ? 1 : 0); }
+  int headerBottom() const;
+  int sampleHeight() const;
+  int visibleFontRows() const;
+  // Where a row sits on screen; false while it is scrolled out of the list.
+  bool rowRect(int row, Rect& rect) const;
+  Rect stepRect(const Rect& row, int side) const;
+  void drawSample(const Rect& box) const;
+  void drawStepRow(const Rect& row, const char* label, const char* value);
 
   const SdCardFontRegistry* registry_;
   ButtonNavigator buttonNavigator_;
+  OptionPopup optionPopup_;
   std::vector<FontEntry> fonts_;
-  int selectedIndex_ = 0;
-  int previewFontIndex_ = 0;
-  int integrityAlertFontIndex_ = -1;
-  uint8_t originalFontFamily_ = 0;
-  char originalSdFontFamilyName_[32] = {};
-
-  ThemeMetrics metrics_ = {};
-  int afterHeader = 0;
-  int bottomReserved = 0;
-  int usableHeight = 0;
-  int previewHeight = 0;
-  using UiApp = freeink::ui::FreeInkApp<20, 4>;
   freeink::ui::GfxRendererTarget uiTarget_;
-  UiApp app_;
-  std::atomic<bool> uiReady_{false};
-  int visibleRows_ = 1;
-  int topIndex_ = 0;
-  bool initialViewportPending_ = true;
-
-  static void listScreen(UiApp::ScreenType& screen, void* user);
-  static void onRowEvent(const freeink::ui::ActionEvent& event, void* user);
-  void buildListScreen(UiApp::ScreenType& screen);
+  int selectedRow_ = 0;
+  int topFont_ = 0;
+  bool showGetMore_ = false;
 };

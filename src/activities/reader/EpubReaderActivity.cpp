@@ -3954,7 +3954,7 @@ bool EpubReaderActivity::handleTouchDictionaryLookup() {
     touchDictionaryLookupHandled = false;
     return false;
   }
-  if (touchDictionaryLookupHandled || heldMs < SETTINGS.getWordSelectHoldMs()) {
+  if (touchDictionaryLookupHandled || heldMs < SETTINGS.getHoldMs()) {
     return false;
   }
 
@@ -4158,7 +4158,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
       break;
     }
     case EpubReaderMenuAction::FIND_IN_BOOK:
-      findInBook();
+      findInBook(returnToReaderMenu);
       break;
     case EpubReaderMenuAction::GO_TO_PERCENT: {
       float bookProgress = 0.0f;
@@ -8494,10 +8494,14 @@ void EpubReaderActivity::clearFootnotePreviewState() {
   activeFootnotePreview = false;
 }
 
-void EpubReaderActivity::findInBook() {
-  const auto keepReading = [this](const char* reason) {
+void EpubReaderActivity::findInBook(const bool returnToReaderMenu) {
+  // Backing out goes one level up: to the menu it was opened from.
+  const auto keepReading = [this, returnToReaderMenu](const char* reason) {
     resumeReadingPaceTimer(reason);
-    requestUpdate();
+    if (returnToReaderMenu)
+      openReaderMenu();
+    else
+      requestUpdate();
   };
   auto keyboard =
       makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_FIND_IN_BOOK), lastSearch_, 48);

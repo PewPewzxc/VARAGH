@@ -340,7 +340,7 @@ void EpubReaderClippingListActivity::loop() {
 
   if (CLIPPINGS.clippingCount() > 0 && !longPressConfirmHandled &&
       mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
-      mappedInput.getHeldTime() >= ReaderUtils::DELETE_HOLD_MS) {
+      mappedInput.getHeldTime() >= SETTINGS.getHoldMs()) {
     longPressConfirmHandled = true;
     showClippingActionMenu(true);
     return;
@@ -381,7 +381,7 @@ void EpubReaderClippingListActivity::loop() {
       detailTouchBottom = openButton.y;
     }
 #endif
-    if (!longPressConfirmHandled && mappedInput.isScreenTouchLongPress(touchX, touchY, ReaderUtils::DELETE_HOLD_MS) &&
+    if (!longPressConfirmHandled && mappedInput.isScreenTouchLongPress(touchX, touchY, SETTINGS.getHoldMs()) &&
         touchY >= detailTouchTop && touchY < detailTouchBottom) {
       mappedInput.suppressNextTouchTap();
       longPressConfirmHandled = true;

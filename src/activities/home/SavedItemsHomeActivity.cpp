@@ -25,7 +25,6 @@
 namespace fui = freeink::ui;
 
 namespace {
-constexpr unsigned long SAVED_ITEM_DELETE_HOLD_MS = 1000;
 constexpr fui::ActionId ACTION_ROW = 1;
 
 void mergeBookmarkEntry(std::vector<SavedBookEntry>& out, const BookmarkedBookEntry& entry) {
@@ -114,7 +113,7 @@ void SavedItemsHomeActivity::loop() {
   }
 
   if (!books.empty() && !longPressOpenHandled && mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
-      mappedInput.getHeldTime() >= SAVED_ITEM_DELETE_HOLD_MS) {
+      mappedInput.getHeldTime() >= SETTINGS.getHoldMs()) {
     longPressOpenHandled = true;
     showSavedBookActionMenu(selectedIndex, true);
     return;

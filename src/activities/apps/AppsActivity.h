@@ -6,6 +6,7 @@
 #include "GameUi.h"
 #include "SudokuActivity.h"
 #include "activities/Activity.h"
+#include "components/OptionPopup.h"
 
 // Home > Apps: a tile per built-in app with its icon, its name and a short
 // line about what is going on in it. Manage (top right) lists every app with a
@@ -61,6 +62,7 @@ class AppsActivity final : public Activity {
   Mode mode = Mode::Tiles;
   uint8_t resumeId;
   clockface::Options clockOptions;
+  OptionPopup optionPopup;
   gameui::Box clockSettingsBox;
   gameui::Box clockRows[kClockRowCount];
   SudokuActivity::Options sudokuOptions;

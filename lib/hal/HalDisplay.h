@@ -149,6 +149,14 @@ class HalDisplay {
   // Control Center "Refresh screen": the next update clears ghosting.
   void fullRefreshNext() { fullRefreshNext_ = true; }
 
+  // Keep the picture on the panel as it is while screens close behind it (Home key):
+  // nothing is shown for up to `ms`, so it cannot stick; 0 lets go at once.
+  void holdRefresh(const uint32_t ms) {
+    holdUntilMs_ = ms == 0 ? 0 : millis() + ms;
+    if (ms != 0) framePending_ = false;
+  }
+  bool refreshHeld() const { return holdUntilMs_ != 0 && static_cast<int32_t>(holdUntilMs_ - millis()) > 0; }
+
   // Power hooks the driver fires around long panel BUSY waits, i.e. while a
   // refresh waveform runs and the CPU only waits (see EpdBus::setBusyWaitHooks).
   void setPanelWaitHooks(void (*beginHook)(), void (*endHook)());
@@ -166,6 +174,7 @@ class HalDisplay {
   bool fullRefreshNext_ = false;
   bool deferRefresh_ = false;
   bool readerRefresh_ = false;
+  uint32_t holdUntilMs_ = 0;
   bool framePending_ = false;  // the framebuffer holds a deferred frame the panel has not been given yet
   bool grayOnPanel_ = true;  // the next black-and-white frame must clear gray first (unknown at start)
   void countRefresh(RefreshMode mode);

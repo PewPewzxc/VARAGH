@@ -444,10 +444,9 @@ void BmpViewerActivity::loop() {
   }
 
   if (mappedInput.hasTouchHardware()) {
-    constexpr unsigned long CONTEXT_MENU_HOLD_MS = 1000;
     int touchX = 0;
     int touchY = 0;
-    if (mappedInput.isScreenTouchLongPress(touchX, touchY, CONTEXT_MENU_HOLD_MS)) {
+    if (mappedInput.isScreenTouchLongPress(touchX, touchY, SETTINGS.getHoldMs())) {
       mappedInput.suppressCurrentTouchContact();
       showContextMenu();
       return;

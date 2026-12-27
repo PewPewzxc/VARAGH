@@ -1,3 +1,4 @@
 # Long-press a word on hyphen, Persian, table and footnote pages (needs the chosen dictionary on the card)
+# The back swipe closes the bubble: the Home key would leave the book.
 @browse wait-screen wait:2 @row2 wait-log:reader\senter wait:8
-repeat:5 @word wait-screen wait:3 shot:select{i} press:home wait:3 @next wait:6 end
+repeat:5 @word wait-screen wait:3 shot:select{i} swipe:2,500,240,500 wait:3 @next wait:6 end

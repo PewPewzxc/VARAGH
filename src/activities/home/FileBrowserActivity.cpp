@@ -1160,7 +1160,7 @@ void FileBrowserActivity::loop() {
     const std::string entry = entryNameAt(selectorIndex);
     const bool isDirectory = (entry.back() == '/');
     if (mode == Mode::Books && !longPressConfirmHandled && mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
-        mappedInput.getHeldTime() >= GO_HOME_MS) {
+        mappedInput.getHeldTime() >= SETTINGS.getHoldMs()) {
       longPressConfirmHandled = true;
       if (isDirectory) {
         showDirectoryActionMenu(entry, true);
@@ -1533,7 +1533,7 @@ void FileBrowserActivity::render(RenderLock&&) {
           ? std::string(tr(STR_SELECT_FIRMWARE_FILE))
           : (mode == Mode::PickDirectory
                  ? std::string(tr(STR_SELECT_RECEIVE_FOLDER))
-                 : ((basepath == "/") ? std::string(tr(STR_SD_CARD)) : basepath.substr(basepath.rfind('/') + 1)));
+                 : ((basepath == "/") ? std::string(tr(STR_BROWSE_FILES)) : basepath.substr(basepath.rfind('/') + 1)));
   // Header via GUI.drawHeader (already FreeInkUI-themed) for the battery
   // indicator; the rest of the screen renders through the app.
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);

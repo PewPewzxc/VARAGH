@@ -19,6 +19,7 @@ enum WeekStart : uint8_t { Monday = 0, Saturday = 1, Sunday = 2, kWeekStartCount
 struct Options {
   uint8_t face = Digital;
   bool persianDate = true;
+  bool gregorianDate = true;
   uint8_t weekStart = Monday;
   bool weekNumber = true;
 
@@ -31,6 +32,11 @@ void saveOptions(const Options& options);
 
 // The local date and time; false while the clock has never been set.
 bool now(calmath::DateTime& out);
+// The large digits of the clock app, for the Desk Home too. Returns the height used.
+int drawBigTime(const GfxRenderer& renderer, int top, const calmath::DateTime& time);
+// The same in the middle-sized digits, for the sample in Settings > Date & Time.
+int compactTimeHeight();
+void drawCompactTime(const GfxRenderer& renderer, int top, const calmath::DateTime& time);
 const char* monthName(int month);      // 1..12
 const char* weekdayName(int weekday);  // 0 = Monday
 

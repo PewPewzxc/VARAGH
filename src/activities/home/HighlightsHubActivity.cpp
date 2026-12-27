@@ -1,4 +1,7 @@
 #include "HighlightsHubActivity.h"
+#include "activities/home/FileBrowserActionActivity.h"
+#include "activities/util/ConfirmationActivity.h"
+#include "CrossPointSettings.h"
 
 #include <GfxRenderer.h>
 #include <I18n.h>
@@ -102,7 +105,7 @@ void HighlightsHubActivity::onRowEvent(const fui::ActionEvent& event, void* user
   self->selectedIndex = event.value;
   self->app.clearTapFlash();
   if (event.longPress) {
-    if (!self->pickerMode && self->kindOf(event.value) == RowKind::Category) self->promptRename(event.value);
+    if (!self->pickerMode && self->kindOf(event.value) == RowKind::Category) self->showCategoryMenu(event.value);
     return;
   }
   self->activateRow(event.value);
@@ -164,6 +167,47 @@ void HighlightsHubActivity::promptNewCategory() {
       finish();
       return;
     }
+    reload();
+  });
+}
+
+// The same sheet as for a book or a file.
+void HighlightsHubActivity::showCategoryMenu(const int row) {
+  const auto category = categories[static_cast<size_t>(row)];
+  std::vector<FileBrowserActionActivity::MenuItem> items{{FileBrowserAction::Rename, StrId::STR_RENAME},
+                                                         {FileBrowserAction::Delete, StrId::STR_DELETE}};
+  auto menu = makeUniqueNoThrow<FileBrowserActionActivity>(renderer, mappedInput, category.name, std::move(items),
+                                                           menuHeld);
+  if (!menu) {
+    LOG_ERR("HLH", "OOM: category menu");
+    return;
+  }
+  app.clearTapFlash();
+  startActivityForResult(std::move(menu), [this, row](const ActivityResult& result) {
+    menuHeld = false;
+    const auto* chosen = std::get_if<FileBrowserActionResult>(&result.data);
+    if (!result.isCancelled && chosen && row < static_cast<int>(categories.size())) {
+      if (static_cast<FileBrowserAction>(chosen->action) == FileBrowserAction::Rename) {
+        promptRename(row);
+        return;
+      }
+      confirmDeleteCategory(row);
+      return;
+    }
+    requestUpdate();
+  });
+}
+
+void HighlightsHubActivity::confirmDeleteCategory(const int row) {
+  const auto category = categories[static_cast<size_t>(row)];
+  auto question = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, std::string(tr(STR_DELETE)) + "? ",
+                                                          category.name);
+  if (!question) {
+    LOG_ERR("HLH", "OOM: delete question");
+    return;
+  }
+  startActivityForResult(std::move(question), [this, id = category.id](const ActivityResult& result) {
+    if (!result.isCancelled) HighlightStore::deleteCategory(id);
     reload();
   });
 }
@@ -231,8 +275,7 @@ void HighlightsHubActivity::loop() {
         // Only categories can be deleted; the fixed rows never show Delete.
         if (swipeActions.active() && kindOf(swipeActions.index()) != RowKind::Category) swipeActions.clear();
         if (swipe == SwipeRowActions::Result::Delete && kindOf(swipedRow) == RowKind::Category) {
-          HighlightStore::deleteCategory(categories[static_cast<size_t>(swipedRow)].id);
-          reload();
+          confirmDeleteCategory(swipedRow);
         }
         requestUpdate();
         return;
@@ -261,7 +304,19 @@ void HighlightsHubActivity::loop() {
   buttonNavigator.onNextRelease([this, total] { moveSelection(ButtonNavigator::nextIndex(selectedIndex, total)); });
   buttonNavigator.onPreviousRelease(
       [this, total] { moveSelection(ButtonNavigator::previousIndex(selectedIndex, total)); });
-  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) activateRow(selectedIndex);
+  if (!menuHeld && !pickerMode && total > 0 && kindOf(selectedIndex) == RowKind::Category &&
+      mappedInput.isPressed(MappedInputManager::Button::Confirm) && mappedInput.getHeldTime() >= SETTINGS.getHoldMs()) {
+    menuHeld = true;
+    showCategoryMenu(selectedIndex);
+    return;
+  }
+  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+    if (menuHeld) {
+      menuHeld = false;
+    } else {
+      activateRow(selectedIndex);
+    }
+  }
 }
 
 void HighlightsHubActivity::render(RenderLock&&) {

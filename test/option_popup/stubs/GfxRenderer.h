@@ -19,7 +19,8 @@ class GfxRenderer {
     return static_cast<int>(std::string(text).size()) * 8;
   }
   int getSpaceWidth(int, EpdFontFamily::Style = EpdFontFamily::REGULAR) const { return 8; }
-  std::vector<std::string> wrappedText(int, const char* text, int, int maxLines, EpdFontFamily::Style) const {
+  std::vector<std::string> wrappedText(int, const char* text, int, int maxLines,
+                                       EpdFontFamily::Style = EpdFontFamily::REGULAR) const {
     if (maxLines <= 0 || text == nullptr || text[0] == '\0') return {};
     return {text};
   }

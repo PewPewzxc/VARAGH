@@ -96,6 +96,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     XTC_STATUS_BAR_BOTH = 3,
     XTC_STATUS_BAR_MODE_COUNT
   };
+  // Which calendar dates are written in, everywhere a date shows.
+  enum CALENDAR_TYPE { CALENDAR_GREGORIAN = 0, CALENDAR_PERSIAN = 1, CALENDAR_BOTH = 2, CALENDAR_TYPE_COUNT };
   enum HIDE_CLOCK_MODE { HIDE_CLOCK_NEVER = 0, HIDE_CLOCK_IN_READER = 1, HIDE_CLOCK_ALWAYS = 2, HIDE_CLOCK_MODE_COUNT };
   // Persisted date-format values mirror HalClock::DateFormat.
   enum DATE_FORMAT {
@@ -370,7 +372,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     MINIMAL = 5,
     DASHBOARD = 6,
     COVER_GRID = 7,
-    UI_THEME_COUNT = 8
+    DESK = 8,  // VARAGH: clock, book and tiles; everything else looks like Lyra
+    UI_THEME_COUNT = 9
   };
   enum RECENT_BOOKS_VIEW { RECENT_BOOKS_LIST = 0, RECENT_BOOKS_GRID = 1, RECENT_BOOKS_VIEW_COUNT };
 
@@ -514,6 +517,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t showClockOutsideReader = 0;
   // Clock visibility mode (requires an RTC-backed clock).
   uint8_t hideClock = HIDE_CLOCK_ALWAYS;
+  uint8_t calendarType = CALENDAR_BOTH;
   // Clock UTC offset in quarter-hour steps, biased by 48 so it fits in uint8_t.
   // Value 48 = UTC+0, 0 = UTC-12:00, 104 = UTC+14:00.
   // Quarter-hour granularity supports oddball zones like Nepal (+5:45) and Chatham (+12:45).
@@ -550,7 +554,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // Persisted by index: append only.
   enum WORD_SELECT_HOLD : uint8_t { HOLD_FAST = 0, HOLD_NORMAL = 1, HOLD_SLOW = 2, HOLD_VERY_SLOW = 3, HOLD_COUNT };
   uint8_t wordSelectHold = HOLD_NORMAL;
-  unsigned long getWordSelectHoldMs() const {
+  // One hold length for every "more about this" hold: words, list rows, OK held on a row.
+  unsigned long getHoldMs() const {
     switch (wordSelectHold) {
       case HOLD_FAST:
         return 350;
@@ -623,7 +628,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t sideButtonChordAction = CHORD_DISABLED;
   // X4 Pro capacitive Home-key actions. Values below SHORT_PWRBTN_COUNT map
   // directly to the matching power-button shortcut action.
-  uint8_t homeButtonTapAction = HOME_BUTTON_BACK_HOME;
+  uint8_t homeButtonTapAction = HOME_BUTTON_HOME;
   uint8_t homeButtonDoubleTapAction = HOME_BUTTON_TOGGLE_FRONTLIGHT;
   uint8_t homeButtonLongPressAction = HOME_BUTTON_READER_MENU;
   // Home-key devices can lock the capacitive Home key while a reader page is
@@ -802,6 +807,32 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
                                                  ccSlot5, ccSlot6, ccSlot7, ccSlot8};
     return i >= 0 && i < CONTROL_CENTER_SLOTS && slots[i] < CONTROL_CENTER_BUTTON_COUNT ? slots[i] : CC_EMPTY;
   }
+  // VARAGH Desk Home: which tiles, in which order.
+  enum DESK_TILE : uint8_t {
+    DESK_EMPTY = 0,
+    DESK_FILES,
+    DESK_LIBRARY,
+    DESK_HIGHLIGHTS,
+    DESK_APPS,
+    DESK_TRANSFER,
+    DESK_SETTINGS,
+    DESK_STATS,
+    DESK_OPDS,
+    DESK_TILE_COUNT
+  };
+  static constexpr int DESK_TILE_SLOTS = 6;
+  uint8_t deskTile1 = DESK_FILES;
+  uint8_t deskTile2 = DESK_LIBRARY;
+  uint8_t deskTile3 = DESK_HIGHLIGHTS;
+  uint8_t deskTile4 = DESK_APPS;
+  uint8_t deskTile5 = DESK_TRANSFER;
+  uint8_t deskTile6 = DESK_SETTINGS;
+  uint8_t deskTile(const int i) const {
+    const uint8_t slots[DESK_TILE_SLOTS] = {deskTile1, deskTile2, deskTile3, deskTile4, deskTile5, deskTile6};
+    return i >= 0 && i < DESK_TILE_SLOTS && slots[i] < DESK_TILE_COUNT ? slots[i] : DESK_EMPTY;
+  }
+  // VARAGH: list rows on touch readers, roomy (72 px) or compact (56 px).
+  uint8_t compactRows = 0;
   // Language setting (Language enum index, default 0 = EN)
   uint8_t language = 0;
   // Enabled keyboard layouts. Zero derives a default from the UI language;

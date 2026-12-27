@@ -14,8 +14,9 @@ class LiveClockTicker {
   unsigned long checkedMs = 0;
 
  public:
-  bool due() {
-    if (!SETTINGS.liveClock || !halClock.isAvailable()) return false;
+  // `always`: a screen built around the clock redraws it whatever the option says.
+  bool due(const bool always = false) {
+    if ((!always && !SETTINGS.liveClock) || !halClock.isAvailable()) return false;
     const unsigned long now = millis();
     if (now - checkedMs < 1000UL) return false;
     checkedMs = now;

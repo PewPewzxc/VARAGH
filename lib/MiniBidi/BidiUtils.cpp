@@ -109,8 +109,12 @@ bool applyBidiVisual(const char* utf8, std::string& out, int paragraphLevel) {
       return false;
     }
 
-    const uint32_t cp = utf8NextCodepoint(&p);
+    uint32_t cp = utf8NextCodepoint(&p);
     if (!cp || cp == REPLACEMENT_GLYPH) break;
+    // Heh with yeh above has no glyph in any built-in font; it is the same text as
+    // heh plus the hamza mark, which the fonts draw.
+    const bool hehYeh = cp == 0x06C0 && count + 1 < BIDI_MAX_LINE;
+    if (hehYeh) cp = 0x0647;
     line[count].origwc = line[count].wc = cp;
     line[count].index = static_cast<uint16_t>(count);
     line[count].joiners = 0;
@@ -129,6 +133,12 @@ bool applyBidiVisual(const char* utf8, std::string& out, int paragraphLevel) {
       lastBase = count;
     }
     count++;
+    if (hehYeh) {
+      line[count].origwc = line[count].wc = 0x0654;
+      line[count].index = static_cast<uint16_t>(count);
+      line[count].joiners = 0;
+      count++;
+    }
   }
   if (!count) return false;
 

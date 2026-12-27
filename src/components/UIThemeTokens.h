@@ -30,6 +30,9 @@ inline int16_t scaledListMetric(const int metric) {
 }
 }  // namespace UiThemeTokensDetail
 
+// The smallest row a finger is asked to hit (about 8 mm).
+inline int16_t uiTouchRowHeight() { return SETTINGS.compactRows ? 56 : 72; }
+
 enum class UiListRowType : uint8_t {
   SingleLine,
   WithSubtitle,
@@ -90,6 +93,8 @@ inline freeink::ui::ThemeTokens uiThemeTokens(const freeink::ui::GfxRendererTarg
   const ThemeMetrics& metrics = UITheme::getInstance().getMetrics();
 
   fui::ThemeTokens tokens = fui::themeTokensForLineHeight(target.lineHeight(fui::GfxRendererTarget::FONT_BODY));
+  // Touch rows are at least 72 px (about 8 mm): big enough for a thumb on every theme.
+  if (gpio.hasTouch()) tokens.rowHeight = std::max<int16_t>(tokens.rowHeight, uiTouchRowHeight());
   tokens.listRowGap = static_cast<int16_t>(metrics.listRowGap);
   tokens.listRowRadius = static_cast<uint8_t>(metrics.listRowRadius);
   tokens.listInset = static_cast<int16_t>(metrics.listInset);

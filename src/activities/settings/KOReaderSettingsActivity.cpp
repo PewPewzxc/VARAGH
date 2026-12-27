@@ -64,6 +64,8 @@ void KOReaderSettingsActivity::loop() {
     return;
   }
 
+  if (optionPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
+
   auto activateSelected = [this] { handleSelection(); };
 
   if (TouchHeaderBackButton::wasTapped(mappedInput, renderer)) {
@@ -144,12 +146,13 @@ void KOReaderSettingsActivity::handleSelection() {
                              }
                            });
   } else if (selectedIndex == 3) {
-    // Document Matching - toggle between Filename and Binary
-    const auto current = KOREADER_STORE.getMatchMethod();
-    const auto newMethod =
-        (current == DocumentMatchMethod::FILENAME) ? DocumentMatchMethod::BINARY : DocumentMatchMethod::FILENAME;
-    KOREADER_STORE.setMatchMethod(newMethod);
-    KOREADER_STORE.saveToFile();
+    // Document Matching: Filename or Binary
+    optionPopup.show(StrId::STR_DOCUMENT_MATCHING, {tr(STR_FILENAME), tr(STR_BINARY)},
+                     KOREADER_STORE.getMatchMethod() == DocumentMatchMethod::FILENAME ? 0 : 1, [](const int selected) {
+                       KOREADER_STORE.setMatchMethod(selected == 0 ? DocumentMatchMethod::FILENAME
+                                                                   : DocumentMatchMethod::BINARY);
+                       KOREADER_STORE.saveToFile();
+                     });
     requestUpdate();
   } else if (selectedIndex == 4) {
     // Send Metadata - toggle on/off
@@ -157,12 +160,13 @@ void KOReaderSettingsActivity::handleSelection() {
     KOREADER_STORE.saveToFile();
     requestUpdate();
   } else if (selectedIndex == 5) {
-    // Sync behavior - toggle between Ask and Smart
-    const auto current = KOREADER_STORE.getSyncBehavior();
-    const auto newBehavior = (current == KOReaderSyncBehavior::ASK_EVERY_TIME) ? KOReaderSyncBehavior::SMART
-                                                                               : KOReaderSyncBehavior::ASK_EVERY_TIME;
-    KOREADER_STORE.setSyncBehavior(newBehavior);
-    KOREADER_STORE.saveToFile();
+    // Sync behavior: ask or smart
+    optionPopup.show(StrId::STR_SYNC_BEHAVIOR, {tr(STR_ASK_EVERY_TIME), tr(STR_SMART_SYNC)},
+                     KOREADER_STORE.getSyncBehavior() == KOReaderSyncBehavior::SMART ? 1 : 0, [](const int selected) {
+                       KOREADER_STORE.setSyncBehavior(selected == 1 ? KOReaderSyncBehavior::SMART
+                                                                    : KOReaderSyncBehavior::ASK_EVERY_TIME);
+                       KOREADER_STORE.saveToFile();
+                     });
     requestUpdate();
   } else if (selectedIndex == 6) {
     // Sign Up - create a new account on the sync server with the entered credentials
@@ -229,6 +233,7 @@ void KOReaderSettingsActivity::buildListScreen(UiApp::ScreenType& screen) {
     if (!values[i].empty()) item.value = values[i].c_str();
     item.toggle = i == 4;
     item.toggleChecked = KOREADER_STORE.getSendMetadata();
+    item.picker = i == 3 || i == 5;  // opens the sheet of values
     item.actionValue = static_cast<int16_t>(i);
     items.push_back(item);
   }
@@ -248,6 +253,7 @@ void KOReaderSettingsActivity::buildListScreen(UiApp::ScreenType& screen) {
 }
 
 void KOReaderSettingsActivity::render(RenderLock&&) {
+  if (optionPopup.processRender(renderer, mappedInput)) return;
   renderer.clearScreen();
 
   const auto& metrics = UITheme::getInstance().getMetrics();
