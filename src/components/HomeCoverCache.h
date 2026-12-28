@@ -19,7 +19,8 @@ class HomeCoverCache {
   void prepare();
   void invalidate();
   void invalidate(size_t index);
-  bool paint(freeink::ui::Rect rect, size_t index, const std::string& path);
+  // A book without a usable cover shows its title.
+  bool paint(freeink::ui::Rect rect, size_t index, const std::string& path, const std::string& title);
 
  private:
   struct CachedCover {

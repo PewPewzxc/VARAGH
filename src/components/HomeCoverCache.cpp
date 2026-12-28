@@ -6,6 +6,7 @@
 #include <algorithm>
 
 #include "UITheme.h"
+#include "fontIds.h"
 
 namespace fui = freeink::ui;
 
@@ -42,7 +43,7 @@ void HomeCoverCache::prepare() {
   }
 }
 
-bool HomeCoverCache::paint(fui::Rect rect, size_t index, const std::string& path) {
+bool HomeCoverCache::paint(fui::Rect rect, size_t index, const std::string& path, const std::string& title) {
   if (index >= cachedCovers.size()) return false;
   auto& cached = cachedCovers[index];
   if (coverCache && cached.valid && cached.rect.x == rect.x && cached.rect.y == rect.y &&
@@ -67,7 +68,13 @@ bool HomeCoverCache::paint(fui::Rect rect, size_t index, const std::string& path
   }
   if (!drawn) {
     renderer.fillRect(rect.x, rect.y, rect.width, rect.height, false);
-    renderer.fillRect(rect.x, rect.y + rect.height / 3, rect.width, rect.height - rect.height / 3, true);
+    const int lineHeight = renderer.getLineHeight(UI_10_FONT_ID);
+    int y = rect.y + 8;
+    for (const auto& line : renderer.wrappedText(UI_10_FONT_ID, title.c_str(), rect.width - 12,
+                                                 std::max(1, (rect.height - 16) / lineHeight))) {
+      renderer.drawText(UI_10_FONT_ID, rect.x + 6, y, line.c_str());
+      y += lineHeight;
+    }
     renderer.drawRect(rect.x, rect.y, rect.width, rect.height, true);
   }
   if (coverCache) {
