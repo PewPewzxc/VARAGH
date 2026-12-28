@@ -194,15 +194,7 @@ bool readBookmarkFileHeader(const std::string& fullPath, const char* name, Bookm
     return false;
   }
 
-  auto readCheckedString = [&f](std::string& s) -> bool {
-    uint32_t len;
-    if (f.available() < static_cast<int>(sizeof(len))) return false;
-    serialization::readPod(f, len);
-    if (f.available() < static_cast<int>(len)) return false;
-    s.resize(len);
-    f.read(reinterpret_cast<uint8_t*>(&s[0]), len);
-    return true;
-  };
+  const auto readCheckedString = [&f](std::string& s) { return serialization::tryReadString(f, s); };
 
   if (!readCheckedString(header.title) || !readCheckedString(header.author) || !readCheckedString(header.path)) {
     f.close();
@@ -869,15 +861,7 @@ bool BookmarkStore::getAllBookmarkedBooks(std::vector<BookmarkedBookEntry>& out)
     }
 
     // Reads a length-prefixed string, returning false if the file is truncated.
-    auto readCheckedString = [&f](std::string& s) -> bool {
-      uint32_t len;
-      if (f.available() < static_cast<int>(sizeof(len))) return false;
-      serialization::readPod(f, len);
-      if (f.available() < static_cast<int>(len)) return false;
-      s.resize(len);
-      f.read(reinterpret_cast<uint8_t*>(&s[0]), len);
-      return true;
-    };
+    const auto readCheckedString = [&f](std::string& s) { return serialization::tryReadString(f, s); };
 
     std::string title, author, path;
     if (!readCheckedString(title) || !readCheckedString(author) || !readCheckedString(path)) {

@@ -1628,7 +1628,12 @@ void setup() {
       restoreLightOn = false;
     }
   }
-  if (!preserveLightAcrossRestart) FrontlightNight::applyAtBoot();
+  if (!preserveLightAcrossRestart) {
+    const uint8_t wasDark = SETTINGS.screenInverted;
+    FrontlightNight::applyAtBoot();
+    // The page left on the panel has the other polarity now, so it is no baseline for the first page.
+    if (wasDark != SETTINGS.screenInverted) Storage.remove(SLEEP_FRAME_FILE);
+  }
   Frontlight.begin(SETTINGS.frontlightBrightness, SETTINGS.frontlightWarmth, restoreLightOn);
 
   if (recoveryFirmwareMode) {

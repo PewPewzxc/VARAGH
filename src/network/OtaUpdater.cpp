@@ -62,6 +62,13 @@ bool startsWithNumberAfterOptionalV(const char* version) {
   return isDigit(version[0]);
 }
 
+// 1.6.0-rc1 and 1.6.0-test2 are older than 1.6.0; 1.6.0-x4-pro is the release itself (scripts/git_branch.py).
+constexpr bool isPreReleaseSuffix(const std::string_view suffix) {
+  return suffix.starts_with('-') && suffix != "-" CROSSINK_FIRMWARE_DEVICE_TYPE;
+}
+static_assert(isPreReleaseSuffix("-test2") && isPreReleaseSuffix("-rc1-" CROSSINK_FIRMWARE_DEVICE_TYPE));
+static_assert(!isPreReleaseSuffix("") && !isPreReleaseSuffix("-" CROSSINK_FIRMWARE_DEVICE_TYPE));
+
 ParsedVersion parseVersion(const char* version) {
   ParsedVersion parsed;
   if (!startsWithNumberAfterOptionalV(version)) return parsed;
@@ -86,7 +93,7 @@ ParsedVersion parseVersion(const char* version) {
   }
 
   parsed.valid = true;
-  parsed.preRelease = *p == '-';  // 1.6.0-rc1, 1.6.0-test2: older than 1.6.0
+  parsed.preRelease = isPreReleaseSuffix(p);
   return parsed;
 }
 
