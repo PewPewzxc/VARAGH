@@ -12,8 +12,7 @@ class HalFile;  // fwd-decl; full definition only needed in the .cpp
  * A styled text span produced by DictHtmlRenderer.
  */
 struct StyledSpan {
-  const char* text = nullptr;  // Points into renderer-owned buffer; valid until next render() call
-  uint32_t textOffset = 0;     // Internal: byte offset into textBuf; converted to text after render()
+  const char* text = nullptr;  // Points into renderer-owned scratch; valid only during the sink call
   bool bold = false;
   bool italic = false;
   bool underline = false;
@@ -25,15 +24,8 @@ struct StyledSpan {
 };
 
 /**
- * Renders StarDict HTML definitions (sametypesequence=h) into a flat vector
- * of StyledSpan objects suitable for display on e-ink.
- *
- * Usage:
- *   DictHtmlRenderer renderer;
- *   const std::vector<StyledSpan>& spans = renderer.render(html, len);
- *
- * The returned reference is valid until the next call to render().
- * The renderer is reusable.
+ * Renders StarDict HTML definitions (sametypesequence=h) into a stream of
+ * StyledSpan objects suitable for display on e-ink. The renderer is reusable.
  */
 class DictHtmlRenderer {
  public:
@@ -42,8 +34,6 @@ class DictHtmlRenderer {
 
   DictHtmlRenderer(const DictHtmlRenderer&) = delete;
   DictHtmlRenderer& operator=(const DictHtmlRenderer&) = delete;
-
-  const std::vector<StyledSpan>& render(const char* html, int len);
 
   // Span delivery for the streaming render path. fn is invoked once per finished
   // span; span.text is valid ONLY for the duration of the call (it points into
@@ -56,8 +46,7 @@ class DictHtmlRenderer {
   };
 
   // Stream-render from a .dict file, delivering each span to `sink` as it is
-  // produced. Unlike render(), the whole-definition textBuf and spans
-  // vector are NEVER materialized — peak RAM is one span's scratch. Returns true
+  // produced: peak RAM is one span's scratch. Returns true
   // on success. Used by the definition view so only one page is ever resident.
   bool renderFromFileStreaming(const char* dictPath, uint32_t offset, uint32_t size, const SpanSink& sink);
 
@@ -149,8 +138,6 @@ class DictHtmlRenderer {
   bool newlinePending = false;
   bool listItemPending = false;
 
-  std::vector<char> textBuf;
-
   std::string pendingText;
 
   std::string htmlCarry_;
@@ -158,13 +145,9 @@ class DictHtmlRenderer {
   std::string normalizedHtml_;
   bool discardTagUntilClose_ = false;
 
-  std::vector<StyledSpan> spans;
-
   XML_Parser parser = nullptr;
   bool parseError = false;
 
-  // When set (streaming mode), pushSpan() delivers spans here instead of
-  // accumulating into textBuf/spans. Null in batch mode. Cleared by reset().
+  // Where pushSpan() delivers spans during a parse. Cleared by reset().
   SpanSink spanSink_;
-
 };

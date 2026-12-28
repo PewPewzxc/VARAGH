@@ -170,8 +170,6 @@ const char* DictHtmlRenderer::findAttr(const XML_Char** atts, const char* name) 
 // ---------------------------------------------------------------------------
 
 DictHtmlRenderer::DictHtmlRenderer() {
-  spans.reserve(64);
-  textBuf.reserve(512);
   tagStack.reserve(8);
   htmlCarry_.reserve(128);
   htmlInput_.reserve(640);
@@ -186,8 +184,6 @@ DictHtmlRenderer::~DictHtmlRenderer() {
 }
 
 void DictHtmlRenderer::reset() {
-  spans.clear();
-  textBuf.clear();
   pendingText.clear();
   htmlCarry_.clear();
   htmlInput_.clear();
@@ -198,18 +194,16 @@ void DictHtmlRenderer::reset() {
   fmt = FormatState{};
   newlinePending = false;
   listItemPending = false;
-  spanSink_ = SpanSink{};  // batch mode by default; streaming sets it after reset()
+  spanSink_ = SpanSink{};
 
   // Reuse the existing parser (cheap reset) rather than free+create on every
   // render. Only the first call (null parser) allocates. XML_ParserReset clears
-  // handlers + user data; callers re-apply them after reset (parseOpenFile,
-  // render). Pays off because the renderer is now a reused activity member.
+  // handlers + user data; parseOpenFile re-applies them after reset.
   if (parser) {
     XML_ParserReset(parser, nullptr);
   } else {
     parser = XML_ParserCreate(nullptr);
   }
-
 }
 
 // ---------------------------------------------------------------------------
@@ -229,24 +223,9 @@ void DictHtmlRenderer::pushSpan() {
   span.newlineBefore = newlinePending;
   span.isListItem = listItemPending;
 
-  if (spanSink_.fn) {
-    // Streaming: deliver the span immediately. text points into pendingText and
-    // is valid only for the duration of the call — the sink copies it. textBuf
-    // and the spans vector are never grown.
-    span.text = pendingText.c_str();
-    span.textOffset = 0;
-    spanSink_(span);
-  } else {
-    // Batch: accumulate text into textBuf; span.text pointers fixed up after the
-    // full parse (textBuf reallocates as it grows).
-    span.textOffset = static_cast<uint32_t>(textBuf.size());
-    if (textBuf.size() + pendingText.size() + 1 > textBuf.capacity()) {
-      textBuf.reserve(textBuf.capacity() + 512);
-    }
-    textBuf.insert(textBuf.end(), pendingText.begin(), pendingText.end());
-    textBuf.push_back('\0');
-    spans.push_back(span);
-  }
+  // Points into pendingText: the sink copies it.
+  span.text = pendingText.c_str();
+  spanSink_(span);
 
   pendingText.clear();
   newlinePending = false;
@@ -591,126 +570,7 @@ void DictHtmlRenderer::normalizeHtmlChunk(const char* buf, int len, bool isLast)
 }
 
 // ---------------------------------------------------------------------------
-// Public render()
-// ---------------------------------------------------------------------------
-
-const std::vector<StyledSpan>& DictHtmlRenderer::render(const char* html, int len) {
-  reset();
-
-  if (!parser) {
-    parseError = true;
-    return spans;
-  }
-
-  XML_SetUserData(parser, this);
-  XML_SetElementHandler(parser, onStart, onEnd);
-  XML_SetCharacterDataHandler(parser, onText);
-
-  // Wrap fragment in a synthetic root element so expat sees well-formed XML
-  static constexpr const char kOpen[] = "<_root>";
-  static constexpr const char kClose[] = "</_root>";
-
-  if (XML_Parse(parser, kOpen, static_cast<int>(sizeof(kOpen) - 1), 0) != XML_STATUS_OK) {
-    parseError = true;
-  }
-
-  normalizeHtmlChunk(html, len, true);
-  html = normalizedHtml_.data();
-  len = static_cast<int>(normalizedHtml_.size());
-
-  // Walk the definition, feeding normal text runs directly to expat and
-  // resolving HTML named entities inline. No heap allocation; entity names
-  // compared in-place with strncmp — no copy, no extra stack buffer.
-  if (!parseError) {
-    static const char* const kXmlBuiltins[] = {"amp", "lt", "gt", "quot", "apos"};
-    int i = 0;
-    while (i < len && !parseError) {
-      // Feed run of non-entity characters directly (zero copy)
-      int runStart = i;
-      while (i < len && html[i] != '&') i++;
-      if (i > runStart) {
-        if (XML_Parse(parser, html + runStart, i - runStart, 0) != XML_STATUS_OK) {
-          parseError = true;
-          break;
-        }
-      }
-      if (i >= len) break;
-
-      // html[i] == '&' — scan for matching ';'
-      int j = i + 1;
-      while (j < len && html[j] != ';' && html[j] != '&' && html[j] != '<' && (j - i) < 33) j++;
-
-      if (j < len && html[j] == ';') {
-        int nameLen = j - i - 1;
-        const char* nameStart = html + i + 1;
-
-        // Numeric references (&#NN; / &#xNN;) and XML built-ins pass through unchanged
-        bool passThrough = (nameLen > 0 && nameStart[0] == '#');
-        if (!passThrough) {
-          for (const auto* b : kXmlBuiltins) {
-            if (static_cast<int>(strlen(b)) == nameLen && strncmp(nameStart, b, nameLen) == 0) {
-              passThrough = true;
-              break;
-            }
-          }
-        }
-
-        if (passThrough) {
-          if (XML_Parse(parser, html + i, j - i + 1, 0) != XML_STATUS_OK) {
-            parseError = true;
-            break;
-          }
-        } else {
-          const char* repl = dictionaryEntity(nameStart, nameLen);
-          if (repl && repl[0] != '\0') {
-            if (XML_Parse(parser, repl, static_cast<int>(strlen(repl)), 0) != XML_STATUS_OK) {
-              parseError = true;
-              break;
-            }
-          } else if (!repl) {
-            // Preserve unsupported named entities visibly instead of deleting
-            // them. Escaping the ampersand keeps the XML stream valid.
-            static constexpr char kAmp[] = "&amp;";
-            if (XML_Parse(parser, kAmp, static_cast<int>(sizeof(kAmp) - 1), 0) != XML_STATUS_OK ||
-                XML_Parse(parser, nameStart, nameLen, 0) != XML_STATUS_OK ||
-                XML_Parse(parser, ";", 1, 0) != XML_STATUS_OK) {
-              parseError = true;
-              break;
-            }
-          }
-        }
-        i = j + 1;
-      } else {
-        // Preserve a malformed ampersand as text without invalidating XML.
-        static constexpr char kAmp[] = "&amp;";
-        if (XML_Parse(parser, kAmp, static_cast<int>(sizeof(kAmp) - 1), 0) != XML_STATUS_OK) {
-          parseError = true;
-          break;
-        }
-        i++;
-      }
-    }
-  }
-
-  if (!parseError) {
-    if (XML_Parse(parser, kClose, static_cast<int>(sizeof(kClose) - 1), 1) != XML_STATUS_OK) {
-      parseError = true;
-    }
-  }
-
-  flushPending();
-
-  // textBuf is now stable — convert offsets to pointers.
-  // Done even on parse error so that partially accumulated spans are usable.
-  for (auto& s : spans) {
-    s.text = textBuf.data() + s.textOffset;
-  }
-
-  return spans;
-}
-
-// ---------------------------------------------------------------------------
-// Chunked entity resolution (shared by render() and parseOpenFile())
+// Chunked entity resolution
 // ---------------------------------------------------------------------------
 
 void DictHtmlRenderer::feedEntityResolved(const char* buf, int len, bool isLast, char* carry, int* carryLen) {
@@ -962,7 +822,7 @@ void DictHtmlRenderer::parseOpenFile(HalFile& file, uint32_t size) {
 bool DictHtmlRenderer::renderFromFileStreaming(const char* dictPath, uint32_t offset, uint32_t size,
                                                const SpanSink& sink) {
   reset();
-  spanSink_ = sink;  // install for this parse; pushSpan() now streams to the sink
+  spanSink_ = sink;
 
   if (!parser) {
     parseError = true;
@@ -982,7 +842,7 @@ bool DictHtmlRenderer::renderFromFileStreaming(const char* dictPath, uint32_t of
   parseOpenFile(file, size);
   file.close();
 
-  spanSink_ = SpanSink{};  // streaming never materializes spans/textBuf — nothing to fix up
+  spanSink_ = SpanSink{};
   return !parseError;
 }
 
