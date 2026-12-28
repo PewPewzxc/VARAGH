@@ -932,6 +932,7 @@ void EpubReaderDrawerActivity::buildStepRow(UiApp::ScreenType& screen, const fui
   step.incrementValue = static_cast<int16_t>(row.valueId * 2 + 1);
   step.value = row.value;
   row.action = fui::NO_ACTION;
+  row.drawPicker = false;  // the two circles already say how to change it
   row.valueText.bold = true;
   step.row = row;
   step.buttonWidth = step.buttonHeight = std::min<int16_t>(STEP_BUTTON_SIZE, static_cast<int16_t>(rect.height - 4));

@@ -173,7 +173,9 @@ class ReaderPreviewModel {
       const int rightInset = std::max(0, static_cast<int>(line.style.rightInset()));
       const int availableLeft = xOffset + leftInset;
       const int availableWidth = std::max(1, contentWidth - leftInset - rightInset);
-      CssTextAlign alignment = paragraphAlignment < static_cast<uint8_t>(CssTextAlign::None)
+      // Headings keep their own alignment, as on the finished page.
+      const bool heading = line.style.fontScale > 1.0f && line.style.alignment != CssTextAlign::None;
+      CssTextAlign alignment = !heading && paragraphAlignment < static_cast<uint8_t>(CssTextAlign::None)
                                    ? static_cast<CssTextAlign>(paragraphAlignment)
                                    : line.style.alignment;
       if (alignment == CssTextAlign::None) alignment = CssTextAlign::Justify;
