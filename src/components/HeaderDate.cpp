@@ -82,10 +82,10 @@ void formatPersianDateText(const calmath::Date& gregorian, char* buffer, const s
     return;
   }
   if (withYear && format != 7 && format != 8) {
-    std::snprintf(buffer, length, "%d %s %d", static_cast<int>(date.day), calmath::persianMonthName(date.month),
+    std::snprintf(buffer, length, "%d %s %d", static_cast<int>(date.day), clockface::persianMonthName(date.month),
                   static_cast<int>(date.year));
   } else {
-    std::snprintf(buffer, length, "%d %s", static_cast<int>(date.day), calmath::persianMonthName(date.month));
+    std::snprintf(buffer, length, "%d %s", static_cast<int>(date.day), clockface::persianMonthName(date.month));
   }
 }
 

@@ -46,13 +46,13 @@ int drawClock(GfxRenderer& renderer, const int top) {
   char line[96];
   snprintf(line, sizeof(line), tr(STR_CLOCK_DATE_FORMAT), clockface::weekdayName(calmath::weekday(time.date)),
            static_cast<int>(first.day),
-           gregorian ? clockface::monthName(first.month) : calmath::persianMonthName(first.month),
+           gregorian ? clockface::monthName(first.month) : clockface::persianMonthName(first.month),
            static_cast<int>(first.year));
   centred(renderer, UI_12_FONT_ID, kSide, width - kSide * 2, y, line);
   y += renderer.getLineHeight(UI_12_FONT_ID) + 2;
 
   if (SETTINGS.calendarType == CrossPointSettings::CALENDAR_BOTH) {
-    snprintf(line, sizeof(line), "%d %s %d", static_cast<int>(persian.day), calmath::persianMonthName(persian.month),
+    snprintf(line, sizeof(line), "%d %s %d", static_cast<int>(persian.day), clockface::persianMonthName(persian.month),
              static_cast<int>(persian.year));
     centred(renderer, UI_10_FONT_ID, kSide, width - kSide * 2, y, line);
     y += renderer.getLineHeight(UI_10_FONT_ID);
