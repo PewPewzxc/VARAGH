@@ -12,6 +12,7 @@
 #include "UITheme.h"
 #include "components/icons/appsIcon.h"
 #include "components/icons/listIcons.h"
+#include "fontIds.h"
 
 namespace fui = freeink::ui;
 namespace {
@@ -279,6 +280,18 @@ bool CoverGridHomeUi::paintFramedCover(fui::DrawTarget& target, fui::Rect rect, 
   target.fill(fui::Rect{rect.right(), static_cast<int16_t>(rect.y + SHADOW_OFFSET), SHADOW_OFFSET, rect.height}, ink);
   target.fill(fui::Rect{static_cast<int16_t>(rect.x + SHADOW_OFFSET), rect.bottom(), rect.width, SHADOW_OFFSET}, ink);
   const bool drawn = index < coverPaths.size() && coverCache.paint(rect, index, coverPaths[index]);
+  if (!drawn && index < books->size()) {
+    // A book without a cover shows its title.
+    target.fill(rect, fui::Paint::solid(fui::Color::White));
+    const std::string& title = (*books)[index].title.empty() ? (*books)[index].path : (*books)[index].title;
+    const int lineHeight = renderer.getLineHeight(UI_10_FONT_ID);
+    int y = rect.y + 8;
+    for (const auto& line :
+         renderer.wrappedText(UI_10_FONT_ID, title.c_str(), rect.width - 12, std::max(1, (rect.height - 16) / lineHeight))) {
+      renderer.drawText(UI_10_FONT_ID, rect.x + 6, y, line.c_str());
+      y += lineHeight;
+    }
+  }
   target.stroke(rect, ink, 1, 0);
-  return drawn;
+  return true;
 }
