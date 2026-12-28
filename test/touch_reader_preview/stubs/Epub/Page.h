@@ -17,6 +17,7 @@ struct BlockStyle {
   int16_t marginRight = 0;
   int16_t paddingLeft = 0;
   int16_t paddingRight = 0;
+  float fontScale = 1.0f;
   int16_t textIndent = 0;
   bool textIndentDefined = false;
   bool isRtl = false;
