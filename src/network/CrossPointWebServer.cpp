@@ -265,7 +265,6 @@ unsigned long wsUploadLastDataAt = 0;
 constexpr unsigned long WS_UPLOAD_STALL_MS = 60000;
 size_t wsLastProgressSent = 0;
 String wsLastCompleteName;
-size_t wsLastCompleteSize = 0;
 unsigned long wsLastCompleteAt = 0;
 
 String normalizeWebPath(const String& inputPath) {
@@ -575,7 +574,6 @@ CrossPointWebServer::WsUploadStatus CrossPointWebServer::getWsUploadStatus() con
   status.total = wsUploadSize;
   status.filename = wsUploadFileName.c_str();
   status.lastCompleteName = wsLastCompleteName.c_str();
-  status.lastCompleteSize = wsLastCompleteSize;
   status.lastCompleteAt = wsLastCompleteAt;
   return status;
 }
@@ -1411,11 +1409,7 @@ void CrossPointWebServer::handlePostStatusBars() {
 }
 
 void CrossPointWebServer::handleGetSettings() const {
-  // The device settings UI needs an owned, mutable copy of the settings list.
-  // The web API only reads it, so iterate the static base list directly rather
-  // than copying its nested vectors and callbacks while WiFi is using the heap.
   sdFontSystem.refreshIfDirty();
-  const auto& settings = getBaseSettingsList();
   const auto& fontFamilies = sdFontSystem.registry().getFamilies();
   const SdCardFontFamilyInfo* selectedSdFamily =
       SETTINGS.sdFontFamilyName[0] == '\0' ? nullptr : sdFontSystem.registry().findFamily(SETTINGS.sdFontFamilyName);
@@ -1427,8 +1421,9 @@ void CrossPointWebServer::handleGetSettings() const {
   bool seenFirst = false;
   JsonDocument doc;
 
-  for (const auto& s : settings) {
-    if (!s.key || !isWebSettingAvailable(s)) continue;  // Skip ACTION-only and unavailable entries.
+  // One at a time: X3/X4 rarely have 34 KB in one piece for the whole list while Wi-Fi is on.
+  forEachBaseSetting([&](const SettingInfo& s) {
+    if (!s.key || !isWebSettingAvailable(s)) return;  // Skip ACTION-only and unavailable entries.
 
     doc.clear();
     doc["key"] = s.key;
@@ -1533,14 +1528,14 @@ void CrossPointWebServer::handleGetSettings() const {
         break;
       }
       default:
-        continue;
+        return;
     }
 
     if (seenFirst) json.append(",");
     seenFirst = true;
     serializeJson(doc, json);
     yield();  // Allow WiFi and other tasks to run during a slow send.
-  }
+  });
 
   json.append("]");
   json.flush();
@@ -2044,7 +2039,6 @@ void CrossPointWebServer::finishWsUpload(const uint8_t num) {
   }
   noteFileArrived(wsUploadPath);
   wsLastCompleteName = wsUploadFileName;
-  wsLastCompleteSize = wsUploadSize;
   wsLastCompleteAt = millis();
   wsServer->sendTXT(num, "DONE");
 }
