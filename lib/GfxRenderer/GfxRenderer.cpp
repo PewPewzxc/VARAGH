@@ -2010,25 +2010,17 @@ void GfxRenderer::fillRoundedRect(const int x, const int y, const int width, con
   }
 }
 
+void GfxRenderer::imageOrigin(const int x, const int y, const int width, const int height, int* physX,
+                              int* physY) const {
+  rotateCoordinates(orientation, x, y, physX, physY, panelWidth, panelHeight);
+  if (orientation == Portrait || orientation == LandscapeClockwise) *physY -= height;
+  if (orientation == PortraitInverted || orientation == LandscapeClockwise) *physX -= width;
+}
+
 void GfxRenderer::drawImage(const uint8_t bitmap[], const int x, const int y, const int width, const int height) const {
   int rotatedX = 0;
   int rotatedY = 0;
-  rotateCoordinates(orientation, x, y, &rotatedX, &rotatedY, panelWidth, panelHeight);
-  // Rotate origin corner
-  switch (orientation) {
-    case Portrait:
-      rotatedY = rotatedY - height;
-      break;
-    case PortraitInverted:
-      rotatedX = rotatedX - width;
-      break;
-    case LandscapeClockwise:
-      rotatedY = rotatedY - height;
-      rotatedX = rotatedX - width;
-      break;
-    case LandscapeCounterClockwise:
-      break;
-  }
+  imageOrigin(x, y, width, height, &rotatedX, &rotatedY);
   // TODO: Rotate bits
   display.drawImage(bitmap, rotatedX, rotatedY, width, height);
 }
@@ -2037,21 +2029,7 @@ void GfxRenderer::drawImageInverted(const uint8_t bitmap[], const int x, const i
                                     const int height) const {
   int rotatedX = 0;
   int rotatedY = 0;
-  rotateCoordinates(orientation, x, y, &rotatedX, &rotatedY, panelWidth, panelHeight);
-  switch (orientation) {
-    case Portrait:
-      rotatedY = rotatedY - height;
-      break;
-    case PortraitInverted:
-      rotatedX = rotatedX - width;
-      break;
-    case LandscapeClockwise:
-      rotatedY = rotatedY - height;
-      rotatedX = rotatedX - width;
-      break;
-    case LandscapeCounterClockwise:
-      break;
-  }
+  imageOrigin(x, y, width, height, &rotatedX, &rotatedY);
 
   const int imageWidthBytes = width / 8;
   if (!frameBuffer || imageWidthBytes <= 0 || rotatedX < 0 || rotatedY < 0) return;
@@ -2071,7 +2049,25 @@ void GfxRenderer::drawImageInverted(const uint8_t bitmap[], const int x, const i
 }
 
 void GfxRenderer::drawIcon(const uint8_t bitmap[], const int x, const int y, const int width, const int height) const {
+  blitIcon(bitmap, x, y, width, height, false);
+}
+
+void GfxRenderer::drawIconInverted(const uint8_t bitmap[], const int x, const int y, const int width,
+                                   const int height) const {
+  blitIcon(bitmap, x, y, width, height, true);
+}
+
+void GfxRenderer::blitIcon(const uint8_t bitmap[], const int x, const int y, const int width, const int height,
+                           const bool white) const {
   if (fontCacheManager_ && fontCacheManager_->isScanning()) return;
+
+  const auto paint = [white](uint8_t& dst, const uint8_t pixels) {
+    if (white) {
+      dst |= pixels;
+    } else {
+      dst &= static_cast<uint8_t>(~pixels);
+    }
+  };
 
   // Portrait-mode coordinate transform (x<->y swap). Draw black source pixels
   // transparently while preserving sub-byte x offsets; EInkDisplay's transparent
@@ -2104,7 +2100,7 @@ void GfxRenderer::drawIcon(const uint8_t bitmap[], const int x, const int y, con
         if (dst >= panelWidthBytes) break;
         uint8_t blackPixels = ~bitmap[srcOffset + col];
         if (col == lastCol && trail > 0) blackPixels &= trailMask;
-        frameBuffer[rowBase + dst] &= static_cast<uint8_t>(~blackPixels);
+        paint(frameBuffer[rowBase + dst], blackPixels);
       }
     } else {
       const int rsh = bitShift;
@@ -2115,66 +2111,10 @@ void GfxRenderer::drawIcon(const uint8_t bitmap[], const int x, const int y, con
         const int dstHi = baseByte + col;
         const int dstLo = dstHi + 1;
         if (dstHi >= 0 && dstHi < panelWidthBytes) {
-          frameBuffer[rowBase + dstHi] &= static_cast<uint8_t>(~static_cast<uint8_t>(blackPixels >> rsh));
+          paint(frameBuffer[rowBase + dstHi], static_cast<uint8_t>(blackPixels >> rsh));
         }
         if (dstLo >= 0 && dstLo < panelWidthBytes) {
-          frameBuffer[rowBase + dstLo] &= static_cast<uint8_t>(~static_cast<uint8_t>(blackPixels << lsh));
-        }
-      }
-    }
-  }
-}
-
-void GfxRenderer::drawIconInverted(const uint8_t bitmap[], const int x, const int y, const int width,
-                                   const int height) const {
-  if (fontCacheManager_ && fontCacheManager_->isScanning()) return;
-
-  // Portrait-mode coordinate transform (x<->y swap), matching drawIcon.
-  // OR with ~srcByte sets framebuffer bits to 1 (white) wherever the icon
-  // bitmap is 0 (black), producing a white icon on a black background.
-  const int physX = y;
-  const int physY = getScreenWidth() - width - x;
-  const int imgW = height;
-  const int imgH = width;
-  const int srcStride = (imgW + 7) / 8;
-
-  if (physX + imgW <= 0 || physX >= panelWidth) return;
-  if (physY + imgH <= 0 || physY >= panelHeight) return;
-
-  const int baseByte = (physX >= 0) ? (physX >> 3) : -(((-physX) + 7) >> 3);
-  const int bitShift = ((physX % 8) + 8) % 8;
-  const int trail = srcStride * 8 - imgW;
-  const uint8_t trailMask = static_cast<uint8_t>(0xFF << trail);
-  const int lastCol = srcStride - 1;
-
-  for (int row = 0; row < imgH; ++row) {
-    const int destY = physY + row;
-    if (destY < 0 || destY >= panelHeight) continue;
-    const int rowBase = destY * panelWidthBytes;
-    const int srcOffset = row * srcStride;
-
-    if (bitShift == 0) {
-      for (int col = 0; col < srcStride; ++col) {
-        const int dst = baseByte + col;
-        if (dst < 0) continue;
-        if (dst >= panelWidthBytes) break;
-        uint8_t inv = ~bitmap[srcOffset + col];
-        if (col == lastCol && trail > 0) inv &= trailMask;
-        frameBuffer[rowBase + dst] |= inv;
-      }
-    } else {
-      const int rsh = bitShift;
-      const int lsh = 8 - bitShift;
-      for (int col = 0; col < srcStride; ++col) {
-        uint8_t inv = ~bitmap[srcOffset + col];
-        if (col == lastCol && trail > 0) inv &= trailMask;
-        const int dstHi = baseByte + col;
-        const int dstLo = dstHi + 1;
-        if (dstHi >= 0 && dstHi < panelWidthBytes) {
-          frameBuffer[rowBase + dstHi] |= static_cast<uint8_t>(inv >> rsh);
-        }
-        if (dstLo >= 0 && dstLo < panelWidthBytes) {
-          frameBuffer[rowBase + dstLo] |= static_cast<uint8_t>(inv << lsh);
+          paint(frameBuffer[rowBase + dstLo], static_cast<uint8_t>(blackPixels << lsh));
         }
       }
     }

@@ -1,5 +1,7 @@
 #include "WordForms.h"
 
+#include <Utf8.h>
+
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -282,23 +284,7 @@ std::u32string decode(const std::string& s) {
 std::string encode(const std::u32string& s) {
   std::string out;
   out.reserve(s.size() * 2);
-  for (const char32_t cp : s) {
-    if (cp < 0x80) {
-      out.push_back(static_cast<char>(cp));
-    } else if (cp < 0x800) {
-      out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
-      out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-    } else if (cp < 0x10000) {
-      out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
-      out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-      out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-    } else {
-      out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
-      out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
-      out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-      out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-    }
-  }
+  for (const char32_t cp : s) utf8AppendCodepoint(cp, out);
   return out;
 }
 

@@ -138,6 +138,9 @@ class GfxRenderer {
   int resolveCjkFallbackFontId(int fontId, const char* text, EpdFontFamily::Style style) const;
   int resolveScriptFallbackFontId(int fontId, const char* text, EpdFontFamily::Style style) const;
 
+  // Physical top-left corner of an image whose bits are not rotated.
+  void imageOrigin(int x, int y, int width, int height, int* physX, int* physY) const;
+  void blitIcon(const uint8_t bitmap[], int x, int y, int width, int height, bool white) const;
   void freeBwBufferChunks();
   void freeBitmapScratchBuffers();
   bool ensureBitmapScratchBuffers(size_t outputRowSize, size_t rowBytesSize) const;

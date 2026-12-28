@@ -1504,57 +1504,60 @@ std::optional<uint16_t> Section::getPageForAnchor(const std::string& anchor) con
   return std::nullopt;
 }
 
+namespace {
+// Page tables of a section file. The list-item table shares its entry count with the paragraph table.
+struct PageLuts {
+  uint32_t fileSize = 0;
+  uint32_t paragraphEntries = 0;
+  uint32_t listItemEntries = 0;  // 0 when the file has no usable list-item table
+  uint16_t count = 0;
+};
+
+bool openPageLuts(const std::string& path, FsFile& f, PageLuts& luts) {
+  if (!Storage.openFileForRead("SCT", path, f)) return false;
+  luts.fileSize = f.size();
+  uint32_t paragraphLutOffset;
+  uint32_t liLutOffset;
+  if (!f.seek(HEADER_SIZE - sizeof(uint32_t) * 3) || !serialization::tryReadPod(f, paragraphLutOffset) ||
+      !serialization::tryReadPod(f, liLutOffset) || paragraphLutOffset == 0 || paragraphLutOffset >= luts.fileSize ||
+      !f.seek(paragraphLutOffset) || !serialization::tryReadPod(f, luts.count) || luts.count == 0) {
+    return false;
+  }
+  luts.paragraphEntries = paragraphLutOffset + sizeof(uint16_t);
+  if (liLutOffset < luts.fileSize) luts.listItemEntries = liLutOffset;
+  return true;
+}
+
+std::optional<uint16_t> readLutEntry(FsFile& f, const PageLuts& luts, const uint32_t entries, const uint16_t page) {
+  if (entries == 0 || page >= luts.count || entries + (page + 1) * sizeof(uint16_t) > luts.fileSize) {
+    return std::nullopt;
+  }
+  uint16_t value;
+  if (!f.seek(entries + page * sizeof(uint16_t)) || !serialization::tryReadPod(f, value)) return std::nullopt;
+  return value;
+}
+
+// First page whose entry reaches `target`, or the last page.
+std::optional<uint16_t> findLutPage(FsFile& f, const PageLuts& luts, const uint32_t entries, const uint16_t target) {
+  if (entries == 0 || entries + luts.count * sizeof(uint16_t) > luts.fileSize || !f.seek(entries)) return std::nullopt;
+  for (uint16_t i = 0; i < luts.count; i++) {
+    uint16_t value;
+    if (!serialization::tryReadPod(f, value)) return std::nullopt;
+    if (value >= target) return i;
+  }
+  return luts.count - 1;
+}
+}  // namespace
+
 std::optional<uint16_t> Section::getPageForParagraphIndex(const uint16_t pIndex) const {
   if (const auto page = findParagraphDuringBuild(pIndex)) {
     return page;
   }
 
   FsFile f;
-  if (!Storage.openFileForRead("SCT", filePath, f)) {
-    return std::nullopt;
-  }
-
-  const uint32_t fileSize = f.size();
-  if (!f.seek(HEADER_SIZE - sizeof(uint32_t) * 3)) {
-    return std::nullopt;
-  }
-  uint32_t paragraphLutOffset;
-  if (!serialization::tryReadPod(f, paragraphLutOffset)) {
-    return std::nullopt;
-  }
-  if (paragraphLutOffset == 0 || paragraphLutOffset >= fileSize) {
-    return std::nullopt;
-  }
-
-  if (!f.seek(paragraphLutOffset)) {
-    return std::nullopt;
-  }
-  uint16_t count;
-  if (!serialization::tryReadPod(f, count)) {
-    return std::nullopt;
-  }
-  if (count == 0) {
-    return std::nullopt;
-  }
-
-  const uint32_t lutEnd = paragraphLutOffset + sizeof(uint16_t) + count * sizeof(uint16_t);
-  if (lutEnd > fileSize) {
-    return std::nullopt;
-  }
-
-  uint16_t resultPage = count - 1;
-  for (uint16_t i = 0; i < count; i++) {
-    uint16_t pagePIdx;
-    if (!serialization::tryReadPod(f, pagePIdx)) {
-      return std::nullopt;
-    }
-    if (pagePIdx >= pIndex) {
-      resultPage = i;
-      break;
-    }
-  }
-
-  return resultPage;
+  PageLuts luts;
+  if (!openPageLuts(filePath, f, luts)) return std::nullopt;
+  return findLutPage(f, luts, luts.paragraphEntries, pIndex);
 }
 
 std::optional<uint16_t> Section::findParagraphDuringBuild(const uint16_t pIndex) const {
@@ -1574,46 +1577,9 @@ std::optional<uint16_t> Section::getParagraphIndexForPage(const uint16_t page) c
   }
 
   FsFile f;
-  if (!Storage.openFileForRead("SCT", filePath, f)) {
-    return std::nullopt;
-  }
-
-  const uint32_t fileSize = f.size();
-  if (!f.seek(HEADER_SIZE - sizeof(uint32_t) * 3)) {
-    return std::nullopt;
-  }
-  uint32_t paragraphLutOffset;
-  if (!serialization::tryReadPod(f, paragraphLutOffset)) {
-    return std::nullopt;
-  }
-  if (paragraphLutOffset == 0 || paragraphLutOffset >= fileSize) {
-    return std::nullopt;
-  }
-
-  if (!f.seek(paragraphLutOffset)) {
-    return std::nullopt;
-  }
-  uint16_t count;
-  if (!serialization::tryReadPod(f, count)) {
-    return std::nullopt;
-  }
-  if (count == 0 || page >= count) {
-    return std::nullopt;
-  }
-
-  const uint32_t entryEnd = paragraphLutOffset + sizeof(uint16_t) + (page + 1) * sizeof(uint16_t);
-  if (entryEnd > fileSize) {
-    return std::nullopt;
-  }
-
-  if (!f.seek(paragraphLutOffset + sizeof(uint16_t) + page * sizeof(uint16_t))) {
-    return std::nullopt;
-  }
-  uint16_t pIdx;
-  if (!serialization::tryReadPod(f, pIdx)) {
-    return std::nullopt;
-  }
-  return pIdx;
+  PageLuts luts;
+  if (!openPageLuts(filePath, f, luts)) return std::nullopt;
+  return readLutEntry(f, luts, luts.paragraphEntries, page);
 }
 
 std::optional<uint16_t> Section::getListItemIndexForPage(const uint16_t page) const {
@@ -1622,121 +1588,16 @@ std::optional<uint16_t> Section::getListItemIndexForPage(const uint16_t page) co
   }
 
   FsFile f;
-  if (!Storage.openFileForRead("SCT", filePath, f)) {
-    return std::nullopt;
-  }
-
-  const uint32_t fileSize = f.size();
-  if (!f.seek(HEADER_SIZE - sizeof(uint32_t) * 2)) {
-    return std::nullopt;
-  }
-  uint32_t liLutOffset;
-  if (!serialization::tryReadPod(f, liLutOffset)) {
-    return std::nullopt;
-  }
-  if (liLutOffset == 0 || liLutOffset >= fileSize) {
-    return std::nullopt;
-  }
-
-  if (!f.seek(HEADER_SIZE - sizeof(uint32_t) * 3)) {
-    return std::nullopt;
-  }
-  uint32_t paragraphLutOffset;
-  if (!serialization::tryReadPod(f, paragraphLutOffset)) {
-    return std::nullopt;
-  }
-  if (paragraphLutOffset == 0 || paragraphLutOffset >= fileSize) {
-    return std::nullopt;
-  }
-
-  if (!f.seek(paragraphLutOffset)) {
-    return std::nullopt;
-  }
-  uint16_t count;
-  if (!serialization::tryReadPod(f, count)) {
-    return std::nullopt;
-  }
-  if (count == 0 || page >= count) {
-    return std::nullopt;
-  }
-
-  const uint32_t entryEnd = liLutOffset + (page + 1) * sizeof(uint16_t);
-  if (entryEnd > fileSize) {
-    return std::nullopt;
-  }
-
-  if (!f.seek(liLutOffset + page * sizeof(uint16_t))) {
-    return std::nullopt;
-  }
-  uint16_t liIdx;
-  if (!serialization::tryReadPod(f, liIdx)) {
-    return std::nullopt;
-  }
-  return liIdx;
+  PageLuts luts;
+  if (!openPageLuts(filePath, f, luts)) return std::nullopt;
+  return readLutEntry(f, luts, luts.listItemEntries, page);
 }
 
 std::optional<uint16_t> Section::getPageForListItemIndex(const uint16_t liIndex) const {
   FsFile f;
-  if (!Storage.openFileForRead("SCT", filePath, f)) {
-    return std::nullopt;
-  }
-
-  const uint32_t fileSize = f.size();
-  if (!f.seek(HEADER_SIZE - sizeof(uint32_t) * 2)) {
-    return std::nullopt;
-  }
-  uint32_t liLutOffset;
-  if (!serialization::tryReadPod(f, liLutOffset)) {
-    return std::nullopt;
-  }
-  if (liLutOffset == 0 || liLutOffset >= fileSize) {
-    return std::nullopt;
-  }
-
-  // The li LUT shares count with the paragraph LUT; read count from paragraphLutOffset
-  if (!f.seek(HEADER_SIZE - sizeof(uint32_t) * 3)) {
-    return std::nullopt;
-  }
-  uint32_t paragraphLutOffset;
-  if (!serialization::tryReadPod(f, paragraphLutOffset)) {
-    return std::nullopt;
-  }
-  if (paragraphLutOffset == 0 || paragraphLutOffset >= fileSize) {
-    return std::nullopt;
-  }
-
-  if (!f.seek(paragraphLutOffset)) {
-    return std::nullopt;
-  }
-  uint16_t count;
-  if (!serialization::tryReadPod(f, count)) {
-    return std::nullopt;
-  }
-  if (count == 0) {
-    return std::nullopt;
-  }
-
-  const uint32_t lutEnd = liLutOffset + count * sizeof(uint16_t);
-  if (lutEnd > fileSize) {
-    return std::nullopt;
-  }
-
-  if (!f.seek(liLutOffset)) {
-    return std::nullopt;
-  }
-  uint16_t resultPage = count - 1;
-  for (uint16_t i = 0; i < count; i++) {
-    uint16_t pageLiIdx;
-    if (!serialization::tryReadPod(f, pageLiIdx)) {
-      return std::nullopt;
-    }
-    if (pageLiIdx >= liIndex) {
-      resultPage = i;
-      break;
-    }
-  }
-
-  return resultPage;
+  PageLuts luts;
+  if (!openPageLuts(filePath, f, luts)) return std::nullopt;
+  return findLutPage(f, luts, luts.listItemEntries, liIndex);
 }
 
 std::optional<uint32_t> Section::getVisibleTextOffsetForPage(const uint16_t page) const {

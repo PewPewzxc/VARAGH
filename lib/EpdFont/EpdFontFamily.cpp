@@ -51,6 +51,20 @@ void EpdFontFamily::getTextDimensions(const char* string, int* w, int* h, const 
   int32_t prevAdvanceFP = 0;
   uint32_t cp;
   uint32_t prevCp = 0;
+  const auto placeSynthetic = [&](const uint32_t glyphCp, const uint16_t advanceX, const int left, const int top,
+                                  const int width, const int height) {
+    if (prevCp != 0) lastBaseX += fp4::toPixel(prevAdvanceFP + getKerning(prevCp, glyphCp, style));
+
+    minX = std::min(minX, lastBaseX + left);
+    maxX = std::max(maxX, lastBaseX + left + width);
+    includeVerticalBounds(top - height, top);
+
+    lastBaseLeft = left;
+    lastBaseWidth = width;
+    lastBaseTop = top;
+    prevAdvanceFP = advanceX;
+    prevCp = glyphCp;
+  };
   while ((cp = utf8NextCodepoint(reinterpret_cast<const uint8_t**>(&string)))) {
     if (utf8IsVariationSelector(cp)) continue;
 
@@ -81,20 +95,7 @@ void EpdFontFamily::getTextDimensions(const char* string, int* w, int* h, const 
       const int glyphLeft = syntheticGlyph::solidLeft(cp, advanceX, glyphWidth);
       const int glyphTop = syntheticGlyph::solidTop(data, cp, glyphHeight);
 
-      if (prevCp != 0) {
-        const auto kernFP = getKerning(prevCp, cp, style);
-        lastBaseX += fp4::toPixel(prevAdvanceFP + kernFP);
-      }
-
-      minX = std::min(minX, lastBaseX + glyphLeft);
-      maxX = std::max(maxX, lastBaseX + glyphLeft + glyphWidth);
-      includeVerticalBounds(glyphTop - glyphHeight, glyphTop);
-
-      lastBaseLeft = glyphLeft;
-      lastBaseWidth = glyphWidth;
-      lastBaseTop = glyphTop;
-      prevAdvanceFP = advanceX;
-      prevCp = cp;
+      placeSynthetic(cp, advanceX, glyphLeft, glyphTop, glyphWidth, glyphHeight);
       continue;
     }
 
@@ -106,20 +107,7 @@ void EpdFontFamily::getTextDimensions(const char* string, int* w, int* h, const 
       const int glyphLeft = syntheticGlyph::greekLeft(cp, advanceX, glyphWidth);
       const int glyphTop = syntheticGlyph::greekTop(data, cp, glyphHeight);
 
-      if (prevCp != 0) {
-        const auto kernFP = getKerning(prevCp, cp, style);
-        lastBaseX += fp4::toPixel(prevAdvanceFP + kernFP);
-      }
-
-      minX = std::min(minX, lastBaseX + glyphLeft);
-      maxX = std::max(maxX, lastBaseX + glyphLeft + glyphWidth);
-      includeVerticalBounds(glyphTop - glyphHeight, glyphTop);
-
-      lastBaseLeft = glyphLeft;
-      lastBaseWidth = glyphWidth;
-      lastBaseTop = glyphTop;
-      prevAdvanceFP = advanceX;
-      prevCp = cp;
+      placeSynthetic(cp, advanceX, glyphLeft, glyphTop, glyphWidth, glyphHeight);
       continue;
     }
 
@@ -131,20 +119,7 @@ void EpdFontFamily::getTextDimensions(const char* string, int* w, int* h, const 
       const int glyphLeft = syntheticGlyph::replacementLeft(advanceX, glyphWidth);
       const int glyphTop = syntheticGlyph::replacementTop(data, glyphHeight);
 
-      if (prevCp != 0) {
-        const auto kernFP = getKerning(prevCp, cp, style);
-        lastBaseX += fp4::toPixel(prevAdvanceFP + kernFP);
-      }
-
-      minX = std::min(minX, lastBaseX + glyphLeft);
-      maxX = std::max(maxX, lastBaseX + glyphLeft + glyphWidth);
-      includeVerticalBounds(glyphTop - glyphHeight, glyphTop);
-
-      lastBaseLeft = glyphLeft;
-      lastBaseWidth = glyphWidth;
-      lastBaseTop = glyphTop;
-      prevAdvanceFP = advanceX;
-      prevCp = cp;
+      placeSynthetic(cp, advanceX, glyphLeft, glyphTop, glyphWidth, glyphHeight);
       continue;
     }
 

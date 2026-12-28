@@ -28,14 +28,33 @@ enum class BmpRowOrder { BottomUp, TopDown };
 // Populates a 1-bit BMP header in the provided memory.
 void createBmpHeader(BmpHeader* bmpHeader, int width, int height, BmpRowOrder rowOrder);
 
-// 1-bit Atkinson dithering - better quality than noise dithering for thumbnails
-// Error distribution pattern (same as 2-bit but quantizes to 2 levels):
+// The three error rows of Atkinson dithering. Error distribution pattern:
 //     X  1/8 1/8
 // 1/8 1/8 1/8
 //     1/8
-class Atkinson1BitDitherer {
+// Only 6/8 (75%) of the error is spread: less error buildup = fewer artifacts than Floyd-Steinberg
+class AtkinsonErrorRows {
  public:
-  explicit Atkinson1BitDitherer(int width) {
+  AtkinsonErrorRows(const AtkinsonErrorRows& other) = delete;
+  AtkinsonErrorRows& operator=(const AtkinsonErrorRows& other) = delete;
+
+  bool isValid() const { return errorRows != nullptr; }
+
+  void nextRow() {
+    if (!isValid()) return;
+    int16_t* temp = errorRow0;
+    errorRow0 = errorRow1;
+    errorRow1 = errorRow2;
+    errorRow2 = temp;
+    memset(errorRow2, 0, rowSize * sizeof(int16_t));
+  }
+
+  void reset() {
+    if (isValid()) memset(errorRows.get(), 0, 3 * rowSize * sizeof(int16_t));
+  }
+
+ protected:
+  explicit AtkinsonErrorRows(int width) {
     if (width <= 0) return;
     const size_t candidateRowSize = static_cast<size_t>(width) + 4;
     if (candidateRowSize > SIZE_MAX / (3 * sizeof(int16_t))) return;
@@ -47,19 +66,38 @@ class Atkinson1BitDitherer {
     errorRow2 = errorRow1 + rowSize;
   }
 
-  bool isValid() const { return errorRows != nullptr; }
+  int accumulated(int x) const { return errorRow0[x + 2]; }
 
-  // EXPLICITLY DELETE THE COPY CONSTRUCTOR
-  Atkinson1BitDitherer(const Atkinson1BitDitherer& other) = delete;
+  void spread(int x, int quantizationError) {
+    const int error = quantizationError >> 3;  // error/8
 
-  // EXPLICITLY DELETE THE COPY ASSIGNMENT OPERATOR
-  Atkinson1BitDitherer& operator=(const Atkinson1BitDitherer& other) = delete;
+    // Distribute 1/8 to each of 6 neighbors
+    errorRow0[x + 3] += error;  // Right
+    errorRow0[x + 4] += error;  // Right+1
+    errorRow1[x + 1] += error;  // Bottom-left
+    errorRow1[x + 2] += error;  // Bottom
+    errorRow1[x + 3] += error;  // Bottom-right
+    errorRow2[x + 2] += error;  // Two rows down
+  }
+
+ private:
+  size_t rowSize{0};
+  std::unique_ptr<int16_t[]> errorRows;
+  int16_t* errorRow0 = nullptr;
+  int16_t* errorRow1 = nullptr;
+  int16_t* errorRow2 = nullptr;
+};
+
+// 1-bit Atkinson dithering - better quality than noise dithering for thumbnails
+class Atkinson1BitDitherer : public AtkinsonErrorRows {
+ public:
+  explicit Atkinson1BitDitherer(int width) : AtkinsonErrorRows(width) {}
 
   uint8_t processPixel(int gray, int x) {
     if (!isValid()) return gray < 128 ? 0 : 1;
 
     // Add accumulated error
-    int adjusted = gray + errorRow0[x + 2];
+    int adjusted = gray + accumulated(x);
     if (adjusted < 0) adjusted = 0;
     if (adjusted > 255) adjusted = 255;
 
@@ -74,74 +112,19 @@ class Atkinson1BitDitherer {
       quantizedValue = 255;
     }
 
-    // Calculate error (only distribute 6/8 = 75%)
-    int error = (adjusted - quantizedValue) >> 3;  // error/8
-
-    // Distribute 1/8 to each of 6 neighbors
-    errorRow0[x + 3] += error;  // Right
-    errorRow0[x + 4] += error;  // Right+1
-    errorRow1[x + 1] += error;  // Bottom-left
-    errorRow1[x + 2] += error;  // Bottom
-    errorRow1[x + 3] += error;  // Bottom-right
-    errorRow2[x + 2] += error;  // Two rows down
-
+    spread(x, adjusted - quantizedValue);
     return quantized;
   }
-
-  void nextRow() {
-    if (!isValid()) return;
-    int16_t* temp = errorRow0;
-    errorRow0 = errorRow1;
-    errorRow1 = errorRow2;
-    errorRow2 = temp;
-    memset(errorRow2, 0, rowSize * sizeof(int16_t));
-  }
-
-  void reset() {
-    if (!isValid()) return;
-    memset(errorRow0, 0, rowSize * sizeof(int16_t));
-    memset(errorRow1, 0, rowSize * sizeof(int16_t));
-    memset(errorRow2, 0, rowSize * sizeof(int16_t));
-  }
-
- private:
-  size_t rowSize{0};
-  std::unique_ptr<int16_t[]> errorRows;
-  int16_t* errorRow0 = nullptr;
-  int16_t* errorRow1 = nullptr;
-  int16_t* errorRow2 = nullptr;
 };
 
-// Atkinson dithering - distributes only 6/8 (75%) of error for cleaner results
-// Error distribution pattern:
-//     X  1/8 1/8
-// 1/8 1/8 1/8
-//     1/8
-// Less error buildup = fewer artifacts than Floyd-Steinberg
-class AtkinsonDitherer {
+// Atkinson dithering to 4 levels
+class AtkinsonDitherer : public AtkinsonErrorRows {
  public:
-  explicit AtkinsonDitherer(int width, bool imageLevels = false) : imageLevels(imageLevels) {
-    if (width <= 0) return;
-    const size_t candidateRowSize = static_cast<size_t>(width) + 4;
-    if (candidateRowSize > SIZE_MAX / (3 * sizeof(int16_t))) return;
-    rowSize = candidateRowSize;
-    errorRows = makeUniqueNoThrow<int16_t[]>(rowSize * 3);
-    if (!errorRows) return;
-    errorRow0 = errorRows.get();
-    errorRow1 = errorRow0 + rowSize;
-    errorRow2 = errorRow1 + rowSize;
-  }
-  // **1. EXPLICITLY DELETE THE COPY CONSTRUCTOR**
-  AtkinsonDitherer(const AtkinsonDitherer& other) = delete;
-
-  // **2. EXPLICITLY DELETE THE COPY ASSIGNMENT OPERATOR**
-  AtkinsonDitherer& operator=(const AtkinsonDitherer& other) = delete;
-
-  bool isValid() const { return errorRows != nullptr; }
+  explicit AtkinsonDitherer(int width, bool imageLevels = false) : AtkinsonErrorRows(width), imageLevels(imageLevels) {}
 
   uint8_t processPixel(int gray, int x) {
     // Add accumulated error
-    int adjusted = gray + (isValid() ? errorRow0[x + 2] : 0);
+    int adjusted = gray + (isValid() ? accumulated(x) : 0);
     if (adjusted < 0) adjusted = 0;
     if (adjusted > 255) adjusted = 255;
 
@@ -180,41 +163,10 @@ class AtkinsonDitherer {
 
     if (!isValid()) return quantized;
 
-    // Calculate error (only distribute 6/8 = 75%)
-    int error = (adjusted - quantizedValue) >> 3;  // error/8
-
-    // Distribute 1/8 to each of 6 neighbors
-    errorRow0[x + 3] += error;  // Right
-    errorRow0[x + 4] += error;  // Right+1
-    errorRow1[x + 1] += error;  // Bottom-left
-    errorRow1[x + 2] += error;  // Bottom
-    errorRow1[x + 3] += error;  // Bottom-right
-    errorRow2[x + 2] += error;  // Two rows down
-
+    spread(x, adjusted - quantizedValue);
     return quantized;
-  }
-
-  void nextRow() {
-    if (!isValid()) return;
-    int16_t* temp = errorRow0;
-    errorRow0 = errorRow1;
-    errorRow1 = errorRow2;
-    errorRow2 = temp;
-    memset(errorRow2, 0, rowSize * sizeof(int16_t));
-  }
-
-  void reset() {
-    if (!isValid()) return;
-    memset(errorRow0, 0, rowSize * sizeof(int16_t));
-    memset(errorRow1, 0, rowSize * sizeof(int16_t));
-    memset(errorRow2, 0, rowSize * sizeof(int16_t));
   }
 
  private:
   const bool imageLevels;
-  size_t rowSize{0};
-  std::unique_ptr<int16_t[]> errorRows;
-  int16_t* errorRow0 = nullptr;
-  int16_t* errorRow1 = nullptr;
-  int16_t* errorRow2 = nullptr;
 };

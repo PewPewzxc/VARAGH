@@ -4,7 +4,9 @@
 #include <I18n.h>
 
 #include <algorithm>
+#include <cstdio>
 
+#include "CrossPointSettings.h"
 #include "components/TouchActionButtons.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
@@ -12,6 +14,8 @@
 #include "util/InputReleaseGuard.h"
 
 namespace {
+
+constexpr uint32_t PERCENTAGE_SCALE = 1000000;
 
 TouchActionButtons::Layout touchActionLayout(const Rect& screen, const ThemeMetrics& metrics,
                                              const uint8_t buttonCount = 2) {
@@ -28,6 +32,15 @@ void drawTouchActionButtons(GfxRenderer& renderer, const Rect& screen, const The
   const auto actions = touchActionLayout(screen, metrics, backOnly ? 1 : 2);
   const char* labels[] = {backOnly ? tr(STR_DONE) : confirmLabel, backOnly ? nullptr : tr(STR_CANCEL)};
   TouchActionButtons::draw(renderer, actions, labels, 0, -1, UI_10_FONT_ID);
+}
+
+float qToPercentage(const uint32_t percentageQ) {
+  return static_cast<float>(std::min(percentageQ, PERCENTAGE_SCALE)) / static_cast<float>(PERCENTAGE_SCALE);
+}
+
+std::string documentMatchingDetail(const DocumentMatchMethod matchMethod) {
+  const StrId methodLabel = matchMethod == DocumentMatchMethod::FILENAME ? StrId::STR_FILENAME : StrId::STR_BINARY;
+  return std::string(tr(STR_DOCUMENT_MATCHING)) + ": " + I18N.get(methodLabel);
 }
 
 }  // namespace
@@ -54,37 +67,20 @@ bool NearbyBookPositionSyncActivity::consumeInitialInputRelease() {
 #ifdef SIMULATOR
 
 #include <Arduino.h>
-#include <GfxRenderer.h>
-#include <I18n.h>
 
-#include <algorithm>
-#include <cstdio>
 #include <cstring>
 
-#include "CrossPointSettings.h"
 #include "KOReaderCredentialStore.h"
 #include "MappedInputManager.h"
-#include "components/UITheme.h"
-#include "fontIds.h"
 
 namespace {
 
-constexpr uint32_t SIM_PERCENTAGE_SCALE = 1000000;
 constexpr uint32_t SIM_DISCOVERY_MS = 700;
 constexpr uint32_t SIM_RESULT_MS = 1500;
 
 uint32_t percentageToQ(const float percentage) {
   const float clamped = std::max(0.0f, std::min(1.0f, percentage));
-  return static_cast<uint32_t>(clamped * static_cast<float>(SIM_PERCENTAGE_SCALE));
-}
-
-float qToPercentage(const uint32_t percentageQ) {
-  return static_cast<float>(std::min(percentageQ, SIM_PERCENTAGE_SCALE)) / static_cast<float>(SIM_PERCENTAGE_SCALE);
-}
-
-std::string documentMatchingDetail(const DocumentMatchMethod matchMethod) {
-  const StrId methodLabel = matchMethod == DocumentMatchMethod::FILENAME ? StrId::STR_FILENAME : StrId::STR_BINARY;
-  return std::string(tr(STR_DOCUMENT_MATCHING)) + ": " + I18N.get(methodLabel);
+  return static_cast<uint32_t>(clamped * static_cast<float>(PERCENTAGE_SCALE));
 }
 
 }  // namespace
@@ -173,86 +169,6 @@ void NearbyBookPositionSyncActivity::loop() {
   }
 
   updateSyncProgress();
-}
-
-void NearbyBookPositionSyncActivity::render(RenderLock&&) {
-  const auto& metrics = UITheme::getInstance().getMetrics();
-  Rect screen = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-
-  renderer.clearScreen();
-  const Rect header{screen.x, screen.y + metrics.topPadding, screen.width,
-                    TouchHeaderBackButton::height(metrics, mappedInput)};
-  if (mappedInput.hasTouchHardware()) {
-    TouchHeaderBackButton::draw(renderer, header, tr(STR_NEARBY_POSITION_SYNC), true);
-  } else {
-    GUI.drawHeader(renderer, header, tr(STR_NEARBY_POSITION_SYNC));
-  }
-
-  if (state_ == State::SHOWING_RESULT) {
-    renderComparison();
-    renderer.displayBuffer(screenTransitionRefresh_.modeFor(static_cast<uint8_t>(state_)));
-    return;
-  }
-
-  std::string primary;
-  std::string detail;
-  std::string detailSecondary;
-  switch (state_) {
-    case State::STARTING:
-      primary = tr(STR_LOADING_POPUP);
-      break;
-    case State::READY:
-      primary = tr(STR_NEARBY_POSITION_READY);
-      detail = std::string(tr(STR_DEVICE_NAME)) + ": " + SETTINGS.getEffectiveDeviceName();
-      detailSecondary = documentMatchingDetail(matchMethod_);
-      break;
-    case State::DISCOVERING:
-      primary = tr(STR_NEARBY_POSITION_SCANNING);
-      break;
-    case State::SYNCING:
-      primary = tr(STR_NEARBY_POSITION_WAITING);
-      detail = std::string(tr(STR_DEVICE_NAME)) + ": " + peerName_;
-      break;
-    case State::SHOWING_RESULT:
-      break;
-    case State::APPLYING:
-      primary = tr(STR_NEARBY_POSITION_APPLYING);
-      break;
-    case State::SYNCED:
-      primary = tr(STR_NEARBY_POSITION_SYNCED);
-      detail = std::string(tr(STR_DEVICE_NAME)) + ": " + peerName_;
-      break;
-    case State::ERROR:
-      primary = tr(STR_ERROR_MSG);
-      detail = errorMessage_;
-      break;
-  }
-
-  if (state_ == State::READY || (state_ == State::SYNCED && !sourceMode_) || state_ == State::ERROR) {
-    renderReady(primary, detail, detailSecondary);
-    if (mappedInput.hasTouch()) {
-      drawTouchActionButtons(renderer, screen, metrics, tr(STR_NEARBY_POSITION_SHARE_BUTTON),
-                             state_ == State::SYNCED && sourceMode_);
-    } else {
-      const auto labels = state_ == State::SYNCED && sourceMode_
-                              ? mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), "", "", "")
-                              : mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)),
-                                                      tr(STR_NEARBY_POSITION_SHARE_BUTTON), "", "");
-      GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
-    }
-    renderer.displayBuffer(screenTransitionRefresh_.modeFor(static_cast<uint8_t>(state_)));
-    return;
-  }
-
-  const int top = screen.y + screen.height / 2 - 40;
-  UITheme::drawCenteredText(renderer, screen, UI_10_FONT_ID, top, primary.c_str(), true, EpdFontFamily::BOLD);
-  if (!detail.empty()) {
-    UITheme::drawCenteredText(renderer, screen, UI_10_FONT_ID, top + renderer.getLineHeight(UI_10_FONT_ID) + 8,
-                              detail.c_str());
-  }
-  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), "", "", "");
-  GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
-  renderer.displayBuffer(screenTransitionRefresh_.modeFor(static_cast<uint8_t>(state_)));
 }
 
 void NearbyBookPositionSyncActivity::enqueueEspNowPacket(const uint8_t*, const uint8_t*, int) {}
@@ -365,102 +281,21 @@ void NearbyBookPositionSyncActivity::setError(const std::string& error) {
   errorMessage_ = error;
   setState(State::ERROR);
 }
-void NearbyBookPositionSyncActivity::renderReady(const std::string& primary, const std::string& detailPrimary,
-                                                 const std::string& detailSecondary) const {
-  const auto& metrics = UITheme::getInstance().getMetrics();
-  Rect screen = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-  const Rect textArea{screen.x + metrics.contentSidePadding, screen.y, screen.width - metrics.contentSidePadding * 2,
-                      screen.height};
-  int y = screen.y + metrics.topPadding + TouchHeaderBackButton::height(metrics, mappedInput) + 70;
-
-  y += UITheme::drawCenteredWrappedText(renderer, textArea, UI_10_FONT_ID, y, primary.c_str(), 2, true,
-                                        EpdFontFamily::BOLD) +
-       metrics.verticalSpacing;
-  if (!detailPrimary.empty()) {
-    y += UITheme::drawCenteredWrappedText(renderer, textArea, SMALL_FONT_ID, y, detailPrimary.c_str(), 3) +
-         metrics.verticalSpacing;
-  }
-  if (!detailSecondary.empty()) {
-    y += UITheme::drawCenteredWrappedText(renderer, textArea, SMALL_FONT_ID, y, detailSecondary.c_str(), 2) +
-         metrics.verticalSpacing;
-  }
-  if (state_ == State::READY) {
-    UITheme::drawCenteredWrappedText(renderer, textArea, SMALL_FONT_ID, y, tr(STR_NEARBY_POSITION_READY_HINT), 2);
-  }
-}
-void NearbyBookPositionSyncActivity::renderComparison() const {
-  const auto& metrics = UITheme::getInstance().getMetrics();
-  Rect screen = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-  int top =
-      screen.y + metrics.topPadding + TouchHeaderBackButton::height(metrics, mappedInput) + metrics.verticalSpacing;
-
-  renderer.drawCenteredText(UI_10_FONT_ID, top, tr(STR_NEARBY_POSITION_FOUND), true, EpdFontFamily::BOLD);
-
-  const int peerTocIndex = epub_ ? epub_->getTocIndexForSpineIndex(peerCrossPoint_.spineIndex) : -1;
-  const std::string peerChapter =
-      (epub_ && peerTocIndex >= 0)
-          ? epub_->getTocItem(peerTocIndex).title
-          : (std::string(tr(STR_SECTION_PREFIX)) + std::to_string(peerCrossPoint_.spineIndex + 1));
-  const std::string localChapter = !localChapterName_.empty()
-                                       ? localChapterName_
-                                       : (std::string(tr(STR_SECTION_PREFIX)) + std::to_string(currentSpineIndex_ + 1));
-
-  renderer.drawText(UI_10_FONT_ID, screen.x + metrics.contentSidePadding, top + 40, tr(STR_NEARBY_LABEL), true);
-  char peerChapterStr[128];
-  snprintf(peerChapterStr, sizeof(peerChapterStr), "  %s", peerChapter.c_str());
-  renderer.drawText(UI_10_FONT_ID, screen.x + metrics.contentSidePadding, top + 65, peerChapterStr);
-  char peerPageStr[64];
-  snprintf(peerPageStr, sizeof(peerPageStr), tr(STR_PAGE_OVERALL_FORMAT), peerCrossPoint_.pageNumber + 1,
-           qToPercentage(peerPosition_.percentageQ) * 100.0f);
-  renderer.drawText(UI_10_FONT_ID, screen.x + metrics.contentSidePadding, top + 90, peerPageStr);
-  if (!peerName_.empty()) {
-    char deviceStr[64];
-    snprintf(deviceStr, sizeof(deviceStr), tr(STR_DEVICE_FROM_FORMAT), peerName_.c_str());
-    renderer.drawText(UI_10_FONT_ID, screen.x + metrics.contentSidePadding, top + 115, deviceStr);
-  }
-
-  renderer.drawText(UI_10_FONT_ID, screen.x + metrics.contentSidePadding, top + 150, tr(STR_LOCAL_LABEL), true);
-  char localChapterStr[128];
-  snprintf(localChapterStr, sizeof(localChapterStr), "  %s", localChapter.c_str());
-  renderer.drawText(UI_10_FONT_ID, screen.x + metrics.contentSidePadding, top + 175, localChapterStr);
-  char localPageStr[64];
-  snprintf(localPageStr, sizeof(localPageStr), tr(STR_PAGE_TOTAL_OVERALL_FORMAT), currentPage_ + 1, totalPagesInSpine_,
-           qToPercentage(localPosition_.percentageQ) * 100.0f);
-  renderer.drawText(UI_10_FONT_ID, screen.x + metrics.contentSidePadding, top + 200, localPageStr);
-
-  const int optionY = top + 230;
-  const int optionHeight = 30;
-  renderer.fillRect(screen.x, optionY - 2, screen.width - 1, optionHeight);
-  renderer.drawText(UI_10_FONT_ID, screen.x + metrics.contentSidePadding, optionY, tr(STR_APPLY_NEARBY_POSITION),
-                    false);
-
-  if (mappedInput.hasTouch() && !sourceMode_) {
-    drawTouchActionButtons(renderer, screen, metrics, tr(STR_CONFIRM));
-  } else {
-    const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), "", "");
-    GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
-  }
-}
 
 #else
 
-#include <GfxRenderer.h>
-#include <I18n.h>
 #include <Logging.h>
 #include <WiFi.h>
 #include <esp_mac.h>
 #include <esp_now.h>
 #include <esp_wifi.h>
 
-#include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdio>
 #include <cstring>
 #include <memory>
 #include <string>
 
-#include "CrossPointSettings.h"
 #include "Epub/Section.h"
 #include "EpubReaderUtils.h"
 #include "KOReaderCredentialStore.h"
@@ -470,8 +305,6 @@ void NearbyBookPositionSyncActivity::renderComparison() const {
 #include "SilentRestart.h"
 #include "activities/ActivityManager.h"
 #include "activities/home/RecentBookProgress.h"
-#include "components/UITheme.h"
-#include "fontIds.h"
 
 namespace {
 
@@ -483,7 +316,6 @@ constexpr uint16_t MAX_PACKET_BYTES = 250;
 constexpr uint32_t HELLO_INTERVAL_MS = 750;
 constexpr uint32_t POSITION_RETRY_INTERVAL_MS = 750;
 constexpr uint32_t SYNC_TIMEOUT_MS = 15000;
-constexpr uint32_t PERCENTAGE_SCALE = 1000000;
 constexpr uint8_t BROADCAST_MAC[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
 constexpr uint8_t FLAG_PARAGRAPH = 1 << 0;
 constexpr uint8_t FLAG_LI = 1 << 1;
@@ -541,15 +373,6 @@ uint16_t clampU16(const int value, const uint16_t fallback = 0) {
 uint32_t percentageToQ(const float percentage) {
   const float clamped = std::max(0.0f, std::min(1.0f, percentage));
   return static_cast<uint32_t>(std::lround(clamped * static_cast<float>(PERCENTAGE_SCALE)));
-}
-
-float qToPercentage(const uint32_t percentageQ) {
-  return static_cast<float>(std::min(percentageQ, PERCENTAGE_SCALE)) / static_cast<float>(PERCENTAGE_SCALE);
-}
-
-std::string documentMatchingDetail(const DocumentMatchMethod matchMethod) {
-  const StrId methodLabel = matchMethod == DocumentMatchMethod::FILENAME ? StrId::STR_FILENAME : StrId::STR_BINARY;
-  return std::string(tr(STR_DOCUMENT_MATCHING)) + ": " + I18N.get(methodLabel);
 }
 
 size_t boundedLength(const char* text, const size_t maxBytes) {
@@ -1273,6 +1096,8 @@ void NearbyBookPositionSyncActivity::setError(const std::string& error) {
   setState(State::ERROR);
 }
 
+#endif
+
 void NearbyBookPositionSyncActivity::render(RenderLock&&) {
   renderer.clearScreen();
 
@@ -1430,5 +1255,3 @@ void NearbyBookPositionSyncActivity::renderComparison() const {
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
   }
 }
-
-#endif

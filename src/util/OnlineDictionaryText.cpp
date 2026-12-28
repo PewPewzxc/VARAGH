@@ -1,5 +1,7 @@
 #include "OnlineDictionaryText.h"
 
+#include <Utf8.h>
+
 #include <cstdlib>
 #include <cstring>
 #include <utility>
@@ -17,24 +19,6 @@ constexpr int kMaxSections = 3;
 constexpr int kFirstSectionSenses = 4;
 constexpr int kLaterSectionSenses = 2;
 constexpr int kMaxExamples = 2;
-
-void appendUtf8(std::string& out, const uint32_t cp) {
-  if (cp < 0x80) {
-    out += static_cast<char>(cp);
-  } else if (cp < 0x800) {
-    out += static_cast<char>(0xC0 | (cp >> 6));
-    out += static_cast<char>(0x80 | (cp & 0x3F));
-  } else if (cp < 0x10000) {
-    out += static_cast<char>(0xE0 | (cp >> 12));
-    out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-    out += static_cast<char>(0x80 | (cp & 0x3F));
-  } else {
-    out += static_cast<char>(0xF0 | (cp >> 18));
-    out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-    out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-    out += static_cast<char>(0x80 | (cp & 0x3F));
-  }
-}
 
 // Decodes the codepoint at text[index] and moves index past it. Malformed
 // bytes come back one at a time as U+FFFD.
@@ -162,7 +146,7 @@ std::string stripTags(const std::string& html) {
       if (!lastWasSpace) out += ' ';
       lastWasSpace = true;
     } else if (decoded < 0x80 || c == '&') {
-      appendUtf8(out, decoded);
+      utf8AppendCodepoint(decoded, out);
       lastWasSpace = false;
     } else {
       out += c;  // a byte of a UTF-8 sequence
@@ -500,7 +484,7 @@ std::string normalizeWord(const std::string& word) {
     if ((cp >= 0x064B && cp <= 0x0652) || cp == 0x0640 || cp == 0x0670) continue;  // vowel marks, tatweel
     if (cp == 0x064A || cp == 0x0649) cp = 0x06CC;                                 // Arabic yeh, alef maksura
     if (cp == 0x0643) cp = 0x06A9;                                                 // Arabic kaf
-    appendUtf8(out, cp);
+    utf8AppendCodepoint(cp, out);
   }
   return out;
 }
@@ -635,7 +619,7 @@ Extractor::Extractor(const Source source, const Lang lang, std::string word, std
 }
 
 void Extractor::appendCodepoint(const uint32_t codepoint) {
-  if (token_.size() + 4 <= tokenLimit_) appendUtf8(token_, codepoint);
+  if (token_.size() + 4 <= tokenLimit_) utf8AppendCodepoint(codepoint, token_);
 }
 
 void Extractor::feed(const char* data, const size_t length) {

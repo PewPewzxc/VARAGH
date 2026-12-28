@@ -107,21 +107,10 @@ bool isNonVisibleTextTag(const std::string_view name) {
          equalsTag(name, "rp") || equalsTag(name, "rt");
 }
 
-class ParagraphTextCounter final : public Print {
+// Feeds a chapter to expat; the derived classes set the handlers.
+class XmlSink : public Print {
  public:
-  ParagraphTextCounter() {
-    parser = XML_ParserCreate(nullptr);
-    if (!parser) {
-      LOG_ERR("KOX", "Failed to create XML parser");
-      return;
-    }
-
-    XML_SetUserData(parser, this);
-    XML_SetElementHandler(parser, &ParagraphTextCounter::startElement, &ParagraphTextCounter::endElement);
-    XML_SetCharacterDataHandler(parser, &ParagraphTextCounter::characterData);
-  }
-
-  ~ParagraphTextCounter() override { destroyXmlParser(parser); }
+  ~XmlSink() override { destroyXmlParser(parser); }
 
   bool ok() const { return parser != nullptr && parseOk; }
 
@@ -153,6 +142,25 @@ class ParagraphTextCounter final : public Print {
     }
 
     return size;
+  }
+
+ protected:
+  XmlSink() : parser(XML_ParserCreate(nullptr)) {
+    if (!parser) LOG_ERR("KOX", "Failed to create XML parser");
+  }
+
+  XML_Parser parser;
+  bool parseOk = true;
+  bool stopped = false;
+};
+
+class ParagraphTextCounter final : public XmlSink {
+ public:
+  ParagraphTextCounter() {
+    if (!parser) return;
+    XML_SetUserData(parser, this);
+    XML_SetElementHandler(parser, &ParagraphTextCounter::startElement, &ParagraphTextCounter::endElement);
+    XML_SetCharacterDataHandler(parser, &ParagraphTextCounter::characterData);
   }
 
   // Exclude trailing formatting whitespace so 100% ends in real text.
@@ -220,10 +228,7 @@ class ParagraphTextCounter final : public Print {
   }
 
  private:
-  XML_Parser parser = nullptr;
-  bool parseOk = true;
   bool insideBody = false;
-  bool stopped = false;
   int depth = 0;
   int bodyDepth = -1;
   int nonVisibleDepth = 0;
@@ -231,56 +236,17 @@ class ParagraphTextCounter final : public Print {
   size_t lastTextEndChars = 0;
 };
 
-class XPathElementResolver final : public Print {
+class XPathElementResolver final : public XmlSink {
  public:
   XPathElementResolver(const int targetElement, const char* targetTag)
       : targetElement(targetElement), targetTag(targetTag) {
-    parser = XML_ParserCreate(nullptr);
-    if (!parser) {
-      LOG_ERR("KOX", "Failed to create XML parser");
-      return;
-    }
-
+    if (!parser) return;
     XML_SetUserData(parser, this);
     XML_SetElementHandler(parser, &XPathElementResolver::startElement, &XPathElementResolver::endElement);
   }
 
-  ~XPathElementResolver() override { destroyXmlParser(parser); }
-
-  bool ok() const { return parser != nullptr && parseOk; }
-
-  bool finish() {
-    if (!parser || !parseOk || stopped) {
-      return parseOk;
-    }
-
-    if (XML_Parse(parser, "", 0, XML_TRUE) == XML_STATUS_ERROR) {
-      LOG_ERR("KOX", "Final XML parse error: %s", XML_ErrorString(XML_GetErrorCode(parser)));
-      parseOk = false;
-    }
-    return parseOk;
-  }
-
   bool hasMatch() const { return !xpath.empty(); }
   const std::string& getXPath() const { return xpath; }
-
-  size_t write(uint8_t c) override { return write(&c, 1); }
-
-  size_t write(const uint8_t* buffer, size_t size) override {
-    if (!parser || !parseOk || stopped) {
-      return size;
-    }
-
-    if (XML_Parse(parser, reinterpret_cast<const char*>(buffer), static_cast<int>(size), XML_FALSE) != XML_STATUS_OK) {
-      const enum XML_Error error = XML_GetErrorCode(parser);
-      if (error != XML_ERROR_ABORTED) {
-        LOG_ERR("KOX", "XML parse error: %s", XML_ErrorString(error));
-        parseOk = false;
-      }
-    }
-
-    return size;
-  }
 
   int spineIndex = 0;
 
@@ -347,12 +313,9 @@ class XPathElementResolver final : public Print {
     }
   }
 
-  XML_Parser parser = nullptr;
   const int targetElement;
   const char* targetTag;
-  bool parseOk = true;
   bool insideBody = false;
-  bool stopped = false;
   int depth = 0;
   int bodyDepth = -1;
   int elementCount = 0;
@@ -361,7 +324,7 @@ class XPathElementResolver final : public Print {
   std::string xpath;
 };
 
-class XPathProgressResolver final : public Print {
+class XPathProgressResolver final : public XmlSink {
  public:
   enum class BoundaryMode { Exclusive, Inclusive };
 
@@ -369,12 +332,7 @@ class XPathProgressResolver final : public Print {
                                  const BoundaryMode boundaryMode = BoundaryMode::Exclusive,
                                  const uint8_t minimumPathDepth = 0)
       : targetVisibleChar(targetVisibleChar), boundaryMode(boundaryMode), minimumPathDepth(minimumPathDepth) {
-    parser = XML_ParserCreate(nullptr);
-    if (!parser) {
-      LOG_ERR("KOX", "Failed to create XML parser");
-      return;
-    }
-
+    if (!parser) return;
     XML_SetUserData(parser, this);
     XML_SetElementHandler(parser, &XPathProgressResolver::startElement, &XPathProgressResolver::endElement);
     XML_SetCharacterDataHandler(parser, &XPathProgressResolver::characterData);
@@ -384,45 +342,11 @@ class XPathProgressResolver final : public Print {
                                &XPathProgressResolver::endCdataSection);
   }
 
-  ~XPathProgressResolver() override { destroyXmlParser(parser); }
-
-  bool ok() const { return parser != nullptr && parseOk; }
-
-  bool finish() {
-    if (!parser || !parseOk || stopped) {
-      return parseOk;
-    }
-
-    if (XML_Parse(parser, "", 0, XML_TRUE) == XML_STATUS_ERROR) {
-      LOG_ERR("KOX", "Final XML parse error: %s", XML_ErrorString(XML_GetErrorCode(parser)));
-      parseOk = false;
-    }
-    return parseOk;
-  }
-
   size_t getLastEligibleEnd() const { return lastEligibleEnd; }
   size_t getVisibleChars() const { return visibleChars; }
 
   bool hasMatch() const { return !xpath.empty(); }
   const std::string& getXPath() const { return xpath; }
-
-  size_t write(uint8_t c) override { return write(&c, 1); }
-
-  size_t write(const uint8_t* buffer, size_t size) override {
-    if (!parser || !parseOk || stopped) {
-      return size;
-    }
-
-    if (XML_Parse(parser, reinterpret_cast<const char*>(buffer), static_cast<int>(size), XML_FALSE) != XML_STATUS_OK) {
-      const enum XML_Error error = XML_GetErrorCode(parser);
-      if (error != XML_ERROR_ABORTED) {
-        LOG_ERR("KOX", "XML parse error: %s", XML_ErrorString(error));
-        parseOk = false;
-      }
-    }
-
-    return size;
-  }
 
   int spineIndex = 0;
 
@@ -577,14 +501,11 @@ class XPathProgressResolver final : public Print {
     pendingTextNode = true;
   }
 
-  XML_Parser parser = nullptr;
   const size_t targetVisibleChar;
   const BoundaryMode boundaryMode;
   const uint8_t minimumPathDepth;
   size_t lastEligibleEnd = 0;
-  bool parseOk = true;
   bool insideBody = false;
-  bool stopped = false;
   bool pendingTextNode = true;
   int depth = 0;
   int bodyDepth = -1;
