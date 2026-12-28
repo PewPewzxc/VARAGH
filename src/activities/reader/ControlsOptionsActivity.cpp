@@ -309,7 +309,6 @@ void ControlsOptionsActivity::render(RenderLock&&) {
 
   renderer.clearScreen();
 
-  const auto& metrics = UITheme::getInstance().getMetrics();
   Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, !mappedInput.hasTouchHardware(), false);
   header.x = safe.x;

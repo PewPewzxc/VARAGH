@@ -37,7 +37,6 @@ void BackupStatsActivity::onExit() { Activity::onExit(); }
 
 void BackupStatsActivity::render(RenderLock&&) {
   const auto& metrics = UITheme::getInstance().getMetrics();
-  const auto pageWidth = renderer.getScreenWidth();
   const auto pageHeight = renderer.getScreenHeight();
 
   renderer.clearScreen();

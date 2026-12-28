@@ -479,7 +479,6 @@ bool Xtc::generateCoverBmp() const {
 
   // Write bitmap data
   // BMP requires 4-byte row alignment
-  const size_t dstRowSize = (pageInfo.width + 7) / 8;  // 1-bit destination row size
 
   // 1-bit source: write directly with proper padding
   const size_t srcRowSize = (pageInfo.width + 7) / 8;

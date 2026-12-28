@@ -249,7 +249,6 @@ void EndOfBookOptions::buildListScreen(UiApp::ScreenType& screen) {
 }
 
 void EndOfBookOptions::render(GfxRenderer& renderer, const MappedInputManager& input) {
-  const auto& metrics = UITheme::getInstance().getMetrics();
 
   if (!menuActive()) {
     // No suggestions: the historical plain end screen. 3/8 of the screen height matches

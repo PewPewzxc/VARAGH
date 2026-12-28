@@ -207,7 +207,6 @@ void XtcReaderMenuActivity::render(RenderLock&&) {
 
   const auto& metrics = UITheme::getInstance().getMetrics();
   const auto pageWidth = renderer.getScreenWidth();
-  const auto pageHeight = renderer.getScreenHeight();
   const Rect standardHeader{0, metrics.topPadding, pageWidth, metrics.headerHeight};
   const int titleX = mappedInput.hasTouchHardware() ? TouchHeaderBackButton::layout(standardHeader).titleX
                                                     : metrics.contentSidePadding;
