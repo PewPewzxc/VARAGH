@@ -199,7 +199,6 @@ class EpubReaderActivity final : public Activity {
   uint16_t sessionPaceSampleCount = 0;
   uint32_t sessionReadingSeconds = 0;
   uint16_t lastAutoPageTurnIntervalSeconds = 0;
-  bool bookHasCustomReaderSettings = false;
   bool bookHasAutoPageTurnInterval = false;
   bool bookHasRenderModeOverride = false;
   bool restoreGlobalReaderSettingsOnExit = false;

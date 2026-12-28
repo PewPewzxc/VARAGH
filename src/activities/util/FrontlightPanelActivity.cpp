@@ -295,12 +295,10 @@ void FrontlightPanelActivity::openGlobalSettings() {
 void FrontlightPanelActivity::openSyncDialog() {
   static constexpr std::array<StrId, 3> OPTIONS = {StrId::STR_SYNC_PROGRESS, StrId::STR_NEARBY_POSITION_SYNC,
                                                    StrId::STR_SEND_NEARBY_BOOK};
-  drawerState.syncDialogOpen = true;
   const bool canSyncBookProgress = context.activeEpub;
   const bool canSendBook = !context.bookPath.empty();
   optionPopup.show(StrId::STR_SYNC_AND_TRANSFER, OPTIONS.data(), OPTIONS.size(), canSyncBookProgress ? 0 : 2,
                    [this](const int index) {
-                     drawerState.syncDialogOpen = false;
                      FrontlightPanelResult panelResult;
                      panelResult.state = drawerState;
                      panelResult.activeEpub = context.activeEpub;
@@ -318,7 +316,6 @@ void FrontlightPanelActivity::openSyncDialog() {
 }
 
 void FrontlightPanelActivity::closeSyncDialog() {
-  drawerState.syncDialogOpen = false;
   close();
 }
 

@@ -10,7 +10,6 @@
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
-#include <ObfuscationUtils.h>
 #include <PersistableStore.h>
 #include <ScalableBuiltins.h>
 #include <Serialization.h>
@@ -451,13 +450,7 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
     if (!info.key || (!info.valuePtr && !info.value16Ptr && !info.stringOffset)) return;
     if (info.stringOffset) {
       const char* value = reinterpret_cast<const char*>(this) + info.stringOffset;
-      if (info.obfuscated) {
-        char key[64];
-        snprintf(key, sizeof(key), "%s_obf", info.key);
-        doc[key] = obfuscation::obfuscateToBase64(value);
-      } else {
-        doc[info.key] = value;
-      }
+      doc[info.key] = value;
     } else if (info.value16Ptr) {
       doc[info.key] = this->*(info.value16Ptr);
     } else {
@@ -540,32 +533,7 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
         return;
       }
       const std::string fieldDefault = destination;
-      std::string value;
-      if (info.obfuscated) {
-        char key[64];
-        snprintf(key, sizeof(key), "%s_obf", info.key);
-        obfuscation::DecodeStatus status = obfuscation::DecodeStatus::INVALID;
-        value = obfuscation::deobfuscateFromBase64(doc[key] | "", info.stringMaxLen - 1, &status);
-        if (status == obfuscation::DecodeStatus::LEGACY && !value.empty()) needsResave = true;
-        if (status == obfuscation::DecodeStatus::TOO_LONG) {
-          LOG_ERR("CPS", "Oversized obfuscated value for key '%s'", info.key);
-          needsResave = true;
-        }
-        if (status == obfuscation::DecodeStatus::INVALID || status == obfuscation::DecodeStatus::EMPTY ||
-            status == obfuscation::DecodeStatus::TOO_LONG || value.empty()) {
-          const char* legacyValue = doc[info.key] | fieldDefault.c_str();
-          if (strlen(legacyValue) >= info.stringMaxLen) {
-            LOG_ERR("CPS", "Oversized plaintext value for key '%s'", info.key);
-            value = fieldDefault;
-            needsResave = true;
-          } else {
-            value = legacyValue;
-            if (value != fieldDefault) needsResave = true;
-          }
-        }
-      } else {
-        value = doc[info.key] | fieldDefault;
-      }
+      const std::string value = doc[info.key] | fieldDefault;
       strncpy(destination, value.c_str(), info.stringMaxLen - 1);
       destination[info.stringMaxLen - 1] = '\0';
       if (strcmp(info.key, "deviceName") == 0 && strlen(destination) < MIN_DEVICE_NAME_LENGTH) {

@@ -127,7 +127,7 @@ class Section {
   bool loadSectionFile(const ReaderRenderSpec& spec);
   bool clearCache() const;
   bool createSectionFile(const ReaderRenderSpec& spec, const std::function<void()>& popupFn = nullptr,
-                         bool* imagesWereSuppressed = nullptr, bool* layoutAbortedForLowMemory = nullptr,
+                         bool* layoutAbortedForLowMemory = nullptr,
                          SectionBuildOptions buildOptions = {});
 
   bool startBuild(const ReaderRenderSpec& spec, SectionBuildOptions buildOptions = {},

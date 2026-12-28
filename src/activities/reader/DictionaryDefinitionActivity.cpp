@@ -1110,7 +1110,7 @@ void DictionaryDefinitionActivity::openDictionarySwitch() {
     modalSessionHeight_ = std::max(modalSessionHeight_, modalHeight_);
     LOG_DBG("DICT", "Dictionary switch retaining modal height=%d", modalSessionHeight_);
   }
-  auto picker = makeUniqueNoThrow<DictionarySelectActivity>(renderer, mappedInput, cachePath, true, true);
+  auto picker = makeUniqueNoThrow<DictionarySelectActivity>(renderer, mappedInput, cachePath, true);
   if (!picker) {
     LOG_ERR("DICT", "OOM: DictionarySelectActivity");
     return;

@@ -108,10 +108,8 @@ constexpr uint8_t PRE_WORD_SPACING_READER_SETTINGS_FILE_VERSION = 2;
 constexpr uint8_t PRE_INDEXING_METHOD_READER_SETTINGS_FILE_VERSION = 3;
 constexpr uint8_t PRE_DICTIONARY_FONT_READER_SETTINGS_FILE_VERSION = 4;
 constexpr uint8_t PRE_POINT_SIZE_READER_SETTINGS_FILE_VERSION = 5;
-constexpr uint8_t PRE_DICTIONARY_FONT_SIZE_READER_SETTINGS_FILE_VERSION = 6;
 constexpr uint8_t PRE_SPLIT_SCREEN_MARGIN_READER_SETTINGS_FILE_VERSION = 7;
 constexpr uint8_t PRE_GLOBAL_DARK_MODE_READER_SETTINGS_FILE_VERSION = 8;
-constexpr uint8_t PRE_FIELD_OVERRIDES_READER_SETTINGS_FILE_VERSION = 9;
 constexpr uint8_t READER_SETTINGS_FILE_VERSION = 10;
 constexpr uint8_t READER_SETTINGS_FLAG_CUSTOM = 1 << 0;
 constexpr uint8_t READER_SETTINGS_FLAG_AUTO_PAGE_TURN = 1 << 1;
@@ -192,16 +190,6 @@ struct ClipAdvanceCollector {
     return false;
   }
 };
-
-uint32_t pagesCentipages(const float pages) {
-  if (pages <= 0.0f) {
-    return 0;
-  }
-  if (pages >= static_cast<float>(UINT32_MAX) / 100.0f) {
-    return UINT32_MAX;
-  }
-  return static_cast<uint32_t>(pages * 100.0f + 0.5f);
-}
 
 bool hasEnoughPaceSamplesForTimeLeft(const BookReadingStats& stats) {
   return stats.avgSecondsPerForwardPage > 0 && stats.paceSampleCount >= MIN_STORED_TIME_LEFT_PACE_SAMPLE_COUNT;
@@ -2010,7 +1998,6 @@ void EpubReaderActivity::restoreGlobalReaderSettings() {
 }
 
 void EpubReaderActivity::loadBookReaderSettings() {
-  bookHasCustomReaderSettings = false;
   bookHasAutoPageTurnInterval = false;
   lastAutoPageTurnIntervalSeconds = DEFAULT_AUTO_PAGE_TURN_INTERVAL_S;
 
@@ -2019,7 +2006,6 @@ void EpubReaderActivity::loadBookReaderSettings() {
   }
 
   const auto& data = initialBookReaderSettings;
-  bookHasCustomReaderSettings = data.hasCustomReaderSettings;
   bookHasAutoPageTurnInterval = data.hasAutoPageTurnInterval;
   bookHasRenderModeOverride = data.hasRenderModeOverride;
   lastAutoPageTurnIntervalSeconds =
@@ -2122,7 +2108,6 @@ void EpubReaderActivity::saveCurrentBookReaderSettings() {
   data.renderMode = currentSettings.epubRenderMode;
   if (!saveBookReaderSettingsFile(epub->getCachePath(), data)) return;
 
-  bookHasCustomReaderSettings = data.hasCustomReaderSettings;
   bookHasRenderModeOverride = data.hasRenderModeOverride;
   initialBookReaderSettings.hasAutoPageTurnInterval = bookHasAutoPageTurnInterval;
   initialBookReaderSettings.autoPageTurnSeconds = lastAutoPageTurnIntervalSeconds;
@@ -6268,7 +6253,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
           {
             GfxRenderer::FrameBufferLoan loan(renderer);
             buildSucceeded =
-                section->createSectionFile(spec, nullptr, nullptr, &attemptLayoutAbortedForLowMemory, buildOptions);
+                section->createSectionFile(spec, nullptr, &attemptLayoutAbortedForLowMemory, buildOptions);
             if (buildSucceeded && pendingReferenceUnitOffset) {
               pendingResolvedReferencePage = resolvedReferencePage;
             }
@@ -6946,7 +6931,7 @@ void EpubReaderActivity::silentIndexNextChapterIfNeeded(const uint16_t viewportW
     // inflater take its workspace from the same constrained heap as layout.
     GfxRenderer::FrameBufferLoan loan(renderer);
     const bool succeeded = attemptSection->createSectionFile(
-        readerRenderSpecForProfile(readerFontId, viewportWidth, viewportHeight, profile), nullptr, nullptr,
+        readerRenderSpecForProfile(readerFontId, viewportWidth, viewportHeight, profile), nullptr,
         &attemptAbortedForLowMemory, buildOptions);
     if (attemptCancelled) {
       prefetchCancelled = true;
@@ -8498,7 +8483,7 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
         return SectionBuildAttempt{false, true};
       }
       const bool succeeded = section->createSectionFile(
-          readerRenderSpecForProfile(readerFontId, viewportWidth, viewportHeight, profile), []() {}, nullptr,
+          readerRenderSpecForProfile(readerFontId, viewportWidth, viewportHeight, profile), []() {},
           &layoutAbortedForLowMemory);
       if (succeeded) usedRenderMode = profile.renderMode;
       return SectionBuildAttempt{succeeded, layoutAbortedForLowMemory};

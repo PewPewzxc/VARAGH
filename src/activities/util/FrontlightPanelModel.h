@@ -57,7 +57,6 @@ constexpr int lightPermilleFromPercent(const uint8_t percent) {
 
 struct FrontlightDrawerState {
   int8_t selectedAction = 0;
-  bool syncDialogOpen = false;
 };
 
 struct FrontlightPanelResult {

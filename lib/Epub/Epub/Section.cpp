@@ -543,7 +543,7 @@ bool Section::clearCache() const {
 }
 
 bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::function<void()>& popupFn,
-                                bool* imagesWereSuppressed, bool* layoutAbortedForLowMemory,
+                                bool* layoutAbortedForLowMemory,
                                 const SectionBuildOptions buildOptions) {
   if (buildGate_ && !buildGate_()) {
     LOG_ERR("SCT", "Section build refused: Bluetooth radio still holds the heap");
@@ -761,7 +761,6 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
   LOG_DBG("SCT", "Parser done: spine=%d success=%u pages=%u free=%u maxAlloc=%u", spineIndex, success, pageCount,
           ESP.getFreeHeap(), ESP.getMaxAllocHeap());
 
-  if (imagesWereSuppressed) *imagesWereSuppressed = visitor.wasLowMemoryFallbackTriggered();
   if (layoutAbortedForLowMemory) {
     *layoutAbortedForLowMemory = *layoutAbortedForLowMemory || visitor.wasLowMemoryAbortTriggered();
   }

@@ -10,7 +10,7 @@
 class DictionarySelectActivity final : public Activity {
  public:
   DictionarySelectActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string bookCachePath,
-                           bool disableCurrentSelection = false, bool temporarySelection = false);
+                           bool temporarySelection = false);
 
   void onEnter() override;
   void onExit() override;

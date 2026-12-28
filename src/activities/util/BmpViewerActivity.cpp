@@ -113,9 +113,7 @@ void BmpViewerActivity::drawPngImage() {
   config.y = y;
   config.maxWidth = drawWidth;
   config.maxHeight = drawHeight;
-  config.useGrayscale = true;
   config.useDithering = true;
-  config.performanceMode = false;
   config.useExactDimensions = true;
 
   PngToFramebufferConverter converter;

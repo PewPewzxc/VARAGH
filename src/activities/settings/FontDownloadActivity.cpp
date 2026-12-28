@@ -119,14 +119,6 @@ bool parseManifestPointSize(const char* filename, uint8_t& outPointSize) {
   return true;
 }
 
-int fontListRowHeight(const GfxRenderer& renderer, const ThemeMetrics& metrics) {
-  constexpr int kLineGap = 2;
-  constexpr int kVerticalPadding = 10;
-  const int requiredHeight = renderer.getLineHeight(UI_10_FONT_ID) + renderer.getLineHeight(SMALL_FONT_ID) * 2 +
-                             kLineGap * 2 + kVerticalPadding;
-  return std::max(metrics.listWithSubtitleRowHeight, requiredHeight);
-}
-
 }  // namespace
 
 FontDownloadActivity::FontDownloadActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)

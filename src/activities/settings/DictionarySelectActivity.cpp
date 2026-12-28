@@ -13,8 +13,7 @@
 #include "util/DictionaryRegistry.h"
 
 DictionarySelectActivity::DictionarySelectActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
-                                                   std::string bookCachePath, bool /*disableCurrentSelection*/,
-                                                   const bool temporarySelection)
+                                                   std::string bookCachePath, const bool temporarySelection)
     : Activity("DictionarySelect", renderer, mappedInput),
       bookCachePath(std::move(bookCachePath)),
       temporarySelection(temporarySelection) {}

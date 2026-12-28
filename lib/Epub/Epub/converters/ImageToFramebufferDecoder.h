@@ -15,9 +15,7 @@ struct ImageDimensions {
 struct RenderConfig {
   int x, y;
   int maxWidth, maxHeight;
-  bool useGrayscale = true;
   bool useDithering = true;
-  bool performanceMode = false;
   bool useExactDimensions = false;  // If true, use maxWidth/maxHeight as exact output size (no recalculation)
   std::string cachePath;            // If non-empty, decoder will write pixel cache to this path
 };
