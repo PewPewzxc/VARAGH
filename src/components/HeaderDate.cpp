@@ -72,9 +72,6 @@ bool formatHeaderDateImpl(char* buf, const size_t len) {
 }
 }  // namespace
 
-bool formatHeaderDateText(char* buffer, const size_t length) { return formatHeaderDateImpl(buffer, length); }
-bool formatGregorianDateText(char* buffer, const size_t length) { return gregorianImpl(buffer, length); }
-
 void formatPersianDateText(const calmath::Date& gregorian, char* buffer, const size_t length, const bool withYear) {
   const calmath::Date date = calmath::toPersian(gregorian);
   const uint8_t format = SETTINGS.dateFormat;
@@ -97,22 +94,6 @@ int headerDateReservedWidth(const GfxRenderer& renderer) {
   if (!formatHeaderDateImpl(dateBuf, sizeof(dateBuf))) return 0;
 
   return renderer.getTextWidth(UI_10_FONT_ID, dateBuf) + kHeaderDateRightInset;
-}
-
-int headerDateLineBottomY(const GfxRenderer&, const ThemeMetrics& metrics, const int headerHeight) {
-  const int effectiveHeaderHeight = headerHeight >= 0 ? headerHeight : metrics.headerHeight;
-  return metrics.topPadding + effectiveHeaderHeight - kHeaderDateBottomGap;
-}
-
-void drawHeaderDate(const GfxRenderer& renderer, const int pageWidth, const ThemeMetrics& metrics,
-                    const int headerHeight) {
-  drawHeaderDateAtLineBottom(renderer, pageWidth, headerDateLineBottomY(renderer, metrics, headerHeight));
-}
-
-void drawHeaderDateAtLineBottom(const GfxRenderer& renderer, const int pageWidth, const int lineBottomY) {
-  constexpr int dateFontId = UI_10_FONT_ID;
-  drawHeaderDateAtBaseline(renderer, pageWidth,
-                           lineBottomY - renderer.getLineHeight(dateFontId) + renderer.getFontAscenderSize(dateFontId));
 }
 
 void drawHeaderDateAtBaseline(const GfxRenderer& renderer, const int pageWidth, const int baselineY) {

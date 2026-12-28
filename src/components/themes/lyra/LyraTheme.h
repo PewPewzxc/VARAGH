@@ -36,9 +36,7 @@ constexpr ThemeMetrics values = {.batteryWidth = StatusBarMetrics::batteryWidth,
                                  .headerBatteryDetached = true,
                                  .menuRowHeight = 56,
                                  .menuSpacing = 6,
-                                 .tabSpacing = 8,
                                  .tabBarHeight = 40,
-                                 .tabBarAppearance = ThemeTabBarAppearance::Pill,
                                  .scrollBarWidth = 4,
                                  .scrollBarRightOffset = 5,
                                  .homeTopPadding = 56,
@@ -72,16 +70,10 @@ constexpr ThemeMetrics values = {.batteryWidth = StatusBarMetrics::batteryWidth,
                                  .popupProgressClampPercent = false,
                                  .popupProgressFillInverted = false,
                                  .popupProgressOutlineInverted = false,
-                                 .optionPopupItemSpacing = 8,
                                  .optionPopupInnerPadding = 20,
-                                 .optionPopupSelectionHPadding = 16,
-                                 .optionPopupSelectionVPadding = 12,
                                  .optionPopupTitleGap = 16,
-                                 .optionPopupUseSmallFont = true,
-                                 .optionPopupOptionFontBold = false,
                                  .optionPopupSelectionRadius = 6,
                                  .optionPopupSelectionLight = true,
-                                 .optionPopupDrawAllRows = false,
                                  .optionPopupDialogSideMargin = 20,
                                  .optionPopupTitleSeparator = true,
                                  .textFieldHorizontalPadding = 6,
@@ -95,19 +87,8 @@ class LyraTheme : public BaseTheme {
   // Component drawing methods
   void drawSubHeader(const GfxRenderer& renderer, Rect rect, const char* label,
                      const char* rightLabel = nullptr) const override;
-  void drawTabBar(const GfxRenderer& renderer, Rect rect, const std::vector<TabInfo>& tabs,
-                  bool selected) const override;
-  bool tabIndexFromPoint(const GfxRenderer& renderer, Rect rect, const std::vector<TabInfo>& tabs, int x, int y,
-                         int& index) const override;
   int getListRowStep(bool hasSubtitle, int rowHeightScale = 1) const override;
   int getListPageItems(int contentHeight, bool hasSubtitle, int rowHeightScale = 1) const override;
-  void drawList(const GfxRenderer& renderer, Rect rect, int itemCount, int selectedIndex,
-                const std::function<std::string(int index)>& rowTitle,
-                const std::function<std::string(int index)>& rowSubtitle,
-                const std::function<UIIcon(int index)>& rowIcon, const std::function<std::string(int index)>& rowValue,
-                bool highlightValue, const std::function<bool(int index)>& rowDimmed = nullptr,
-                const std::function<bool(int index)>& isHeader = nullptr, int rowHeightScale = 1,
-                bool showSelection = true) const override;
   void drawButtonHints(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3, const char* btn4,
                        bool allowInvertedText = false) const override;
   void drawSideButtonHints(const GfxRenderer& renderer, const char* topBtn, const char* bottomBtn) const override;
@@ -123,15 +104,6 @@ class LyraTheme : public BaseTheme {
   bool showsFileIcons() const override { return true; }
 
  protected:
-  void drawListWithMetrics(const GfxRenderer& renderer, Rect rect, int itemCount, int selectedIndex,
-                           const std::function<std::string(int index)>& rowTitle,
-                           const std::function<std::string(int index)>& rowSubtitle,
-                           const std::function<UIIcon(int index)>& rowIcon,
-                           const std::function<std::string(int index)>& rowValue, bool highlightValue,
-                           const std::function<bool(int index)>& rowDimmed,
-                           const std::function<bool(int index)>& isHeader, const ThemeMetrics& metrics,
-                           bool invertSelectedRows, int rowHeightScale = 1, bool showSelection = true) const;
-
   // Returns nullptr when the icon or requested bitmap size is not available.
   static const freeink::Icon* iconForName(UIIcon icon, uint32_t size);
 };

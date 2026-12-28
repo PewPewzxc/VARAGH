@@ -31,9 +31,7 @@ constexpr ThemeMetrics values = {.batteryWidth = 24,
                                  .headerBatteryDetached = true,
                                  .menuRowHeight = 42,
                                  .menuSpacing = 6,
-                                 .tabSpacing = 10,
                                  .tabBarHeight = 50,
-                                 .tabBarAppearance = ThemeTabBarAppearance::Pill,
                                  .scrollBarWidth = 4,
                                  .scrollBarRightOffset = 5,
                                  .homeTopPadding = 75,
@@ -68,16 +66,10 @@ constexpr ThemeMetrics values = {.batteryWidth = 24,
                                  .popupProgressClampPercent = true,
                                  .popupProgressFillInverted = false,
                                  .popupProgressOutlineInverted = false,
-                                 .optionPopupItemSpacing = 6,
                                  .optionPopupInnerPadding = 24,
-                                 .optionPopupSelectionHPadding = 20,
-                                 .optionPopupSelectionVPadding = 10,
                                  .optionPopupTitleGap = 16,
-                                 .optionPopupUseSmallFont = false,
-                                 .optionPopupOptionFontBold = true,
                                  .optionPopupSelectionRadius = 30,
                                  .optionPopupSelectionLight = false,
-                                 .optionPopupDrawAllRows = true,
                                  .optionPopupDialogSideMargin = 20,
                                  .optionPopupTitleSeparator = true,
                                  .textFieldHorizontalPadding = 8,
@@ -90,10 +82,6 @@ class RoundedRaffTheme : public BaseTheme {
  public:
   void drawHeader(const GfxRenderer& renderer, Rect rect, const char* title, const char* subtitle = nullptr,
                   bool readerContext = false, bool showStatus = true) const override;
-  void drawTabBar(const GfxRenderer& renderer, Rect rect, const std::vector<TabInfo>& tabs,
-                  bool selected) const override;
-  bool tabIndexFromPoint(const GfxRenderer& renderer, Rect rect, const std::vector<TabInfo>& tabs, int x, int y,
-                         int& index) const override;
   void drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std::vector<RecentBook>& recentBooks,
                            int selectorIndex, bool& coverRendered, bool& coverBufferStored, bool& bufferRestored,
                            const std::function<bool()>& storeCoverBuffer, const BookReadingStats* stats = nullptr,
@@ -107,15 +95,6 @@ class RoundedRaffTheme : public BaseTheme {
                      int contentStartX = 0, int contentWidth = 0) const override;
   int getListRowStep(bool hasSubtitle, int rowHeightScale = 1) const override;
   int getListPageItems(int contentHeight, bool hasSubtitle, int rowHeightScale = 1) const override;
-  void drawList(const GfxRenderer& renderer, Rect rect, int itemCount, int selectedIndex,
-                const std::function<std::string(int index)>& rowTitle,
-                const std::function<std::string(int index)>& rowSubtitle = nullptr,
-                const std::function<UIIcon(int index)>& rowIcon = nullptr,
-                const std::function<std::string(int index)>& rowValue = nullptr, bool highlightValue = false,
-                const std::function<bool(int index)>& rowDimmed = nullptr,
-                const std::function<bool(int index)>& isHeader = nullptr, int rowHeightScale = 1,
-                bool showSelection = true) const override;
   void drawButtonHints(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3, const char* btn4,
                        bool allowInvertedText = false) const override;
-  bool homeMenuShowsContinueReading() const { return true; }
 };

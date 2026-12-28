@@ -40,12 +40,8 @@ class UITheme {
   ThemeMetrics metrics{.buttonHintsHeight = 40,
                        .scrollBarWidth = 4,
                        .scrollBarRightOffset = 5,
-                       .optionPopupItemSpacing = 8,
                        .optionPopupInnerPadding = 12,
-                       .optionPopupSelectionHPadding = 8,
-                       .optionPopupSelectionVPadding = 4,
                        .optionPopupTitleGap = 8,
-                       .optionPopupOptionFontBold = false,
                        .optionPopupDialogSideMargin = 15};
   ThemeStub theme;
 };

@@ -18,12 +18,8 @@ struct ThemeMetrics {
   int buttonHintsHeight = 0;
   int scrollBarWidth = 0;
   int scrollBarRightOffset = 0;
-  int optionPopupItemSpacing = 0;
   int optionPopupInnerPadding = 0;
-  int optionPopupSelectionHPadding = 0;
-  int optionPopupSelectionVPadding = 0;
   int optionPopupTitleGap = 0;
-  bool optionPopupOptionFontBold = false;
   bool optionPopupSelectionLight = false;
   int optionPopupDialogSideMargin = 0;
 };

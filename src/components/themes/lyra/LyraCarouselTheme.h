@@ -62,12 +62,4 @@ class LyraCarouselTheme : public LyraTheme {
   void registerButtonMenuTouchTargets(const GfxRenderer& renderer, int buttonCount) const;
   void drawCarouselBorder(GfxRenderer& renderer, Rect coverRect, const std::vector<RecentBook>& recentBooks,
                           int centerIdx, bool inCarouselRow) const override;
-  void drawList(const GfxRenderer& renderer, Rect rect, int itemCount, int selectedIndex,
-                const std::function<std::string(int index)>& rowTitle,
-                const std::function<std::string(int index)>& rowSubtitle = {},
-                const std::function<UIIcon(int index)>& rowIcon = {},
-                const std::function<std::string(int index)>& rowValue = {}, bool highlightValue = false,
-                const std::function<bool(int index)>& rowDimmed = {},
-                const std::function<bool(int index)>& isHeader = {}, int rowHeightScale = 1,
-                bool showSelection = true) const override;
 };

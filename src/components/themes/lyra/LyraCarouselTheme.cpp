@@ -357,7 +357,6 @@ void LyraCarouselTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect,
   const int titleBlockHeight = titleLineHeight * static_cast<int>(titleLines.size());
   const int reservedTitleBlockHeight = titleLineHeight * 2;
   const int titleY = rect.y + kTitleTopClearance;
-  const int centerTileY = std::max(rect.y + kCoverTopPad, titleY + reservedTitleBlockHeight + kTitleBottomGap);
   const int sideMaxHeight = std::max(kNearSideInnerH, kNearSideOuterH);
   const Rect centerCoverSlotRect = computeCenterCoverSlotRect(renderer, rect, recentBooks);
   const int centerDrawY = centerCoverSlotRect.y;
@@ -424,7 +423,6 @@ void LyraCarouselTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect,
     const int iconY = outRect.y + outRect.height / 3 + 14;
     renderer.drawIcon(CoverIcon, iconX, iconY, 32, 32);
 
-    const int fallbackTitleX = outRect.x + kFallbackTitlePadX;
     const int fallbackTitleY = iconY + 32 + kFallbackIconGap;
     const int fallbackTitleW = outRect.width - kFallbackTitlePadX * 2;
     const int fallbackTitleH = outRect.y + outRect.height - kFallbackTitlePadBottom - fallbackTitleY;
@@ -643,20 +641,4 @@ Rect LyraCarouselTheme::buttonMenuTouchRect(const GfxRenderer& renderer, const i
   if (buttonCount <= 0) return Rect{0, 0, 0, 0};
   const MenuLayoutMetrics metrics = computeMenuLayout(renderer, buttonCount);
   return Rect{0, metrics.labelY, renderer.getScreenWidth(), metrics.rowY + metrics.tileH - metrics.labelY};
-}
-
-// ---------------------------------------------------------------------------
-// List — solid black highlight, inverted text and icons on selected row
-// ---------------------------------------------------------------------------
-void LyraCarouselTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, int selectedIndex,
-                                 const std::function<std::string(int index)>& rowTitle,
-                                 const std::function<std::string(int index)>& rowSubtitle,
-                                 const std::function<UIIcon(int index)>& rowIcon,
-                                 const std::function<std::string(int index)>& rowValue, bool highlightValue,
-                                 const std::function<bool(int index)>& rowDimmed,
-                                 const std::function<bool(int index)>& isHeader, const int rowHeightScale,
-                                 const bool showSelection) const {
-  drawListWithMetrics(renderer, rect, itemCount, selectedIndex, rowTitle, rowSubtitle, rowIcon, rowValue,
-                      highlightValue, rowDimmed, isHeader, LyraCarouselMetrics::values, true, rowHeightScale,
-                      showSelection);
 }

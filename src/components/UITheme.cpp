@@ -43,16 +43,6 @@ int drawCenteredTextLines(const GfxRenderer& renderer, const Rect screen, const 
   }
   return lineHeight * static_cast<int>(lines.size()) + lineSpacing * (static_cast<int>(lines.size()) - 1);
 }
-
-std::string addBmpSuffix(const std::string& path, const char* suffix) {
-  const size_t extPos = path.rfind(".bmp");
-  if (extPos == std::string::npos) {
-    return path + suffix;
-  }
-  std::string suffixedPath = path;
-  suffixedPath.insert(extPos, suffix);
-  return suffixedPath;
-}
 }  // namespace
 
 UITheme UITheme::instance;
@@ -70,7 +60,7 @@ void UITheme::reload() {
 bool UITheme::supportsCoverGrid() {
 #if defined(SIMULATOR)
   return
-#if defined(SIMULATOR_DEVICE_STICKY) || defined(SIMULATOR_DEVICE_X4_PRO) || defined(SIMULATOR_DEVICE_X4_CLASSIC)
+#if defined(SIMULATOR_DEVICE_X4_PRO) || defined(SIMULATOR_DEVICE_X4_CLASSIC)
       true;
 #else
       false;
@@ -306,12 +296,7 @@ int UITheme::getTopStatusBarY(const GfxRenderer& renderer) {
 }
 
 int UITheme::getTopStatusBarInset(const GfxRenderer& renderer) {
-#if defined(FREEINK_DEVICE_STICKY) && FREEINK_DEVICE_STICKY
-  // The Sticky panel remains usable closer to its top edge than the shared
-  // status-bar layout assumes. Keep the clock and battery in that space.
-  (void)renderer;
-  return -5;
-#elif (defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO) || \
+#if (defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO) || \
     (defined(FREEINK_DEVICE_X4CLASSIC) && FREEINK_DEVICE_X4CLASSIC)
   // The X4 Pro and X4 Classic panels sit slightly recessed behind the
   // portrait top bezel.

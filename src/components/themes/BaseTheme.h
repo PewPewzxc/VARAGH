@@ -24,11 +24,6 @@ struct Rect {
 
 #include "components/OptionSheet.h"
 
-struct TabInfo {
-  const char* label;
-  bool selected;
-};
-
 struct ReaderStatusBarContent {
   float bookProgress = 0;
   float chapterProgress = -1;
@@ -48,11 +43,6 @@ struct ReaderStatusBarContent {
   bool darkMode = false;
   int edgePadding = 0;
   int previewOriginY = -1;
-};
-
-enum class ThemeTabBarAppearance : uint8_t {
-  Pill,
-  BorderedText,
 };
 
 // The Classic and Lyra-derived themes share the same status-bar artwork.
@@ -97,9 +87,7 @@ struct ThemeMetrics {
   int menuRowHeight;
   int menuSpacing;
 
-  int tabSpacing;
   int tabBarHeight;
-  ThemeTabBarAppearance tabBarAppearance;
 
   int scrollBarWidth;
   int scrollBarRightOffset;
@@ -139,16 +127,10 @@ struct ThemeMetrics {
   bool popupProgressFillInverted;
   bool popupProgressOutlineInverted;
 
-  int optionPopupItemSpacing;
   int optionPopupInnerPadding;
-  int optionPopupSelectionHPadding;
-  int optionPopupSelectionVPadding;
   int optionPopupTitleGap;
-  bool optionPopupUseSmallFont;
-  bool optionPopupOptionFontBold;
   int optionPopupSelectionRadius;
   bool optionPopupSelectionLight;
-  bool optionPopupDrawAllRows;
   int optionPopupDialogSideMargin;
   bool optionPopupTitleSeparator;
 
@@ -206,9 +188,7 @@ constexpr ThemeMetrics values = {.batteryWidth = StatusBarMetrics::batteryWidth,
                                  .headerBatteryDetached = true,
                                  .menuRowHeight = 45,
                                  .menuSpacing = 8,
-                                 .tabSpacing = 10,
                                  .tabBarHeight = 50,
-                                 .tabBarAppearance = ThemeTabBarAppearance::Pill,
                                  .scrollBarWidth = 4,
                                  .scrollBarRightOffset = 5,
                                  .homeTopPadding = 40,
@@ -242,16 +222,10 @@ constexpr ThemeMetrics values = {.batteryWidth = StatusBarMetrics::batteryWidth,
                                  .popupProgressClampPercent = false,
                                  .popupProgressFillInverted = true,
                                  .popupProgressOutlineInverted = true,
-                                 .optionPopupItemSpacing = 6,
                                  .optionPopupInnerPadding = 16,
-                                 .optionPopupSelectionHPadding = 8,
-                                 .optionPopupSelectionVPadding = 4,
                                  .optionPopupTitleGap = 10,
-                                 .optionPopupUseSmallFont = true,
-                                 .optionPopupOptionFontBold = true,
                                  .optionPopupSelectionRadius = 0,
                                  .optionPopupSelectionLight = false,
-                                 .optionPopupDrawAllRows = false,
                                  .optionPopupDialogSideMargin = 20,
                                  .optionPopupTitleSeparator = true,
                                  .textFieldHorizontalPadding = 6,
@@ -281,22 +255,10 @@ class BaseTheme {
   virtual int getMenuRowHeight(const GfxRenderer& renderer) const;
   virtual int getListRowStep(bool hasSubtitle, int rowHeightScale = 1) const;
   virtual int getListPageItems(int contentHeight, bool hasSubtitle, int rowHeightScale = 1) const;
-  virtual void drawList(const GfxRenderer& renderer, Rect rect, int itemCount, int selectedIndex,
-                        const std::function<std::string(int index)>& rowTitle,
-                        const std::function<std::string(int index)>& rowSubtitle = nullptr,
-                        const std::function<UIIcon(int index)>& rowIcon = nullptr,
-                        const std::function<std::string(int index)>& rowValue = nullptr, bool highlightValue = false,
-                        const std::function<bool(int index)>& rowDimmed = nullptr,
-                        const std::function<bool(int index)>& isHeader = nullptr, int rowHeightScale = 1,
-                        bool showSelection = true) const;
   virtual void drawHeader(const GfxRenderer& renderer, Rect rect, const char* title, const char* subtitle = nullptr,
                           bool readerContext = false, bool showStatus = true) const;
   virtual void drawSubHeader(const GfxRenderer& renderer, Rect rect, const char* label,
                              const char* rightLabel = nullptr) const;
-  virtual void drawTabBar(const GfxRenderer& renderer, Rect rect, const std::vector<TabInfo>& tabs,
-                          bool selected) const;
-  virtual bool tabIndexFromPoint(const GfxRenderer& renderer, Rect rect, const std::vector<TabInfo>& tabs, int x, int y,
-                                 int& index) const;
   virtual void drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std::vector<RecentBook>& recentBooks,
                                    int selectorIndex, bool& coverRendered, bool& coverBufferStored,
                                    bool& bufferRestored, const std::function<bool()>& storeCoverBuffer,
@@ -326,8 +288,6 @@ class BaseTheme {
   virtual void drawTextField(const GfxRenderer& renderer, Rect rect, const int textWidth, bool cursorMode = false,
                              int contentStartX = 0, int contentWidth = 0) const;
   virtual bool showsFileIcons() const { return false; }
-  virtual bool usesCompactFileBrowserRows() const { return false; }
-  virtual int compactFileBrowserRowHeight(const GfxRenderer&) const { return BaseMetrics::values.listRowHeight; }
   virtual void drawCarouselBorder(GfxRenderer& renderer, Rect coverRect, const std::vector<RecentBook>& recentBooks,
                                   int centerIdx, bool inCarouselRow) const {}
 
