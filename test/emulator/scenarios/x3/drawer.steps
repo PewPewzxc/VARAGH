@@ -1,0 +1,8 @@
+# Buttons only (side keys change the tab, front keys move in the list): open the word test book, the reader menu,
+# step through its tabs to the text tab, open Font & Size, make the text one step larger, back to the page
+@ok wait-screen wait:2 @down @ok wait-log:reader\senter wait:8
+@ok wait:4 shot:menu
+@ok wait:3 @ok wait:3 @ok wait:4 shot:text
+@next wait:3 @ok wait:4 shot:font
+@ok wait:3 shot:edit @next wait:4 shot:larger @ok wait:3
+@back wait:4 @back wait:5 @back wait:6 shot:page
