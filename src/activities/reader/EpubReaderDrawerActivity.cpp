@@ -212,7 +212,7 @@ constexpr ChoiceRow CHOICE_ROWS[] = {
        {StrId::STR_BOOK_S_STYLE, 4}}}},
     {Row::Images,
      &Draft::imageRendering,
-     Change::NonLayout,
+     Change::Relayout,
      3,
      {{{StrId::STR_IMAGES_DISPLAY, 0}, {StrId::STR_IMAGES_PLACEHOLDER, 1}, {StrId::STR_IMAGES_SUPPRESS, 2}}}},
     {Row::RenderMode,

@@ -46,6 +46,20 @@ TEST(ReadingPlaces, GoingBackSwapsThePages) {
   EXPECT_EQ(places.previous()->spineIndex, 8);
 }
 
+TEST(ReadingPlaces, BackAfterReadingOnBehindALinkKeepsThatPage) {
+  ReadingPlaces places;
+  places.pushLink({1, 7});
+  EXPECT_EQ(places.returnFrom({9, 0})->pageNumber, 7);
+  EXPECT_FALSE(places.previous());  // only looked
+
+  places.pushLink({1, 7});
+  places.pageTurned();
+  EXPECT_EQ(places.returnFrom({9, 40})->spineIndex, 1);
+  ASSERT_TRUE(places.previous());
+  EXPECT_EQ(places.previous()->pageNumber, 40);
+  EXPECT_FALSE(places.returnFrom({1, 7}));
+}
+
 TEST(ReadingPlaces, SurvivesSleepAndRejectsBrokenFiles) {
   ReadingPlaces places;
   uint8_t data[ReadingPlaces::MAX_ENCODED_SIZE];

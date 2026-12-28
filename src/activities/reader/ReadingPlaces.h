@@ -35,11 +35,20 @@ class ReadingPlaces {
       linkCount--;
     }
     links[linkCount++] = from;
+    readSinceLink = false;
   }
 
   std::optional<ReadingPlace> popLink() {
     if (linkCount == 0) return std::nullopt;
     return links[--linkCount];
+  }
+
+  // Back from a page that is no footnote view. When the reader went on reading there, that page stays reachable from
+  // the menu: Back is also the way home on button readers, and the link may be days old.
+  std::optional<ReadingPlace> returnFrom(const ReadingPlace& page) {
+    const auto target = popLink();
+    if (target && readSinceLink) beforeJump = page;
+    return target;
   }
 
   // A link that leads back to a page a link was followed from (a note's own way back) is a return, not a new step.
@@ -58,7 +67,7 @@ class ReadingPlaces {
     if (!beforeJump || readSinceJump) beforeJump = page;
     readSinceJump = false;
   }
-  void pageTurned() { readSinceJump = true; }
+  void pageTurned() { readSinceJump = readSinceLink = true; }
 
   // Going back swaps the two pages, so nothing is lost by trying it.
   std::optional<ReadingPlace> swapPrevious(const ReadingPlace& current) {
@@ -119,6 +128,7 @@ class ReadingPlaces {
   uint8_t linkCount = 0;
   std::optional<ReadingPlace> beforeJump;
   bool readSinceJump = true;
+  bool readSinceLink = true;
 };
 
 // 100% belongs to the last page of the book only: an earlier page must not round up to it.

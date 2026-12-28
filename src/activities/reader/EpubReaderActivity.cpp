@@ -8413,7 +8413,7 @@ void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool s
 void EpubReaderActivity::restoreSavedPosition() {
   {
     RenderLock lock(*this);
-    const auto place = readingPlaces.popLink();
+    const auto place = inFootnoteView() ? readingPlaces.popLink() : readingPlaces.returnFrom(currentPlace());
     if (!place) return;
     readingPlacesChanged = true;
     goToPlace(*place);

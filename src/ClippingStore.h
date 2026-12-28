@@ -13,7 +13,9 @@ inline constexpr size_t CLIPPING_TEXT_MAX = 4U * 1024U;
 inline constexpr size_t CLIPPING_NOTE_MAX = 300;  // characters typed into a note
 inline constexpr uint16_t CLIPPING_MAX_PER_BOOK = 256;
 inline constexpr uint16_t CLIPPING_MAX_PAGE_MATCHES = 16;
-inline constexpr uint32_t CLIPPING_WORD_LAYOUT_VERSION = 2;
+// Raise it together with SECTION_FILE_VERSION: words then stand elsewhere on the pages, and older highlights have to be
+// found by their text. 3: sections 194 (titles move to the page of their text).
+inline constexpr uint32_t CLIPPING_WORD_LAYOUT_VERSION = 3;
 inline constexpr uint8_t CLIPPING_LAYOUT_START_RESOLVED = 1U << 0;
 inline constexpr uint8_t CLIPPING_LAYOUT_END_RESOLVED = 1U << 1;
 inline constexpr uint8_t CLIPPING_LAYOUT_BOUNDARIES_RESOLVED =

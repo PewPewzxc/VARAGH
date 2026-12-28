@@ -110,8 +110,10 @@ void ImageZoomActivity::render(RenderLock&&) {
 
   renderer.clearScreen(ReaderUtils::readerBackgroundColor());
   picture.prepareCache();  // extracts the original when only the page-sized copy is on the card
+  // Books from the optimizer bring a prepared picture, which prepareCache() enlarges: nothing to decode then.
+  const auto drawn = [&picture] { return picture.needsDecode() || picture.hasValidCache(); };
   drawPicture(foreground);
-  const bool ok = picture.needsDecode();
+  const bool ok = drawn();
 
   char label[12];
   if (mappedInput.hasTouch()) {
@@ -137,7 +139,7 @@ void ImageZoomActivity::render(RenderLock&&) {
                                            : ReaderUtils::PageRefresh::Blocking);
   if (!gray) return;
   ReaderUtils::renderAntiAliased(renderer, [&] { drawPicture(false); });
-  if (!picture.needsDecode()) {
+  if (!drawn()) {
     // X3/X4: the saved page and the decoder together can be too much. Show it again in black and white.
     drawGray = false;
     ImageBlock::clearSessionRenderFailures();
