@@ -158,6 +158,8 @@ void HalDisplay::displayBufferAsync(HalDisplay::RefreshMode mode) {
 
 bool HalDisplay::finishDeferredRefresh() {
   const PanelTimer timer(panelTimeUs_);
+  // The loop task may lend the framebuffer at any moment: a waiting frame is sent before that, or not at all.
+  HalSpiBus::Lock spiLock;
   einkDisplay.waitRefreshComplete();
   if (!framePending_) return false;
   framePending_ = false;
@@ -208,6 +210,7 @@ void HalDisplay::deepSleep() {
 uint8_t* HalDisplay::getFrameBuffer() const { return einkDisplay.getFrameBuffer(); }
 
 uint8_t* HalDisplay::lendFrameBufferStorage(uint32_t* sizeOut) {
+  HalSpiBus::Lock spiLock;
   waitRefreshComplete();
   return einkDisplay.lendBuildStorage(sizeOut);
 }
