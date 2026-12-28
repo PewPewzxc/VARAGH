@@ -1,7 +1,7 @@
 # Security
 
-VARAGH is finished and no longer maintained: **security problems will not be fixed**, not even
-serious ones. Version 1.6.0 is the last planned version.
+VARAGH is not being maintained for the foreseeable future: **do not expect security problems to be
+fixed**, not even serious ones. Version 1.6.0 is the last version for now.
 
 To stay on the safe side:
 

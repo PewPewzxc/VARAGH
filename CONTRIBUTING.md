@@ -1,7 +1,8 @@
 # Contributing to VARAGH
 
-**VARAGH is finished.** Version 1.6.0 is the last planned version. Nobody is looking after
-the project any more, so bug reports, questions and pull requests may never get an answer.
+**VARAGH is not being maintained for the foreseeable future**, because Xteink's official firmware is
+very good now. Version 1.6.0 is the last version for now. Bug reports, questions and pull requests may
+never get an answer.
 
 You are welcome to carry it on yourself. The code is under the [MIT licence](LICENSE):
 you may copy, change and publish it, as long as the licence text and the

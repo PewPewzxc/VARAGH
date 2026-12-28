@@ -2,11 +2,15 @@
 
 VARAGH versions are listed first; the CrossInk history it builds on follows.
 
-## [VARAGH v1.6.0] - not released yet (last planned version)
+## [VARAGH v1.6.0] - 2026-12-28
 
-Built on the test version the owner tried on a real X4 Pro on 15 December 2026. Everything added after that was
-checked with PC tests and in the emulator only. Settings, books, progress and highlights are kept; every book is
-indexed once more when it is first opened.
+**This is the last version for now.** I will not be maintaining VARAGH for the foreseeable future, because Xteink's
+official firmware has become very good. Everything stays online, and anybody may carry it on
+([CONTRIBUTING.md](CONTRIBUTING.md)).
+
+An earlier test version was tried on a real X4 Pro on 15 December 2026. Everything added after that was checked with PC
+tests and in the emulator; the X4 Classic version was only built and started. Settings, books, progress and highlights
+are kept; every book is indexed once more when it is first opened.
 
 ### Added
 
@@ -43,18 +47,19 @@ indexed once more when it is first opened.
 - **Pictures:** progressive JPEG covers are sharp, tall PNG covers are no longer garbled, landscape screenshots are upright.
 - **Bluetooth:** pairing a second remote no longer forgets the first.
 - **KOReader sync** understands positions of the newest KOReader. Catalogs show all entries and say why they fail.
-- Crashes when waking up, opening a settings page, typing fast, or tapping while a list is being drawn.
+- Crashes when waking up, opening a book right after a tap, opening a settings page, typing fast, or tapping while a list
+  is being drawn.
 
 ### Changed
 
 - **Faster (X4 Pro, X4 Classic):** the next page is drawn while you read; menus answer taps while the screen is still
   changing; books open faster; a chapter jump shows its first page at once.
 - The Home key goes straight Home. Holding something opens its menu. Questions come before anything is deleted.
-- **Smaller:** about 40 KB less firmware than the last test version, although more is in it. Unused and duplicated code
-  was removed.
+- **Smaller:** the X4 Pro file is 5,474 KB (1.3.2: 6,270 KB), although much more is in it. About 5,000 lines of unused and
+  duplicated code were removed.
 - 1.5.0 was never released; everything listed below for 1.5.0 is part of this version.
 
-## [VARAGH v1.5.0] - not released yet (test build of 2026-12-13)
+## [VARAGH v1.5.0] - never released (test build of 2026-12-13, part of 1.6.0)
 
 Checked in the emulator only, not on a real reader. Books, settings and highlights are kept.
 

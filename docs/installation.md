@@ -5,8 +5,8 @@ nav_order: 2
 
 # Installing VARAGH
 
-VARAGH is finished: version 1.6.0 is the last planned version, and nobody will fix problems after
-it. You install it at your own risk. Installing replaces the firmware; the books on the SD card stay.
+VARAGH is not being maintained for the foreseeable future: version 1.6.0 is the last version for now, so
+do not expect fixes after it. You install it at your own risk. Installing replaces the firmware; the books on the SD card stay.
 
 ## Which file
 

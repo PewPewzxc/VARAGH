@@ -951,7 +951,7 @@ Dictionary lookup supports word selection, recent per-book history, chained look
 
 ## 6. Limitations
 
-VARAGH is finished and will not get new features or fixes. Known limits:
+VARAGH is not being maintained for the foreseeable future, so do not expect new features or fixes. Known limits:
 
 - **Cover Images:** Large cover images embedded into EPUB can take several
   seconds to convert for the sleep screen and home-screen thumbnail. Use the

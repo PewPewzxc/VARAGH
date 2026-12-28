@@ -33,9 +33,11 @@ It is a fork of [CrossInk](https://github.com/uxjulia/crossink), itself a fork o
 [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader); all of
 their features are kept.
 
-> **The project is finished.** 1.6.0 is the last planned version. Nobody will add features, fix
-> bugs or answer reports any more. What is here stays free to use, copy and carry on
-> ([how](CONTRIBUTING.md)).
+> **I will not be maintaining VARAGH for the foreseeable future.** Xteink's official firmware has
+> become very good, so there is much less need for this one. 1.6.0 is my last version for now: please
+> do not expect new features, bug fixes or answers to reports. Everything here stays online and free
+> to use, copy and [carry on](CONTRIBUTING.md). Thank you to everyone who tried it, reported
+> problems and shared ideas.
 
 > VARAGH is an independent community project, not affiliated with or endorsed by
 > Xteink, CrossInk or CrossPoint.
@@ -163,13 +165,19 @@ needed. Open your own books in it, try the dictionary and the apps, then decide.
 
 ## New in 1.6.0
 
+<p align="center">
+  <img src="docs/images/varagh/v1.6.0/new-design.png" width="860" alt="Four VARAGH 1.6.0 screens: the Desk home look with a clock and six tiles, the menu inside a book with size and spacing controls, a dictionary box above the selected word, and the Date and Time page with a Gregorian and a Persian date">
+</p>
+
 - **Faster:** page turns, opening a book, chapter jumps and the menus.
 - **A new, calmer design** for Home, the menus, the reader menu and Settings, with one
   look everywhere and Persian menus built in.
+- **Reading:** picture zoom, back to the previous position after any jump, notes on highlights,
+  chapters in text files, and a dictionary box that never covers the word you chose.
 - **Find in Book**, **Pop-Up Footnotes**, **Try Other Dictionaries**, **Letter Spacing**,
   **Text Darkness** and a file of all looked-up words for a spreadsheet or Anki.
-- **Safer:** settings, reading positions and saved games survive a power cut while they are
-  being saved.
+- **Safer:** settings, reading positions, highlights and saved games survive a power cut while
+  they are being saved; the hotspot has a password.
 
 The [changelog](CHANGELOG.md) has the full list.
 
@@ -187,7 +195,7 @@ The [changelog](CHANGELOG.md) has the full list.
 
 | Version | Date | What it added |
 |---|---|---|
-| **1.6.0** | last version | Faster page turns, book opening and menus, a new design, Persian menus built in, everything prepared as 1.5.0 (which was never released) |
+| **1.6.0** | 2026-12-28 | The last version for now. Faster page turns, book opening and menus, a new design, Persian menus built in, everything prepared as 1.5.0 (which was never released) |
 | **1.4.0 "Cheetah"** (pre-release) | 2026-11-12 | AirDrop from iPhone, iPad and Mac on the X4 Pro and X4 Classic, the word-select "Memory error" fixed, firmware about 890 KB smaller (Bitter and six hyphenation tables become card downloads via Download Extra Files) |
 | **1.3.2 "Lion"** | 2026-11-03 | Settings on Home reachable with the buttons again on the X4 Classic and X3, menu-language downloads fixed on the X4 Pro and X4 Classic, one shared set of language packs |
 | **1.3.1 "Lion"** | 2026-11-03 | Persian, German and pronunciations built in on every reader, Persian Focus Reading, Settings in groups, drop caps, boxes and text sizes, Bluetooth page turner, faster picture pages, Sudoku answer check, levels, daily puzzle and explaining hints, clock sync and Live Clock |
@@ -376,7 +384,7 @@ which the build hangs on Windows: [Getting started](docs/development/getting-sta
 
 ## Carrying it on
 
-VARAGH is no longer maintained, but the licence lets you copy, change and publish it.
+I am not maintaining VARAGH for the foreseeable future, but the licence lets you copy, change and publish it.
 [CONTRIBUTING.md](CONTRIBUTING.md) says how to start. Other readers may answer questions in the
 [Discussions](https://github.com/PewPewzxc/VARAGH/discussions).
 
