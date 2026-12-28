@@ -54,7 +54,6 @@ class FontFileMirror {
   struct Stats {
     uint32_t hitReads = 0;    // reads served entirely from memory
     uint32_t sdFills = 0;     // SD reads made to mirror missing blocks
-    uint32_t sdBytes = 0;     // bytes read from the card into the mirror
     uint32_t sdFillMs = 0;    // time spent in those SD reads
   };
   const Stats& stats() const { return stats_; }
@@ -81,7 +80,6 @@ class FontFileMirror {
   HeapByteBuffer image_;
   std::unique_ptr<uint32_t[]> loaded_;  // one bit per BLOCK_SIZE block
   uint32_t size_ = 0;
-  uint32_t blockCount_ = 0;
   Stats stats_;
 
   static uint32_t totalAttachedBytes_;

@@ -536,9 +536,7 @@ void ImageBlock::render(GfxRenderer& renderer, const int x, const int y, const b
   config.y = y;
   config.maxWidth = width;
   config.maxHeight = height;
-  config.useGrayscale = true;
   config.useDithering = true;
-  config.performanceMode = false;
   config.useExactDimensions = true;  // Use pre-calculated dimensions to avoid rounding mismatches
   if (fullyOnScreen) {
     // The decoder will replace this PXC path. Drop any retained payload first

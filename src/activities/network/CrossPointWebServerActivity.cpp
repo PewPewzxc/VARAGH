@@ -563,7 +563,6 @@ void CrossPointWebServerActivity::renderServerRunning() const {
     startY += metrics.verticalSpacing * 2;
 
     // STA mode display (original behavior)
-    // std::string ipInfo = "IP Address: " + connectedIP;
     renderer.drawCenteredText(UI_10_FONT_ID, startY, tr(STR_OPEN_URL_HINT), true, EpdFontFamily::BOLD);
     startY += height10;
     renderer.drawCenteredText(UI_10_FONT_ID, startY, tr(STR_SCAN_QR_HINT), true, EpdFontFamily::BOLD);

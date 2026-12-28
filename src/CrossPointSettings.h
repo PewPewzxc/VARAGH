@@ -155,13 +155,6 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     SIDE_BUTTON_LAYOUT_COUNT
   };
 
-  enum FRONT_BUTTON_ORIENTATION_AWARE {
-    FRONT_ORIENTATION_AWARE_OFF = 0,
-    FRONT_ORIENTATION_AWARE_NAV_BUTTONS = 1,
-    FRONT_ORIENTATION_AWARE_ALL_BUTTONS = 2,
-    FRONT_ORIENTATION_AWARE_COUNT
-  };
-
   enum TWO_FINGER_SWIPE_ACTION {
     TWO_FINGER_SWIPE_NOT_SET = 0,
     TWO_FINGER_SWIPE_INCREASE_BRIGHTNESS,
@@ -636,10 +629,6 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // Legacy layouts are retained for migration only.
   uint8_t frontButtonLayout = BACK_CONFIRM_LEFT_RIGHT;
   uint8_t sideButtonLayout = PREV_NEXT;
-  uint8_t frontButtonOrientationAware = FRONT_ORIENTATION_AWARE_OFF;
-  uint8_t sideButtonOrientationAware = 0;
-  // Legacy shared side-button long action, retained for migration only.
-  uint8_t sideButtonLongPress = SIDE_LONG_CHAPTER_SKIP;
   uint8_t sideButtonUpShort = PREVIOUS_PAGE;
   uint8_t sideButtonUpLong = SIDE_PREVIOUS_CHAPTER;
   uint8_t sideButtonDownShort = PAGE_TURN;
@@ -850,8 +839,6 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   ~CrossPointSettings() = default;
 
   static constexpr uint16_t POWER_BUTTON_LONG_PRESS_MS = 400;
-  static constexpr uint16_t POWER_BUTTON_WAKE_SHORT_MS = 10;
-  static constexpr uint16_t POWER_BUTTON_WAKE_LONG_MS = POWER_BUTTON_LONG_PRESS_MS;
   static constexpr uint8_t MIN_SLEEP_TIMEOUT_MINUTES = 1;
   static constexpr uint8_t SLEEP_TIMEOUT_NEVER_MINUTES = 31;
   static constexpr uint8_t MAX_SLEEP_TIMEOUT_MINUTES = SLEEP_TIMEOUT_NEVER_MINUTES;
@@ -876,10 +863,6 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
       MAX_READING_IDLE_TIME_THRESHOLD_SECONDS / READING_IDLE_TIME_THRESHOLD_UNIT_SECONDS;
   static constexpr size_t MIN_DEVICE_NAME_LENGTH = 2;
   static constexpr size_t MAX_DEVICE_NAME_LENGTH = sizeof(deviceName) - 1;
-
-  uint16_t getPowerButtonWakeDuration() const {
-    return shortPowerPressWakes() ? POWER_BUTTON_WAKE_SHORT_MS : POWER_BUTTON_WAKE_LONG_MS;
-  }
 
   bool shortPowerPressWakes() const { return shortPwrBtn == SLEEP || shortPwrBtn == WAKE_ONLY; }
 

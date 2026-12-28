@@ -53,7 +53,6 @@ class FileBrowserActivity final : public Activity {
   ButtonNavigator buttonNavigator;
 
   size_t selectorIndex = 0;
-  bool showFileSelection = true;
 
   bool lockLongPressBack = false;
   bool longPressBackHandled = false;

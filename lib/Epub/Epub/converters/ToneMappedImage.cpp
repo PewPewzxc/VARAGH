@@ -34,7 +34,6 @@ bool ToneMappedImageWriter::begin(GfxRenderer& renderer, const RenderConfig& con
   caching_ = caching;
   screenWidth_ = renderer.getScreenWidth();
   screenHeight_ = renderer.getScreenHeight();
-  srcWidth_ = srcWidth;
   srcHeight_ = srcHeight;
   dstWidth_ = dstWidth;
   dstHeight_ = dstHeight;

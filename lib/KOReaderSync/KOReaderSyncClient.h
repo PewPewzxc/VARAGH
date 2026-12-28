@@ -37,7 +37,6 @@ struct KOReaderProgress {
   std::string progress;                          // XPath-like progress string
   float percentage;                              // Progress percentage (0.0 to 1.0)
   std::string device;                            // Device name
-  std::string deviceId;                          // Device ID
   int64_t timestamp;                             // Unix timestamp of last update
   std::optional<KOReaderMetadata> metadata;      // Optional document metadata
   std::optional<KOReaderRichPosition> position;  // Optional rich position (crosspoint-sync servers only)

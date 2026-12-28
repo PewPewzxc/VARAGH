@@ -231,10 +231,6 @@ bool DictionaryWordSelectActivity::buildWorkingSet(const bool consumeInitialConf
 
 void DictionaryWordSelectActivity::suspendWorkingSet() {
   if (workingSetSuspended_ || !readerPageLoad_) return;
-  if (const auto* selected = navigator.getSelected()) {
-    suspendedSelectionX_ = selected->screenX + selected->width / 2;
-    suspendedSelectionY_ = selected->screenY + renderer.getLineHeight(SETTINGS.getReaderFontId()) / 2;
-  }
   navigator.releaseWorkingSet();
   workingSet_.clear();
   page.reset();

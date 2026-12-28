@@ -184,8 +184,6 @@ class DictionaryWordSelectActivity final : public Activity {
   size_t crossPageLookupWordCount_ = 0;
   std::string crossPageMergedFirstWord_;
   bool crossPageFirstWordWasMerged_ = false;
-  int suspendedSelectionX_ = -1;
-  int suspendedSelectionY_ = -1;
 
   // The words being looked up, one box per line: they stay marked on the page behind
   // the dictionary box, which is placed away from them.

@@ -75,7 +75,6 @@ class ToneMappedImageWriter {
   int screenHeight_ = 0;
   bool active_ = false;
 
-  int srcWidth_ = 0;
   int srcHeight_ = 0;
   int dstWidth_ = 0;
   int dstHeight_ = 0;

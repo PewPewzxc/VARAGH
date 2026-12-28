@@ -26,7 +26,6 @@ constexpr int kPerBookRtcTopCardMaxExtra = 84;
 
 struct StatsLayout {
   int headerHeight;
-  int headerDrawHeight;
   int topGap;
   int cardGap;
   int topCardTitleH;
@@ -44,7 +43,6 @@ struct StatsLayout {
 
 constexpr StatsLayout kDefaultLayout = {
     .headerHeight = 78,
-    .headerDrawHeight = 67,
     .topGap = 8,
     .cardGap = 26,
     .topCardTitleH = 36,
@@ -62,7 +60,6 @@ constexpr StatsLayout kDefaultLayout = {
 
 constexpr StatsLayout kCompactLayout = {
     .headerHeight = 67,
-    .headerDrawHeight = 67,
     .topGap = 6,
     .cardGap = 8,
     .topCardTitleH = 30,

@@ -91,7 +91,6 @@ class KOReaderSyncActivity final : public Activity {
   std::string documentHash;
 
   // Remote progress data
-  bool hasRemoteProgress = false;
   KOReaderProgress remoteProgress;
   CrossPointPosition remotePosition;
 

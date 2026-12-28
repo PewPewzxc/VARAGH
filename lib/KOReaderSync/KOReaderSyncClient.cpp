@@ -382,7 +382,6 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
     normalizeEpubBodies(outProgress.progress);
     outProgress.percentage = doc["percentage"].as<float>();
     outProgress.device = doc["device"].as<std::string>();
-    outProgress.deviceId = doc["device_id"].as<std::string>();
     outProgress.timestamp = doc["timestamp"].as<int64_t>();
 
     LOG_DBG("KOSync", "Got progress: %.2f%% at %s", outProgress.percentage * 100, outProgress.progress.c_str());
@@ -446,7 +445,6 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
     normalizeEpubBodies(outProgress.progress);
     outProgress.percentage = doc["percentage"].as<float>();
     outProgress.device = doc["device"].as<std::string>();
-    outProgress.deviceId = doc["device_id"].as<std::string>();
     outProgress.timestamp = doc["timestamp"].as<int64_t>();
 
     outProgress.position.reset();

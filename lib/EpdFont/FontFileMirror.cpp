@@ -42,7 +42,6 @@ bool FontFileMirror::attach(const uint32_t fileSize) {
   image_ = std::move(image);
   loaded_ = std::move(loaded);
   size_ = fileSize;
-  blockCount_ = blocks;
   stats_ = Stats{};
   totalAttachedBytes_ += fileSize;
   LOG_DBG("SDCF", "Font mirror attached: %u B in %u blocks (all mirrors %u B)", static_cast<unsigned>(fileSize),
@@ -55,7 +54,6 @@ void FontFileMirror::release() {
   image_.reset();
   loaded_.reset();
   size_ = 0;
-  blockCount_ = 0;
 }
 
 bool FontFileMirror::covers(const uint32_t offset, const uint32_t len) const {
@@ -111,7 +109,6 @@ bool FontFileMirror::fill(HalFile& file, const uint32_t offset, const uint32_t l
   const uint32_t elapsedMs = millis() - startedAt;
   for (Stats* s : {&stats_, &globalStats_}) {
     s->sdFills++;
-    s->sdBytes += end - start;
     s->sdFillMs += elapsedMs;
   }
   return true;

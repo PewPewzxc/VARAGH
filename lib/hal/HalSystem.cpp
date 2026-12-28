@@ -211,13 +211,8 @@ void IRAM_ATTR __wrap_panic_print_backtrace(const void* frame, int core) {
   int depth = 0;
   for (int x = 0; x < 1024; x += per_line * sizeof(uint32_t)) {
     uint32_t* spp = (uint32_t*)(sp + x);
-    // panic_print_hex(sp + x);
-    // panic_print_str(": ");
     panicStack[depth].sp = sp + x;
     for (int y = 0; y < per_line; y++) {
-      // panic_print_str("0x");
-      // panic_print_hex(spp[y]);
-      // panic_print_str(y == per_line - 1 ? "\r\n" : " ");
       panicStack[depth].spp[y] = spp[y];
     }
 

@@ -389,7 +389,6 @@ void FileBrowserActivity::onEnter() {
   }
 
   selectorIndex = 0;
-  showFileSelection = true;
 
   // If Confirm was held while this activity opened (typical when launched from a menu), ignore
   // its release — otherwise we'd immediately auto-open whatever is at index 0.
@@ -871,7 +870,6 @@ void FileBrowserActivity::onRowEvent(const fui::ActionEvent& event, void* user) 
     entry = self->entryNameAt(self->selectorIndex);
   }
   if (event.longPress && self->mode == Mode::Books) {
-    self->showFileSelection = true;
     self->app.clearTapFlash();
     if (entry.back() == '/') {
       self->showDirectoryActionMenu(entry);
@@ -951,7 +949,6 @@ void FileBrowserActivity::activateSelected() {
       loadFilesLocked();
       selectorIndex = 0;
       topIndex = 0;
-      showFileSelection = true;
     } else {
       fullPath = basepath + entry;
     }
@@ -1042,7 +1039,6 @@ void FileBrowserActivity::loop() {
     if (longPressConfirmHandled) {
       longPressConfirmHandled = false;
     } else {
-      showFileSelection = true;
       activateSelected();
     }
     return;
@@ -1093,7 +1089,6 @@ void FileBrowserActivity::loop() {
     {
       RenderLock lock(*this);
       selectorIndex = static_cast<size_t>(index);
-      showFileSelection = true;
       if (static_cast<size_t>(listSize) > MAX_VIRTUAL_LIST_ENTRIES) {
         topIndex = followListSelection(index, topIndex, visibleRows, listSize);
       } else {
@@ -1158,7 +1153,6 @@ void FileBrowserActivity::navigateBack() {
 
       const std::string dirName = oldPath.substr(oldPath.find_last_of('/') + 1) + "/";
       selectorIndex = findEntry(dirName);
-      showFileSelection = true;
       topIndex = followListSelection(static_cast<int>(selectorIndex), 0, visibleRows, static_cast<int>(entryCount()));
     }
     requestUpdate();

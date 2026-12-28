@@ -333,7 +333,6 @@ void KOReaderSyncActivity::performSync() {
     {
       RenderLock lock(*this);
       state = NO_REMOTE_PROGRESS;
-      hasRemoteProgress = false;
     }
     requestUpdate(true);
     return;
@@ -349,7 +348,6 @@ void KOReaderSyncActivity::performSync() {
     return;
   }
 
-  hasRemoteProgress = true;
 
   const PositionCoordinateSpace remoteCoordinateSpace = remoteMatchMethod == DocumentMatchMethod::FILENAME
                                                             ? PositionCoordinateSpace::SourceDocument

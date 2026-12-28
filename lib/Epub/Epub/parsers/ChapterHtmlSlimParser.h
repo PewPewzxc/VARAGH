@@ -226,7 +226,6 @@ class ChapterHtmlSlimParser {
     BlockStyle blockStyle;
     std::vector<BufferedTableRow> rows;
     uint16_t maxCols = 0;
-    uint16_t totalCells = 0;
     bool unsupported = false;
     // Only the current source row plus the render-ready rows that fit on the
     // active page are kept.

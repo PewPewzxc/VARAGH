@@ -1402,7 +1402,6 @@ void ChapterHtmlSlimParser::finalizeCurrentTableCell() {
   row.effectiveColumnCount = static_cast<uint16_t>(row.effectiveColumnCount + cell.colSpan);
   row.cells.push_back(std::move(cell));
 
-  currentTableBuffer->totalCells++;
   currentTableBuffer->maxCols = std::max<uint16_t>(currentTableBuffer->maxCols, row.effectiveColumnCount);
   if (currentTableBuffer->maxCols > MAX_SIMPLE_TABLE_COLUMNS) {
     currentTableBuffer->unsupported = true;
@@ -1514,7 +1513,6 @@ void ChapterHtmlSlimParser::emitStreamingTableRowsAsParagraphs(BufferedTable& ta
     }
   }
   table.rows.clear();
-  table.totalCells = 0;
   table.maxCols = 0;
 }
 
@@ -1636,7 +1634,6 @@ bool ChapterHtmlSlimParser::streamCurrentTableRow() {
   table.streamingFragmentFootnotes.insert(table.streamingFragmentFootnotes.end(), rowFootnotes.begin(),
                                           rowFootnotes.end());
   std::vector<BufferedTableRow>().swap(table.rows);
-  table.totalCells = 0;
   table.maxCols = 0;
   return true;
 }

@@ -607,7 +607,6 @@ class CarouselCache {
   uint8_t* frames[HomeActivity::kCarouselFrameCount] = {};
   int frameBookIdx[HomeActivity::kCarouselFrameCount] = {-1, -1, -1};
   int frameCount = 0;
-  int lastCenterIdx = -1;
   std::string key;
   uint64_t keyHash = 0;
 
@@ -632,7 +631,6 @@ class CarouselCache {
       frameBookIdx[i] = -1;
     }
     frameCount = 0;
-    lastCenterIdx = -1;
     key.clear();
     keyHash = 0;
   }
@@ -1582,7 +1580,6 @@ void HomeActivity::preRenderCarouselFrames() {
   const int initialBookIdx = getHighlightedBookIndex();
   const bool loaded = loadCarouselFrameFromDisk(newKeyHash, bookCount, initialBookIdx, 0);
   if (!loaded) renderCarouselFrame(initialBookIdx, 0);
-  gCarouselCache.lastCenterIdx = initialBookIdx;
   gCarouselCache.key = newKey;
   gCarouselCache.keyHash = newKeyHash;
   carouselFramesReady = true;

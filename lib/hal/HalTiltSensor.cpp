@@ -17,7 +17,6 @@ void HalTiltSensor::begin() {
 
   _available = _sdkImu.begin();
   if (_available) {
-    _initMs = millis();
     _lastPollMs = millis();
     // begin() leaves the sensors sampling; stand them by until tilt page turn
     // actually wakes them, so a disabled IMU doesn't drain the battery.
