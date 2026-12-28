@@ -2,6 +2,58 @@
 
 VARAGH versions are listed first; the CrossInk history it builds on follows.
 
+## [VARAGH v1.6.0] - not released yet (last planned version)
+
+Built on the test version the owner tried on a real X4 Pro on 15 December 2026. Everything added after that was
+checked with PC tests and in the emulator only. Settings, books, progress and highlights are kept; every book is
+indexed once more when it is first opened.
+
+### Added
+
+- **One design for all screens:** yes/no is a switch, every choice is a sheet at the bottom with a tick, a page of its
+  own has an arrow. Settings has nine groups, a Date & Time page (Gregorian, Persian or both calendars) and a Font &
+  Size page with a live sample. The menu inside a book looks and works the same way, and the page above it changes
+  while you choose. **Desk** is one more Home look: clock, dates, your book and six tiles.
+- **Dictionary box beside the words:** it opens on the other half of the screen and never covers what you selected.
+- **Picture zoom** (2 to 4 times): hold a picture, or use the menu.
+- **Back to Previous Position** in the reader menu, after any jump.
+- **Text files:** a chapter list, and Go to % for TXT and XTC.
+- **Notes on highlights:** hold a highlight and choose Note.
+- **Dark Mode at Night:** dark mode switches on and off by the clock (off by default).
+- **Low battery message** at 10 and at 5 percent.
+- **Browse Files** sorts by name, date, size or type; Persian and German names are in alphabetical order.
+- **Persian menus are built in**, together with English and German. ẞ is a real letter, ۀ has its mark everywhere.
+- The **hotspot has a password**, shown on the screen and in the QR code.
+- Books with copy protection say so.
+
+### Fixed
+
+- **Dictionaries:** many long words that begin with the same 16 letters were never found; l'été, dog's, mußte,
+  separable German verbs and Persian words typed with Arabic letters are found too. Damaged dictionaries no longer
+  crash the reader.
+- **Your data survives a power cut or a full card:** settings, progress, bookmarks, highlights, statistics and saved
+  games are replaced in one step, and an unreadable file is never overwritten with an empty one.
+- **File transfer:** a file gets its name only when it is complete; the folder with saved passwords cannot be deleted
+  or read; other websites cannot send commands to the reader; WebDAV downloads send the whole file.
+- **Reader:** the page and Home show the same percent, 100 % only on the last page; following a link no longer loses
+  the place; statistics are kept when a menu interrupts reading.
+- **Books:** chapter titles stay with their text; careless XHTML no longer cuts a chapter off; each chapter uses its
+  own style sheets, so italics in quotes and similar styles appear; footnotes open at the right note; covers inside an
+  SVG are found.
+- **Pictures:** progressive JPEG covers are sharp, tall PNG covers are no longer garbled, landscape screenshots are upright.
+- **Bluetooth:** pairing a second remote no longer forgets the first.
+- **KOReader sync** understands positions of the newest KOReader. Catalogs show all entries and say why they fail.
+- Crashes when waking up, opening a settings page, typing fast, or tapping while a list is being drawn.
+
+### Changed
+
+- **Faster (X4 Pro, X4 Classic):** the next page is drawn while you read; menus answer taps while the screen is still
+  changing; books open faster; a chapter jump shows its first page at once.
+- The Home key goes straight Home. Holding something opens its menu. Questions come before anything is deleted.
+- **Smaller:** about 40 KB less firmware than the last test version, although more is in it. Unused and duplicated code
+  was removed.
+- 1.5.0 was never released; everything listed below for 1.5.0 is part of this version.
+
 ## [VARAGH v1.5.0] - not released yet (test build of 2026-12-13)
 
 Checked in the emulator only, not on a real reader. Books, settings and highlights are kept.
